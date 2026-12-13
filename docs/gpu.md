@@ -30,10 +30,9 @@ the data slice and the budgets change.
 Note on `max_minutes`: it is a run control key, so raising it does not change the config
 hash and does not break resume.
 
-Note on the data slice: ADR 0015 says "Jan–Mar 2024 monthly archives". The downloader fetches
-**daily** archives (`YYYY/aisdk-YYYY-MM-DD.zip`), and `docs/research/01-dataset.md` says to avoid
-the monthly archives (about 17 GB each). This guide follows the daily downloader. ADR 0015
-wording should be corrected in a later change.
+Note on the data slice: the downloader fetches **daily** archives (`YYYY/aisdk-YYYY-MM-DD.zip`),
+as ADR 0015 states; `docs/research/01-dataset.md` says to avoid the monthly archives (about 17 GB
+each).
 
 ## Disk and time budgets
 
