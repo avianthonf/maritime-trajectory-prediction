@@ -98,3 +98,42 @@ def test_nll_is_finite_at_extreme_inputs() -> None:
     loss.backward()
     assert torch.isfinite(loss)
     assert torch.isfinite(raw.grad).all()
+
+
+def test_ade_loss_is_mean_euclidean_distance_in_100m_units() -> None:
+    mu = torch.zeros(1, 2, 2)
+    y = torch.tensor([[[300.0, 400.0], [0.0, 0.0]]])
+    assert heads.ade_loss(mu, y).item() == pytest.approx((5.0 + 0.0) / 2, abs=1e-3)
+
+
+def test_ade_loss_gradient_is_finite_at_zero_error_and_bounded() -> None:
+    mu = torch.zeros(3, 4, 2, requires_grad=True)
+    heads.ade_loss(mu, torch.zeros(3, 4, 2)).backward()
+    assert torch.isfinite(mu.grad).all()
+    far = torch.zeros(3, 4, 2, requires_grad=True)
+    heads.ade_loss(far, torch.full((3, 4, 2), 1e6)).backward()
+    # The per-element gradient norm is at most 1 / (B*T), however far the target is.
+    assert far.grad.reshape(-1, 2).norm(dim=-1).max().item() <= 1.0 / 12 + 1e-6
+
+
+def test_huber_loss_matches_mse_inside_delta_and_is_linear_outside() -> None:
+    delta_m = 500.0
+    mu = torch.zeros(1, 1, 2)
+    small = torch.tensor([[[100.0, 0.0]]])
+    # Inside delta: 0.5 * d^2 per coordinate, d in 100 m units, averaged over 2 coordinates.
+    assert heads.huber_loss(mu, small, delta_m).item() == pytest.approx(0.5 * 1.0 / 2)
+    big = torch.tensor([[[10_000.0, 0.0]]])
+    expected = 5.0 * (100.0 - 0.5 * 5.0) / 2  # delta * (|d| - delta / 2), averaged
+    assert heads.huber_loss(mu, big, delta_m).item() == pytest.approx(expected)
+
+
+def test_robust_losses_ignore_a_far_outlier_more_than_mse() -> None:
+    y = torch.zeros(10, 1, 2)
+    y[0, 0, 0] = 50_000.0  # one 50 km outlier
+    grads = {}
+    for name, fn in (("mse", heads.mse_loss), ("ade", heads.ade_loss), ("huber", heads.huber_loss)):
+        mu = torch.zeros(10, 1, 2, requires_grad=True)
+        fn(mu, y).backward()
+        grads[name] = mu.grad[0].abs().max().item()
+    assert grads["ade"] < grads["mse"] / 100
+    assert grads["huber"] < grads["mse"] / 100

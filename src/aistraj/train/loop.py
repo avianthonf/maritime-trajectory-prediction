@@ -21,8 +21,10 @@ Rows at or after the checkpoint's epoch are dropped from ``metrics.csv`` before 
 so an interrupted epoch never leaves duplicate rows.
 
 Loss schedule. The first ``warmup_mse_epochs`` epochs train on MSE of the mean. After
-that the configured loss is used: ``nll``, ``beta_nll`` or ``mse``. Validation always reports
-the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping and the
+that the configured loss is used: ``nll``, ``beta_nll``, ``mse``, ``ade`` or ``huber``. The
+last two are robust mean losses (ADR 0021): the mean follows a Euclidean-distance or Huber loss
+and sigma and rho follow the NLL of the detached mean, weighted by ``sigma_weight``. Validation
+always reports the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping and the
 choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
 ``val_nll``. For the probabilistic losses tracking only starts after the warm-up, since the
 variance head is untrained before then.
@@ -50,7 +52,8 @@ from torch import nn
 from aistraj.models import heads
 from aistraj.train.data import WindowDataset, make_loader, split_path
 
-LOSSES = ("nll", "beta_nll", "mse")
+LOSSES = ("nll", "beta_nll", "mse", "ade", "huber")
+ROBUST_LOSSES = ("ade", "huber")
 SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
 _DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
@@ -79,6 +82,8 @@ DEFAULTS: dict[str, Any] = {
     "select_metric": "val_ade",
     "standardize_inputs": True,
     "beta": 0.5,
+    "huber_delta_m": 500.0,
+    "sigma_weight": 1.0,  # robust losses: weight of the detached-mean NLL that trains sigma, rho
     "warmup_mse_epochs": 2,
     "tf_start": 0.5,
     "tf_decay_epochs": 10,
@@ -187,6 +192,16 @@ def batch_loss(
     mu, sigma, rho = heads.gaussian_from_raw(raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"])
     if kind == "mse":
         return heads.mse_loss(mu, y)
+    if kind in ROBUST_LOSSES:
+        # The mean follows a robust loss. sigma and rho are trained by the Gaussian NLL of
+        # the detached mean, so they cannot pull the mean back towards the tail (ADR 0021).
+        mean_loss = (
+            heads.ade_loss(mu, y)
+            if kind == "ade"
+            else heads.huber_loss(mu, y, cfg["huber_delta_m"])
+        )
+        sig = heads.nll_loss(mu.detach(), sigma, rho, y)
+        return mean_loss + cfg["sigma_weight"] * sig
     if kind == "nll":
         return heads.nll_loss(mu, sigma, rho, y)
     return heads.beta_nll_loss(mu, sigma, rho, y, beta=cfg["beta"])

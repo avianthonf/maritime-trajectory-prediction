@@ -245,7 +245,7 @@ def test_resolve_config_rejects_unknown_keys_and_bad_loss() -> None:
     with pytest.raises(ValueError):
         L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "lrr": 1})
     with pytest.raises(ValueError):
-        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "huber"})
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "l3"})
 
 
 def test_select_metric_defaults_to_val_ade_and_rejects_unknown() -> None:
@@ -513,3 +513,38 @@ def test_model_config_trains_one_epoch_with_real_model(tmp_path, config_name) ->
         f"{config_name}: params={summary['params']} "
         f"sec_per_epoch={summary['seconds_per_epoch_mean']:.3f}"
     )
+
+
+# --- robust losses (ADR 0021) -----------------------------------------------------------------
+
+
+def test_batch_loss_robust_kinds_do_not_move_mean_through_sigma() -> None:
+    gen = torch.Generator().manual_seed(0)
+    raw = torch.randn(4, 5, 5, generator=gen, requires_grad=True)
+    y_cv = torch.zeros(4, 5, 2)
+    y = torch.randn(4, 5, 2, generator=gen) * 300.0
+    cfg = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    for kind in L.ROBUST_LOSSES:
+        # With sigma_weight 0 only the mean loss remains, so sigma and rho get no gradient.
+        mean_only = dict(cfg, sigma_weight=0.0)
+        raw.grad = None
+        L.batch_loss(raw, y_cv, y, kind, mean_only).backward()
+        assert raw.grad[..., :2].abs().sum() > 0
+        assert raw.grad[..., 2:].abs().sum() == 0
+        # With the default weight sigma and rho are trained, and the mean gradient is unchanged
+        # because the NLL term sees a detached mean.
+        mean_grad = raw.grad[..., :2].clone()
+        raw.grad = None
+        L.batch_loss(raw, y_cv, y, kind, cfg).backward()
+        assert raw.grad[..., 2:].abs().sum() > 0
+        assert torch.allclose(raw.grad[..., :2], mean_grad)
+
+
+def test_robust_loss_names_are_valid_and_train(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    for kind in L.ROBUST_LOSSES:
+        out = tmp_path / "runs" / kind
+        summary = L.train(_cfg(data, name=kind, loss=kind), out, build_fn=build_dummy)
+        assert summary["epochs_completed"] == 2
+        rows = _rows(out / "metrics.csv")
+        assert {r["loss_kind"] for r in rows} == {kind}
