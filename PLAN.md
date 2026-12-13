@@ -30,61 +30,61 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Research note: dataset (DMA AIS, format, licence, sizes) | researcher | done | — |
-| Research note: prior work on vessel trajectory prediction | researcher | done | — |
-| Research note: reusable code | researcher | done | — |
-| Research note: uncertainty methods (NLL head, conformal, MC dropout, ensembles) | researcher | done | — |
-| Research note: visualisation | researcher | done | — |
-| SUMMARY.md (synthesis of the five notes, decisions to take) | orchestrator | in progress (this PR) | — |
+| Research note: dataset (DMA AIS, format, licence, sizes) | researcher | done | #5 |
+| Research note: prior work on vessel trajectory prediction | researcher | done | #5 |
+| Research note: reusable code | researcher | done | #5 |
+| Research note: uncertainty methods (NLL head, conformal, MC dropout, ensembles) | researcher | done | #5 |
+| Research note: visualisation | researcher | done | #5 |
+| SUMMARY.md (synthesis of the five notes, decisions to take) | orchestrator | done | #5 |
 
 ## Phase 2: Data pipeline
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Scripted resumable download with checksums | data-engineer | in progress | — |
-| Cleaning (invalid positions, speeds, duplicates) | data-engineer | in progress | — |
-| Voyage splitting | data-engineer | in progress | — |
-| Resampling | data-engineer | in progress | — |
-| Windowing (history and 30-minute target horizon) | data-engineer | in progress | — |
-| Local metric frame features | data-engineer | in progress | — |
-| Vessel and time split (no vessel in both train and test) | data-engineer | in progress | — |
-| Processed tensors (chunked, cached by config hash) | data-engineer | todo | — |
+| Scripted resumable download with checksums | data-engineer | done | #6 |
+| Cleaning (invalid positions, speeds, duplicates) | data-engineer | done | #4 |
+| Voyage splitting | data-engineer | done | #4 |
+| Resampling | data-engineer | done | #4 |
+| Windowing (history and 30-minute target horizon) | data-engineer | done | #3 |
+| Local metric frame features | data-engineer | done | #3 |
+| Vessel and time split (no vessel in both train and test) | data-engineer | done | #3 |
+| Processed tensors (chunked, cached by config hash) | data-engineer | in progress (pilot built; main period downloaded, build running) | #11 |
 | Data card (`docs/data_card.md`) | writer | todo | — |
-| Unit tests on `data/sample/` | data-engineer | todo | — |
+| Unit tests on `data/sample/` | data-engineer | in progress | #4, #6, #11 |
 
 ## Phase 3: Models
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Constant velocity baseline | modeler | todo | — |
-| Constant turn rate baseline | modeler | todo | — |
-| Kalman filter baseline | modeler | todo | — |
-| GRU and LSTM seq2seq | modeler | todo | — |
-| Transformer | modeler | todo | — |
-| Probabilistic head (bivariate Gaussian NLL) with split conformal calibration | modeler | todo | — |
+| Constant velocity baseline | modeler | done | #7 |
+| Constant turn rate baseline | modeler | done | #7 |
+| Kalman filter baseline | modeler | done | #7 |
+| GRU and LSTM seq2seq | modeler | done | #9 |
+| Transformer | modeler | done | #9 |
+| Probabilistic head (bivariate Gaussian NLL) with split conformal calibration | modeler | done | #8, #10 |
 | Optional: MC dropout or ensemble | modeler | todo | — |
-| Shared train and eval framework driven by YAML configs | modeler | todo | — |
+| Shared train and eval framework driven by YAML configs | modeler | done | #10 |
 
 ## Phase 4: Evaluation
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Metrics per horizon (10, 20, 30 minutes) | evaluator | todo | — |
+| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (baselines on pilot; models pending training) | #8, #14 |
 | Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | todo | — |
-| Bootstrap confidence intervals (over vessels) | evaluator | todo | — |
+| Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
 | Ablations: history length | evaluator | todo | — |
 | Ablations: static features | evaluator | todo | — |
 | Ablations: loss | evaluator | todo | — |
 | Ablations: uncertainty method | evaluator | todo | — |
-| RESULTS.md generator (from results CSVs) | evaluator | todo | — |
+| RESULTS.md generator (from results CSVs) | evaluator | done (generator merged; final RESULTS.md after training) | #14 |
 
 ## Phase 5: Visualisations
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Interactive folium map (tracks and uncertainty bounds) | visualizer | todo | — |
-| Animated GIF of a voyage (under 1 MB) | visualizer | todo | — |
-| Static figures (colour-blind-safe matplotlib) | visualizer | todo | — |
+| Interactive folium map (tracks and uncertainty bounds) | visualizer | in progress (viz library merged; no report map yet) | #13 |
+| Animated GIF of a voyage (under 1 MB) | visualizer | in progress (viz library merged; no report GIF yet) | #13 |
+| Static figures (colour-blind-safe matplotlib) | visualizer | in progress (viz library merged; no report figures yet) | #13 |
 | Streamlit demo app (`app/`, runs on sample data) | visualizer | todo | — |
 
 ## Phase 6: Report and presentation
@@ -99,5 +99,7 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | done | PR (this branch) |
-| Kaggle, Modal and Lightning run scripts (no paid service without user approval) | modeler | done | PR (this branch) |
+| `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | done | #12 |
+| Kaggle and Modal run scripts (`scripts/gpu/`); Lightning AI is a guide only in `docs/gpu.md`, no script (no paid service without user approval) | modeler | done | #12 |
+| Training-speed benchmark (per-epoch time, sets the run cut under ADR 0015) | modeler | in progress | — |
+| Trainer `device` key for GPU runs (see the trainer change in `docs/gpu.md`) | modeler | todo | — |

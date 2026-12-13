@@ -56,8 +56,7 @@ change.
   must pass; the user must approve the platform and any spend.
 - The data slice on the GPU can be larger (Jan–Mar 2024 or a full quarter). It must be
   reported as a different slice from the CPU runs, not compared without saying so (ADR 0015).
-- ADR 0015 says "monthly archives" for the Jan–Mar 2024 slice. The downloader fetches daily
-  archives, so ADR 0015 needs a correction in a later change.
+- The GPU path uses the same daily archives as the downloader and ADR 0015.
 - `scripts/evaluate.py` (Phase 4) is not in this branch; the Kaggle script skips evaluation
   until it exists.
 - Free-tier facts for Kaggle, Modal and Lightning must be re-checked on the platform pages
