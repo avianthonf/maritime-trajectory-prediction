@@ -287,7 +287,7 @@ def select_cases(
         "turn",
         turning,
         -np.abs(kin["turn_deg"]),
-        "largest course change over the history",
+        "largest course change of 45 to 120 deg at 8 kn or more, not turning on the spot",
         kin["turn_deg"],
     )
     slowed = (
