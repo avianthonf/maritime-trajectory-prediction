@@ -48,9 +48,9 @@ and records the result on the pull request. The workflow stays in place.
 | Windowing (history and 30-minute target horizon) | data-engineer | done | #3 |
 | Local metric frame features | data-engineer | done | #3 |
 | Vessel and time split (no vessel in both train and test) | data-engineer | done | #3 |
-| Processed tensors (chunked, cached by config hash) | data-engineer | in progress (pilot built; main period downloaded, build running) | #11 |
+| Processed tensors (chunked, cached by config hash) | data-engineer | done (main build: 1,113,614 windows, 542,065 labelled, 277 s) | #11 |
 | Data card (`docs/data_card.md`) | writer | done | #16 |
-| Unit tests on `data/sample/` | data-engineer | in progress | #4, #6, #11 |
+| Unit tests on `data/sample/` | data-engineer | done (381 tests pass) | #4, #6, #11 |
 
 ## Phase 3: Models
 
@@ -62,7 +62,7 @@ and records the result on the pull request. The workflow stays in place.
 | GRU and LSTM seq2seq | modeler | done (main training: 5 epochs) | #9 |
 | Transformer | modeler | done (main training: 4 epochs; training fix in ADR 0024) | #9, #21 |
 | Probabilistic head (bivariate Gaussian NLL) with split conformal calibration | modeler | done | #8, #10 |
-| Optional: MC dropout or ensemble | modeler | todo | — |
+| Optional: MC dropout or ensemble | modeler | done (MC dropout 20 samples and a 3-seed ensemble, evaluated as ablations) | #22, #28 |
 | Shared train and eval framework driven by YAML configs | modeler | done | #10 |
 
 ## Phase 4: Evaluation
@@ -82,7 +82,7 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Interactive folium map (tracks and uncertainty bounds) | visualizer | not done (no folium map is committed) | #13 |
+| Interactive folium map (tracks and uncertainty bounds) | visualizer | done in code (`viz/maps.py`, used by the demo app); the generated case map is 1.18 MB, so it is not committed | #13, #20 |
 | Animated GIF of a voyage (under 1 MB) | visualizer | done (`reports/figures/case_voyage.gif`, about 296 KB) | #23, #25 |
 | Static figures (colour-blind-safe matplotlib) | visualizer | done (report figures, including the Transformer and the attention map) | #13, #23, #25 |
 | Streamlit demo app (`app/`, runs on sample data) | visualizer | done (ADR 0023) | #20 |
@@ -101,5 +101,5 @@ and records the result on the pull request. The workflow stays in place.
 |---|---|---|---|
 | `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | done | #12 |
 | Kaggle and Modal run scripts (`scripts/gpu/`); Lightning AI is a guide only in `docs/gpu.md`, no script (no paid service without user approval) | modeler | done | #12 |
-| Training-speed benchmark (per-epoch time, sets the run cut under ADR 0015) | modeler | in progress | — |
+| Training-speed benchmark (per-epoch time, sets the run cut under ADR 0015) | modeler | done (GRU 0.99, LSTM 0.95, Transformer 1.32 ms per window on 2 threads) | #30 |
 | Trainer `device` key for GPU runs (see the trainer change in `docs/gpu.md`) | modeler | done | #17, #18 |
