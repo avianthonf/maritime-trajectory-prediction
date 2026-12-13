@@ -151,7 +151,7 @@ environment variables.
 | `tests/` | pytest tests. Slow tests carry the `slow` marker. |
 | `data/sample/` | Tiny committed sample used by the tests. All other data is git-ignored. |
 | `app/` | Streamlit demo |
-| `reports/` | `RESULTS.md` and `figures/`. The written report, `report.md`, is not yet in the repository. |
+| `reports/` | `report.md` and `report.pdf` (the written report), `slides.md` (Marp deck), `RESULTS.md`, `results/` (CSVs, including `ablations/` and `transfer/`) and `figures/` |
 | `docs/` | `data_card.md`, `environment.md`, `gpu.md`, `escalations.md`, `research/`, `decisions/` (ADRs) |
 
 ## Limitations
@@ -178,7 +178,10 @@ environment variables.
 
 - [`reports/RESULTS.md`](reports/RESULTS.md): all result tables, the paired differences from CV,
   coverage, breakdowns by ship group, speed band and manoeuvre, and the sanity checks.
-- `reports/report.md`: the written report. **Placeholder: not yet written in this repository.**
+- [`reports/report.md`](reports/report.md): the written report. The PDF build is [`reports/report.pdf`](reports/report.pdf).
+- [`reports/slides.md`](reports/slides.md): the presentation deck (Marp).
+- [`reports/results/ablations/RESULTS.md`](reports/results/ablations/RESULTS.md): ablation results (history length, static features, loss, uncertainty method).
+- [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md): transfer learning results.
 - [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0025).
 - [`docs/data_card.md`](docs/data_card.md): data source, processing, splits and counts.
 - [`docs/environment.md`](docs/environment.md): measured compute environment and sizing budgets.
