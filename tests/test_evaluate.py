@@ -280,3 +280,25 @@ def test_evaluate_script_applies_overrides() -> None:
     }
     with pytest.raises(SystemExit):
         script.apply_override(cfg, "missing.key=1")
+
+
+def test_restrict_to_groups_keeps_matching_windows_in_every_array() -> None:
+    arrays = {
+        "Y": np.zeros((4, 3, 2)),
+        "mmsi": np.array([1, 2, 3, 4]),
+        "ship_group": np.array(["cargo", "passenger", "hsc", "passenger"], dtype=object),
+        "horizon_m": np.arange(3),
+    }
+    out = run.restrict_to_groups(arrays, ["passenger", "hsc"])
+    assert out["mmsi"].tolist() == [2, 3, 4]
+    assert out["Y"].shape == (3, 3, 2)
+    assert out["horizon_m"].tolist() == [0, 1, 2]  # not per-window: left as it is
+    with pytest.raises(ValueError, match="no windows"):
+        run.restrict_to_groups(arrays, ["fishing"])
+
+
+def test_resolve_config_accepts_ship_groups() -> None:
+    cfg = run.resolve_config(
+        {"models": BASELINE_MODELS, "ship_groups": ["passenger"], "reference_model": "cv"}
+    )
+    assert cfg["ship_groups"] == ["passenger"]
