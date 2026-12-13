@@ -67,3 +67,7 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0011 | [Loss and probabilistic head](0011-loss-and-probabilistic-head.md) | Accepted |
 | 0012 | [Conformal calibration](0012-conformal-calibration.md) | Accepted |
 | 0013 | [Metrics and significance](0013-metrics-and-significance.md) | Accepted |
+| 0014 | [Libraries](0014-libraries.md) | Accepted |
+| 0015 | [Compute plan](0015-compute-plan.md) | Accepted |
+| 0016 | [Transfer learning experiment](0016-transfer-learning-experiment.md) | Accepted |
+| 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Accepted |
