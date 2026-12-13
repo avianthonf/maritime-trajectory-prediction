@@ -112,8 +112,11 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         elif kind == "run":
             if not entry.get("run_dir"):
                 raise ValueError(f"{name}: run entries need run_dir")
+        elif kind == "ensemble":
+            if len(entry.get("run_dirs") or []) < 2:
+                raise ValueError(f"{name}: ensemble entries need at least two run_dirs")
         else:
-            raise ValueError(f"{name}: kind must be 'baseline' or 'run'")
+            raise ValueError(f"{name}: kind must be 'baseline', 'run' or 'ensemble'")
         if int(entry.get("mc_samples", 0)) < 0:
             raise ValueError(f"{name}: mc_samples must be 0 or positive")
     if tuple(out["levels"]) != LEVELS:
@@ -261,6 +264,20 @@ def _predict_run(
     return predict(model, dataset, batch_size=batch_size, mc_samples=mc_samples)
 
 
+def combine_ensemble(preds: list[Prediction]) -> Prediction:
+    """Moment-match equally weighted members into one Gaussian per step.
+
+    The mean is the mean of the member means. The covariance is the mean of the member
+    covariances plus the covariance of the member means, as in the MC dropout combination
+    of ``aistraj.train.predict``.
+    """
+    mus = np.stack([p.mu for p in preds])
+    mu = mus.mean(axis=0)
+    spread = np.mean([(m - mu)[..., :, None] * (m - mu)[..., None, :] for m in mus], axis=0)
+    cov = np.mean([p.cov for p in preds], axis=0) + spread
+    return Prediction(mu=mu, cov=cov)
+
+
 def predict_model(
     entry: Mapping[str, Any],
     split: Mapping[str, np.ndarray],
@@ -273,12 +290,19 @@ def predict_model(
     Baselines are timed the same way as run models: the wall time of the prediction call,
     divided by the number of windows. Run models use the ``history_min`` stored in their
     checkpoint config, so a history-length ablation is scored on the history it was trained on.
+    An ensemble entry predicts each member (``run_dirs``) and moment-matches them.
     """
     n = len(split["Y"])
     if entry["kind"] == "baseline":
         t0 = time.perf_counter()
         pred = _predict_baseline(entry, split, kalman)
         return pred, 1000.0 * (time.perf_counter() - t0) / max(n, 1)
+    if entry["kind"] == "ensemble":
+        results = [
+            _predict_run(d, split, int(entry.get("mc_samples", 0)), batch_size)
+            for d in entry["run_dirs"]
+        ]
+        return combine_ensemble([p for p, _ in results]), sum(ms for _, ms in results)
     return _predict_run(entry["run_dir"], split, int(entry.get("mc_samples", 0)), batch_size)
 
 

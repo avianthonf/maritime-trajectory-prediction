@@ -297,8 +297,27 @@ def test_restrict_to_groups_keeps_matching_windows_in_every_array() -> None:
         run.restrict_to_groups(arrays, ["fishing"])
 
 
-def test_resolve_config_accepts_ship_groups() -> None:
+def test_resolve_config_accepts_ship_groups_and_rejects_short_ensembles() -> None:
     cfg = run.resolve_config(
         {"models": BASELINE_MODELS, "ship_groups": ["passenger"], "reference_model": "cv"}
     )
     assert cfg["ship_groups"] == ["passenger"]
+    with pytest.raises(ValueError, match="at least two run_dirs"):
+        run.resolve_config(
+            {
+                "models": [{"name": "ens", "kind": "ensemble", "run_dirs": ["runs/a"]}],
+                "reference_model": "ens",
+            }
+        )
+
+
+def test_combine_ensemble_is_moment_matched_mixture() -> None:
+    from aistraj.models.baselines import Prediction
+
+    a = Prediction(mu=np.array([[[0.0, 0.0]]]), cov=np.array([[[[4.0, 0.0], [0.0, 4.0]]]]))
+    b = Prediction(mu=np.array([[[2.0, 0.0]]]), cov=np.array([[[[4.0, 0.0], [0.0, 4.0]]]]))
+    out = run.combine_ensemble([a, b])
+    assert np.allclose(out.mu, [[[1.0, 0.0]]])
+    # Mean member covariance 4 I plus the spread of the means: variance 1 along x, 0 along y.
+    assert np.allclose(out.cov, [[[[5.0, 0.0], [0.0, 4.0]]]])
+    assert np.allclose(run.combine_ensemble([a]).cov, a.cov)
