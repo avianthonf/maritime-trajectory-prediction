@@ -1,0 +1,25 @@
+# Download and ingestion settings for scripts/download_ais.py.
+# Relative paths are resolved against the repository root.
+
+# Inclusive date range (pilot: one week of March 2024).
+start_date: 2024-03-01
+end_date: 2024-03-07
+
+# Keep only fixes inside this box (inclusive), in degrees.
+bbox:
+  lat_min: 55.0
+  lat_max: 58.0
+  lon_min: 10.3
+  lon_max: 13.0
+
+# Values of the "Type of mobile" column to keep. Base stations and Class B are dropped.
+keep_mobile_types: ["Class A"]
+
+raw_dir: data/raw
+interim_dir: data/interim/daily
+
+# Delete each daily zip once its parquet is written and recorded in the manifest.
+delete_zip_after_ingest: true
+
+# Lines per CSV chunk; bounds peak memory (see docs/environment.md).
+chunk_rows: 1000000
