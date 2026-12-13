@@ -7,6 +7,7 @@ import torch
 from torch import nn
 
 from aistraj.models.seq2seq import RNNSeq2Seq
+from aistraj.models.transformer import TransformerForecaster
 
 # The tensors here are tiny, so one thread is fastest and avoids contention with other jobs
 # on the shared 4-core machine (4 threads measured 100x slower under load).
@@ -120,6 +121,81 @@ def test_rnn_default_parameter_budget(cell: str) -> None:
 @pytest.mark.parametrize("cell", ["gru", "lstm"])
 def test_rnn_overfits_random_target(cell: str) -> None:
     model = _rnn(cell, dropout=0.0)
+    gen = torch.Generator().manual_seed(2)
+    x_seq = torch.randn(OVERFIT_N, 30, 6, generator=gen)
+    x_static = torch.randn(OVERFIT_N, 10, generator=gen)
+    target = torch.randn(OVERFIT_N, T, 2, generator=gen) * 0.5
+    losses = _fit(model, x_seq, x_static, target, steps=100, lr=OVERFIT_LR)
+    assert losses[-1] < 0.5 * losses[0]
+
+
+def _transformer(**kwargs) -> TransformerForecaster:
+    torch.manual_seed(0)
+    return TransformerForecaster(**kwargs)
+
+
+@pytest.mark.parametrize("hist", H_LIST)
+def test_transformer_output_shape(hist: int) -> None:
+    model = _transformer(dropout=0.0)
+    x_seq, x_static = _inputs(hist=hist)
+    out = model(x_seq, x_static)
+    assert out.shape == (B, T, 5)
+    assert out.dtype == torch.float32
+
+
+def test_transformer_static_ablation_ignores_static() -> None:
+    model = _transformer(use_static=False)
+    model.eval()
+    x_seq, x_static = _inputs()
+    assert torch.equal(model(x_seq, x_static), model(x_seq, torch.randn_like(x_static) * 10))
+
+
+def test_transformer_static_path_changes_output() -> None:
+    model = _transformer()
+    x_seq, x_static = _inputs()
+    target = torch.randn(B, T, 2) * 0.5
+    _fit(model, x_seq, x_static, target, steps=1, lr=1e-2)
+    assert not torch.allclose(model(x_seq, x_static), model(x_seq, x_static + 1.0))
+
+
+def test_transformer_ignores_teacher_forcing_args() -> None:
+    model = _transformer(dropout=0.0)
+    model.eval()
+    x_seq, x_static = _inputs()
+    target = torch.randn(B, T, 2)
+    base = model(x_seq, x_static)
+    assert torch.equal(base, model(x_seq, x_static, target_resid=target, teacher_forcing=1.0))
+
+
+@pytest.mark.parametrize("use_static", [True, False])
+def test_transformer_attention_rows_sum_to_one(use_static: bool) -> None:
+    model = _transformer(use_static=use_static, dropout=0.0)
+    model.eval()
+    x_seq, x_static = _inputs(hist=20)
+    raw, attn = model(x_seq, x_static, return_attention=True)
+    assert raw.shape == (B, T, 5)
+    assert attn.shape == (B, T, 20)
+    assert torch.allclose(attn.sum(dim=-1), torch.ones(B, T), atol=1e-5)
+
+
+def test_transformer_default_parameter_budget() -> None:
+    assert sum(p.numel() for p in _transformer().parameters()) <= 500_000
+
+
+def test_transformer_is_deterministic_with_seed() -> None:
+    x_seq, x_static = _inputs()
+    assert torch.equal(_transformer()(x_seq, x_static), _transformer()(x_seq, x_static))
+
+
+def test_transformer_untrained_output_near_zero() -> None:
+    model = _transformer()
+    model.eval()
+    x_seq, x_static = _inputs()
+    assert float(model(x_seq, x_static)[..., 0:2].detach().abs().mean()) < 0.05
+
+
+def test_transformer_overfits_random_target() -> None:
+    model = _transformer(dropout=0.0)
     gen = torch.Generator().manual_seed(2)
     x_seq = torch.randn(OVERFIT_N, 30, 6, generator=gen)
     x_static = torch.randn(OVERFIT_N, 10, generator=gen)
