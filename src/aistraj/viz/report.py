@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -32,6 +32,12 @@ from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_di
 KN_TO_MS = 0.514444
 MAX_COMMITTED_BYTES = 1_000_000
 CASE_NAMES: tuple[str, ...] = ("straight", "turn", "slowdown", "failure")
+CASE_TITLES: dict[str, str] = {
+    "sog_mismatch": "Reported SOG ≈ 0 while moving",
+    "stopped_turn": "Turn from a stop at the anchor (reported SOG matches the track)",
+}
+SOG_STOPPED_KN = 1.0
+SOG_MOVING_KN = 5.0
 GIF_FRAMES = 24
 ATTENTION_WINDOWS = 256
 PLOT_HORIZON_MIN = 30
@@ -187,6 +193,11 @@ def window_kinematics(data: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
         return np.degrees(np.arctan2(x[:, b] - x[:, a], y[:, b] - y[:, a]))
 
     turn = _wrap_deg(heading(19, 29) - heading(0, 10))
+    # Reported SOG at the anchor. X_seq holds SOG / 10 per history step, and sog0 is the same value.
+    if "X_seq" in data:
+        sog_last = np.asarray(data["X_seq"])[:, -1, 2].astype(np.float64) * 10.0
+    else:
+        sog_last = np.asarray(data["sog0"], dtype=np.float64)
     to_kn = 1.0 / (60.0 * KN_TO_MS)
     return {
         "turn_deg": turn,
@@ -196,6 +207,8 @@ def window_kinematics(data: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
         "mean_speed_full_kn": step_all.mean(axis=1) * to_kn,
         "net_disp_full_m": np.hypot(x_all[:, -1] - x_all[:, 0], y_all[:, -1] - y_all[:, 0]),
         "path_full_m": step_all.sum(axis=1),
+        "sog_last_kn": sog_last,
+        "pos_speed_last5_kn": step[:, -5:].mean(axis=1) * to_kn,
         "max_step_m_min": step_all.max(axis=1),
     }
 
@@ -208,8 +221,35 @@ def best_model_at_30(summary: pd.DataFrame) -> str | None:
     return str(rows.loc[rows["mean_err_m"].idxmin(), "model"])
 
 
+def sog_mismatch_mask(kin: Mapping[str, np.ndarray]) -> np.ndarray:
+    """Windows whose reported SOG at the anchor is under 1 kn while the track moved over 5 kn.
+
+    The position-derived speed is the mean over the last 5 history minutes.
+    """
+    return (kin["sog_last_kn"] < SOG_STOPPED_KN) & (kin["pos_speed_last5_kn"] > SOG_MOVING_KN)
+
+
+def select_mismatch(kin: Mapping[str, np.ndarray], error_30_m: np.ndarray) -> CaseChoice | None:
+    """The mismatch window with the highest position-derived speed (plausible tracks only)."""
+    mask = sog_mismatch_mask(kin) & np.isfinite(error_30_m) & (kin["max_step_m_min"] < 600.0)
+    cand = np.flatnonzero(mask)
+    if cand.size == 0:
+        return None
+    pick = int(cand[np.argmax(kin["pos_speed_last5_kn"][cand])])
+    finite = np.flatnonzero(np.isfinite(error_30_m))
+    rank = np.searchsorted(np.sort(error_30_m[finite]), error_30_m[pick], side="right")
+    return CaseChoice(
+        name="sog_mismatch",
+        index=pick,
+        rule="reported SOG < 1 kn at the anchor while the last 5 min moved > 5 kn; largest speed",
+        value=float(kin["sog_last_kn"][pick]),
+        error_30_m=float(error_30_m[pick]),
+        error_pct=100.0 * rank / max(finite.size, 1),
+    )
+
+
 def select_cases(
-    kin: Mapping[str, np.ndarray], error_30_m: np.ndarray
+    kin: Mapping[str, np.ndarray], error_30_m: np.ndarray, check_sog: bool = True
 ) -> dict[str, CaseChoice | None]:
     """Choose one window for each of the four case panels, by rule. Returns None if no window fits.
 
@@ -222,9 +262,11 @@ def select_cases(
       5 % between the first and last 10 history minutes. Of these, the one whose 30-min error is
       closest to the median, so it is a typical case rather than a lucky one.
     * ``turn``: mean speed at least 8 kn over the history and over the truth, a course change of
-      45 to 120 deg over the history, and a straight-line displacement over the 60 minutes of at
-      least half the path length. The last condition excludes a vessel turning on the spot,
-      which has a large course change but no net progress. Of these, the largest course change.
+      45 to 120 deg over the history, a straight-line displacement over the 60 minutes of at
+      least half the path length (this excludes a vessel turning on the spot), and a reported
+      SOG at the anchor of at least 8 kn that is within 30 % of the position-derived speed over
+      the last 5 history minutes (this excludes reported speeds that do not match the track).
+      Of these, the largest course change.
     * ``slowdown``: speed in the first 10 minutes at least 8 kn, and the last 10 minutes at most
       half of it but still at least 2 kn (so it is slowing, not stopped). The largest drop.
     * ``failure``: mean speed at least 3 kn (not moored). The largest 30-min error of the best
@@ -275,6 +317,15 @@ def select_cases(
         kin["turn_deg"],
     )
     straight_line = kin["net_disp_full_m"] >= 0.5 * np.maximum(kin["path_full_m"], 1e-9)
+    sog_ok = (
+        (kin["sog_last_kn"] >= 8.0)
+        & (
+            np.abs(kin["sog_last_kn"] - kin["pos_speed_last5_kn"])
+            <= 0.3 * np.maximum(kin["pos_speed_last5_kn"], 1e-9)
+        )
+        if check_sog
+        else np.ones(n, dtype=bool)
+    )
     turning = (
         plausible
         & (kin["mean_speed_kn"] >= 8.0)
@@ -282,6 +333,7 @@ def select_cases(
         & (np.abs(kin["turn_deg"]) >= 45.0)
         & (np.abs(kin["turn_deg"]) <= 120.0)
         & straight_line
+        & sog_ok
     )
     record(
         "turn",
@@ -489,17 +541,39 @@ def build_report(
 
     # Per-window errors and the case panels need the same window order as test.npz.
     chosen: list[CaseChoice] = []
+    notes: list[str] = []
     best = best_model_at_30(ev.summary)
     if ev.errors and best in ev.errors:
         if ev.mmsi is not None and not np.array_equal(ev.mmsi, data["mmsi"]):
             raise ValueError("per_window_errors.npz and test.npz are not in the same window order")
         kin = window_kinematics(data)
-        choices = select_cases(kin, ev.errors[best][:, 2])
+        err30 = ev.errors[best][:, 2]
+        choices = select_cases(kin, err30)
         for name in CASE_NAMES:
             if choices.get(name) is not None:
                 chosen.append(choices[name])
             else:
                 log(f"no window fits the {name} rule: panel skipped")
+        mask = sog_mismatch_mask(kin)
+        n_all = len(mask)
+        notes.append(
+            f"Reported SOG under 1 kn at the anchor while the last 5 history minutes moved over "
+            f"5 kn: {int(mask.sum())} of {n_all} test windows "
+            f"({100.0 * mask.sum() / n_all:.2f} %)."
+        )
+        log(notes[-1])
+        mismatch = select_mismatch(kin, err30)
+        if mismatch is not None:
+            chosen.append(mismatch)
+        else:
+            log("no reported-SOG mismatch window found: sog_mismatch panel skipped")
+        # The turn rule without the SOG check picks a stop-and-restart at the anchor. It is kept
+        # as an extra panel to show what the SOG condition excludes.
+        unchecked = select_cases(kin, err30, check_sog=False)["turn"]
+        if unchecked is not None and (
+            choices.get("turn") is None or unchecked.index != choices["turn"].index
+        ):
+            chosen.append(replace(unchecked, name="stopped_turn"))
         log(f"case reference model (best at +30 min): {best}")
     else:
         log("per-window errors or best model missing: case panels skipped")
@@ -514,7 +588,13 @@ def build_report(
         case_cases = cases
         for choice, case in zip(chosen, cases, strict=True):
             keys = [k for k in plot_models if k in case["predictions"]]
-            fig = figures.case_panel(case, keys, levels=region_levels, region_models=region_models)
+            fig = figures.case_panel(
+                case,
+                keys,
+                levels=region_levels,
+                region_models=region_models,
+                title=CASE_TITLES.get(choice.name),
+            )
             name = f"case_{choice.name}.png"
             _save(fig, out, name)
             records.append(
@@ -555,7 +635,7 @@ def build_report(
     else:
         log("no Transformer run model loaded: attention map skipped")
 
-    write_readme(out, records, chosen, best or "", map_out, command)
+    write_readme(out, records, chosen, best or "", map_out, command, notes)
     return records
 
 
@@ -662,6 +742,7 @@ def write_readme(
     best: str,
     map_out: Path | None,
     command: str,
+    notes: Sequence[str] = (),
 ) -> Path:
     """Write ``README.md`` in ``out``: the figure list, the case choices and the command."""
     parts = [
@@ -683,6 +764,8 @@ def write_readme(
         _table(records, out),
         "",
     ]
+    if notes:
+        parts += ["## Notes", ""] + [f"- {n}" for n in notes] + [""]
     if chosen:
         parts += [
             "## Case windows",

@@ -219,6 +219,8 @@ def test_select_cases_picks_each_rule_and_never_repeats():
         "mean_speed_full_kn": np.full(n, 10.0),
         "net_disp_full_m": np.full(n, 900.0),
         "path_full_m": np.full(n, 1000.0),
+        "sog_last_kn": np.full(n, 10.0),
+        "pos_speed_last5_kn": np.full(n, 10.0),
     }
     kin["speed_last_kn"][6] = 10.2
     err = np.array([100.0, 400.0, 500.0, 300.0, 900.0, 200.0, 50.0, 800.0])
@@ -245,6 +247,8 @@ def test_select_cases_reports_none_when_no_window_fits():
         "mean_speed_full_kn": np.full(n, 2.0),
         "net_disp_full_m": np.full(n, 100.0),
         "path_full_m": np.full(n, 120.0),
+        "sog_last_kn": np.full(n, 2.0),
+        "pos_speed_last5_kn": np.full(n, 2.0),
     }
     chosen = report.select_cases(kin, np.array([1.0, 2.0, 3.0]))
     assert chosen["straight"] is None and chosen["turn"] is None
@@ -388,6 +392,28 @@ def test_turn_rule_skips_a_vessel_turning_on_the_spot():
         "max_step_m_min": np.full(n, 200.0),
         "net_disp_full_m": np.array([10.0, 900.0, 900.0]),
         "path_full_m": np.array([5000.0, 1000.0, 1000.0]),
+        "sog_last_kn": np.full(n, 10.0),
+        "pos_speed_last5_kn": np.full(n, 10.0),
     }
     chosen = report.select_cases(kin, np.array([1.0, 2.0, 3.0]))
     assert chosen["turn"].index == 1  # window 0 turns in place: large course change, no progress
+
+
+def test_sog_mismatch_picks_fastest_window_with_stopped_report():
+    n = 4
+    kin = {
+        "turn_deg": np.zeros(n),
+        "speed_first_kn": np.full(n, 10.0),
+        "speed_last_kn": np.full(n, 10.0),
+        "mean_speed_kn": np.full(n, 10.0),
+        "mean_speed_full_kn": np.full(n, 10.0),
+        "max_step_m_min": np.full(n, 200.0),
+        "net_disp_full_m": np.full(n, 900.0),
+        "path_full_m": np.full(n, 1000.0),
+        "sog_last_kn": np.array([0.5, 0.5, 9.0, 0.4]),
+        "pos_speed_last5_kn": np.array([6.0, 9.0, 9.0, 0.2]),
+    }
+    mask = report.sog_mismatch_mask(kin)
+    assert list(mask) == [True, True, False, False]
+    choice = report.select_mismatch(kin, np.array([1.0, 2.0, 3.0, 4.0]))
+    assert choice is not None and choice.index == 1 and choice.name == "sog_mismatch"

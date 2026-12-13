@@ -300,6 +300,7 @@ def case_panel(
     models: Sequence[str],
     levels: Sequence[float] = (0.9,),
     region_models: Sequence[str] | None = None,
+    title: str | None = None,
 ) -> mpl.figure.Figure:
     """Static map of one case: history, truth and every model's track, with some regions.
 
@@ -377,7 +378,7 @@ def case_panel(
     ax.set_aspect(1.0 / np.cos(np.radians(mean_lat)), adjustable="box")
     ax.set_xlabel("Longitude (deg E)")
     ax.set_ylabel("Latitude (deg N)")
-    ax.set_title(str(case.get("name", "")))
+    ax.set_title(title if title is not None else str(case.get("name", "")))
     ax.legend(frameon=False, fontsize=7, loc="best")
     fig.tight_layout()
     return fig
