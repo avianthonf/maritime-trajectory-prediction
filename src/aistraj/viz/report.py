@@ -759,7 +759,7 @@ def write_readme(
         command,
         "```",
         "",
-        "Inputs: `runs/eval_main/` (evaluation outputs), `runs/main_*/metrics.csv` (training),",
+        "Inputs: `runs/eval_main_v2/` (evaluation outputs), `runs/main_*/metrics.csv` (training),",
         "`data/processed/b8df54efb1b3/main/test.npz` (case maps only, git-ignored).",
         "",
         "## Figures",
