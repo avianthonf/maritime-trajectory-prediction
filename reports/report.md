@@ -37,7 +37,7 @@ The project does not claim any operational use. The data card says the data are 
 
 This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the literature are the values that the summary reports. They use different protocols from ours, and they are not our results.
 
-**Short horizons are not well covered.** The summary finds only two sources that report 10 to 30 minute errors in metres. EnvShip, on DMA data, reports 10 minute ADE values for constant velocity, dead reckoning and a temporal convolutional network (TCN) ([arXiv 2606.15240](https://arxiv.org/abs/2606.15240)). A physics-informed Arctic paper reports 10, 20 and 30 minute ADE, with units not stated ([arXiv 2506.12029](https://arxiv.org/abs/2506.12029)) (`docs/research/SUMMARY.md`, section 1, item 5).
+**Short horizons are not well covered.** The research summary finds few sources that report 10 to 30 minute errors in metres (`docs/research/SUMMARY.md`, section 1, item 5). EnvShip, on DMA data, reports 10 minute ADE values for constant velocity, dead reckoning and a temporal convolutional network (TCN) ([arXiv 2606.15240](https://arxiv.org/abs/2606.15240)). A physics-informed neural network paper reports average displacement error reductions of up to 32% across models and datasets, and its abstract gives no forecast horizon ([arXiv 2506.12029](https://arxiv.org/abs/2506.12029)).
 
 **TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons we report single-sample scores only.
 
@@ -45,11 +45,11 @@ This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the 
 
 **Recurrent encoder-decoders.** Recurrent encoder-decoders are a standard choice for AIS prediction ([Capobianco et al., arXiv 2101.02486](https://arxiv.org/abs/2101.02486)). EnvShip reports that a non-autoregressive Transformer did not beat LSTM and TCN at 60 minutes (`docs/decisions/0010-deep-models.md`).
 
-**Uncertainty.** A bivariate Gaussian trained by negative log-likelihood is a low-cost region model ([Social LSTM, CVPR 2016](https://openaccess.thecvf.com/content_cvpr_2016/html/Alahi_Social_LSTM_Human_CVPR_2016_paper.html)). Beta-NLL is a common fix for unstable variance heads ([arXiv 2203.09168](https://arxiv.org/abs/2203.09168)). Split conformal prediction gives a finite-sample marginal coverage guarantee under exchangeability ([Angelopoulos and Bates, arXiv 2107.07511](https://arxiv.org/abs/2107.07511)). Mahalanobis scores for split conformal regression are described in [arXiv 2507.20941](https://arxiv.org/pdf/2507.20941). Adaptive conformal inference, which adjusts the level online, is in [arXiv 2106.00170](https://arxiv.org/abs/2106.00170). Conformal regions have been used around LSTM trajectory predictions for planning ([Lindemann et al., arXiv 2210.10254](https://arxiv.org/abs/2210.10254)).
+**Uncertainty.** A bivariate Gaussian trained by negative log-likelihood is a low-cost region model ([Social LSTM, CVPR 2016](https://openaccess.thecvf.com/content_cvpr_2016/html/Alahi_Social_LSTM_Human_CVPR_2016_paper.html)). Beta-NLL is a common fix for unstable variance heads ([arXiv 2203.09168](https://arxiv.org/abs/2203.09168)). Split conformal prediction gives a finite-sample marginal coverage guarantee under exchangeability ([Angelopoulos and Bates, arXiv 2107.07511](https://arxiv.org/abs/2107.07511)). Multivariate standardized residuals, which give Mahalanobis-distance scores for split conformal regression, are described in [Braun et al., arXiv 2507.20941](https://arxiv.org/pdf/2507.20941). Adaptive conformal inference, which adjusts the level online, is in [arXiv 2106.00170](https://arxiv.org/abs/2106.00170). Conformal prediction has been used for safe planning in dynamic environments, and that paper mentions LSTM predictions ([Lindemann et al., arXiv 2210.10254](https://arxiv.org/abs/2210.10254)).
 
 **Baselines.** CTRV is described by [Schubert et al. (2008)](https://www.semanticscholar.org/paper/4c87cf268bef27a01b34eac7566770102c877cfa). Its original paper covers road vehicles, so the vessel parameters here are our choice (`docs/decisions/0009-baselines.md`).
 
-**Data handling.** The TrAISformer filter is the starting point for our cleaning rules ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). The alpha-method review uses a 10 minute gap and a speed cap of 20 kn ([arXiv 2407.04402](https://arxiv.org/html/2407.04402v3)). We do not use the 20 kn cap, because it would remove fast craft (`docs/decisions/0004-cleaning-thresholds.md`). A 2025 study reports GPS jamming in the Baltic, outside our box ([arXiv 2509.18109](https://arxiv.org/html/2509.18109v1)) (`docs/data_card.md`, section 7).
+**Data handling.** The TrAISformer filter is the starting point for our cleaning rules ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). The alpha-method framework paper surveys cleaning rules from the literature, including a 10 minute gap and a SOG window of 2 to 20 kn ([Paulig and Okhrin, arXiv 2407.04402](https://arxiv.org/html/2407.04402v3)). We do not use the 20 kn cap, because it would remove fast craft (`docs/decisions/0004-cleaning-thresholds.md`). Reports of GPS jamming in the Baltic concern waters outside our box (`docs/data_card.md`, section 7).
 
 # 4. Data
 
@@ -423,7 +423,7 @@ The study covers one region, one month and Class A vessels only (Section 10.1). 
 - **Class A only.** Class B, leisure craft and small vessels are absent. The traffic mix is commercial-heavy.
 - **Region.** The box cuts traffic at its edges. Waters east of 13.0 E are outside the data. The effect of Baltic GPS jamming on this box is not checked.
 - **Split imbalance.** Train holds 80.6 % of vessels but 87.8 % of windows. Test holds 9.8 % of vessels and 6.8 % of windows. There are no HSC windows in test.
-- **Self-reported ship type.** The type is not checked against a register. Types outside the groups, and undefined types, are placed in "other".
+- **Self-reported ship type.** The type is not checked against a register. Types outside the groups, and undefined types, are placed in "other". Vessel types can also be classified from AIS tracks in straits ([Nielsen, arXiv 2509.18109](https://arxiv.org/html/2509.18109v1)); this study uses the self-reported type and does not do that.
 - **Interpolation.** Gaps up to 10 minutes are bridged by linear interpolation. The error from this has not been measured (`docs/decisions/0005-resampling-interval.md`).
 - **Units and time zone.** SOG is assumed to be in knots, COG in degrees and the timestamp in UTC. None of these is checked against a DMA specification or a known event.
 - **Overlapping windows.** Windows are not independent samples.
@@ -503,25 +503,23 @@ GPU runs use `docs/gpu.md`. They are not part of this reproduction.
 # 13. References
 
 1. Danish Maritime Authority, AIS data. <https://www.dma.dk/safety-at-sea/navigational-information/ais-data>
-2. TrAISformer. arXiv:2109.03958. <https://arxiv.org/html/2109.03958v4>
-3. EnvShip. arXiv:2606.15240. <https://arxiv.org/abs/2606.15240>
-4. Physics-informed Arctic prediction. arXiv:2506.12029. <https://arxiv.org/abs/2506.12029>
-5. Protocol and leakage study. arXiv:2609.25827. <https://arxiv.org/abs/2609.25827>
-6. DiffuTraj. arXiv:2410.09550. <https://arxiv.org/abs/2410.09550>
+2. Nguyen, D. and Fablet, R. (2021). TrAISformer: A Transformer Network with Sparse Augmented Data Representation and Cross Entropy Loss for AIS-based Vessel Trajectory Prediction. arXiv preprint arXiv:2109.03958. <https://arxiv.org/html/2109.03958v4>
+3. Ma, K., Han, Q., Song, C., Yao, J., Wang, H. and Wu, C. (2026). EnvShip: A Unified Framework for Context-Aware and Cross-Region Vessel Trajectory Forecasting. arXiv preprint arXiv:2606.15240. <https://arxiv.org/abs/2606.15240>
+4. Alam, M. M., Soares, A., Rodrigues-Jr, J. F. and Spadon, G. (2025). Physics-Informed Neural Networks for Vessel Trajectory Prediction: Learning Time-Discretized Kinematic Dynamics via Finite Differences. arXiv preprint arXiv:2506.12029. <https://arxiv.org/abs/2506.12029>
+5. Raisi, Z. and Had, V. M. N. (2026). Protocol before progress: Leakage-aware evaluation of AIS-based vessel trajectory prediction. Results in Engineering 32, 114381 (per the arXiv comment field); arXiv:2609.25827. <https://arxiv.org/abs/2609.25827>
+6. Li, C., Gan, Y., Lan, T., Cai, Y., Liu, X., Lin, R. and Liu, Q. (2024). DiffuTraj: A Stochastic Vessel Trajectory Prediction Approach via Guided Diffusion Process. arXiv preprint arXiv:2410.09550 (submitted to IEEE Transactions on Intelligent Transportation Systems, per the arXiv comment field). <https://arxiv.org/abs/2410.09550>
 7. Capobianco et al., recurrent AIS prediction. arXiv:2101.02486. <https://arxiv.org/abs/2101.02486>
-8. Capobianco et al., encoder-decoder AIS. arXiv:2205.05404. <https://arxiv.org/abs/2205.05404>
-9. Alpha-method AIS review. arXiv:2407.04402. <https://arxiv.org/html/2407.04402v3>
-10. DMA Baltic GPS jamming study. arXiv:2509.18109. <https://arxiv.org/html/2509.18109v1>
+8. Capobianco, S., Forti, N., Millefiori, L. M., Braca, P. and Willett, P. (2022). Recurrent Encoder-Decoder Networks for Vessel Trajectory Prediction with Uncertainty Estimation. arXiv preprint arXiv:2205.05404. <https://arxiv.org/abs/2205.05404>
+9. Paulig, N. and Okhrin, O. (2024). An open-source framework for data-driven trajectory extraction from AIS data - the alpha-method. arXiv preprint arXiv:2407.04402. <https://arxiv.org/html/2407.04402v3>
+10. Nielsen, J. K. (2025). Machine Learning-Based Classification of Vessel Types in Straits Using AIS Tracks. arXiv preprint arXiv:2509.18109. <https://arxiv.org/html/2509.18109v1>
 11. Alahi et al., Social LSTM. CVPR 2016. <https://openaccess.thecvf.com/content_cvpr_2016/html/Alahi_Social_LSTM_Human_CVPR_2016_paper.html>
-12. Beta-NLL. arXiv:2203.09168. <https://arxiv.org/abs/2203.09168>
+12. Seitzer, M., Tavakoli, A., Antic, D. and Martius, G. (2022). On the Pitfalls of Heteroscedastic Uncertainty Estimation with Probabilistic Neural Networks. ICLR 2022 (per the arXiv comment field); arXiv:2203.09168. <https://arxiv.org/abs/2203.09168>
 13. Bishop, Mixture density networks (1994). <https://publications.aston.ac.uk/id/eprint/373>
 14. Angelopoulos and Bates, conformal prediction. arXiv:2107.07511. <https://arxiv.org/abs/2107.07511>
-15. Mahalanobis scores for split conformal regression. arXiv:2507.20941. <https://arxiv.org/pdf/2507.20941>
-16. Adaptive conformal inference. arXiv:2106.00170. <https://arxiv.org/abs/2106.00170>
-17. Lindemann et al., conformal planning with LSTM predictions. arXiv:2210.10254. <https://arxiv.org/abs/2210.10254>
+15. Braun, S., Berta, E., Jordan, M. I. and Bach, F. (2025). Multivariate Standardized Residuals for Conformal Prediction. arXiv preprint arXiv:2507.20941. <https://arxiv.org/pdf/2507.20941>
+16. Gibbs, I. and Candès, E. (2021). Adaptive Conformal Inference Under Distribution Shift. arXiv preprint arXiv:2106.00170. <https://arxiv.org/abs/2106.00170>
+17. Lindemann, L., Cleaveland, M., Shim, G. and Pappas, G. J. (2022). Safe Planning in Dynamic Environments using Conformal Prediction. arXiv preprint arXiv:2210.10254. <https://arxiv.org/abs/2210.10254>
 18. Schubert et al., CTRV (2008). <https://www.semanticscholar.org/paper/4c87cf268bef27a01b34eac7566770102c877cfa>
 19. Huber, robust estimation (1964). <https://projecteuclid.org/euclid.aoms/1177703732>
 20. Monte Carlo dropout. arXiv:1506.02142. <https://arxiv.org/abs/1506.02142>
 21. Deep ensembles. arXiv:1612.01474. <https://arxiv.org/abs/1612.01474>
-
-Author names for references 2 to 6, 8 to 10, 12, 15 and 16 to 17 are [PLACEHOLDER]. The sources in this draft give only titles and links.
