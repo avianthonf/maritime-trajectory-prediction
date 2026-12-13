@@ -154,15 +154,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data-dir", type=Path, required=True, help="dir with split .npz files")
     parser.add_argument("--configs-dir", type=Path, default=DEFAULT_CONFIGS)
-    parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS)
     parser.add_argument("--only", nargs="+", default=[], metavar="NAME")
     parser.add_argument("--dry-run", action="store_true", help="list the runs without training")
     args = parser.parse_args(argv)
 
-    # Paths are made absolute here: the trainer runs with the repository root as its cwd.
+    # The trainer always writes to <repo>/runs/<name>, so the runner does too. Paths are made
+    # absolute because the trainer runs with the repository root as its working directory.
     data_dir = args.data_dir.resolve()
     configs_dir = _absolute(args.configs_dir)
-    runs_dir = _absolute(args.runs_dir)
+    runs_dir = DEFAULT_RUNS
     paths = sorted(configs_dir.glob("*.yaml"))
     if not paths:
         raise SystemExit(f"no ablation configs in {configs_dir}")
