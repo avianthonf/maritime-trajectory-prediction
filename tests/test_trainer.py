@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+import yaml
 from torch import nn
 
 from aistraj.data.windows import save_windows_npz
@@ -324,3 +325,38 @@ def test_load_model_roundtrip(tmp_path) -> None:
     for name, tensor in loaded.state_dict().items():
         assert torch.equal(tensor, ckpt["model"][name])
     assert not loaded.training
+
+
+# --- real model configs --------------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[1]
+MODEL_CONFIGS = ("gru", "lstm", "transformer", "smoke")
+
+
+@pytest.mark.parametrize("config_name", MODEL_CONFIGS)
+def test_model_config_trains_one_epoch_with_real_model(tmp_path, config_name) -> None:
+    """Each shipped config builds its registered model and completes one training epoch."""
+    data = _write_splits(tmp_path / "data", n=128)
+    cfg = yaml.safe_load((REPO / "configs" / "models" / f"{config_name}.yaml").read_text())
+    cfg.update(
+        {
+            "name": f"cfg_{config_name}",
+            "data_dir": str(data),
+            "threads": 1,
+            "epochs": 1,
+            "max_windows": 64,
+            "batch_size": 16,
+            "warmup_mse_epochs": 0,
+            "max_minutes": 5,
+        }
+    )
+    summary = L.train(cfg, tmp_path / "runs" / config_name)
+    assert summary["epochs_completed"] == 1
+    assert summary["params"] > 0
+    assert summary["train_windows"] == 64
+    assert summary["best_epoch"] == 0
+    assert np.isfinite(summary["best_metric"])
+    print(
+        f"{config_name}: params={summary['params']} "
+        f"sec_per_epoch={summary['seconds_per_epoch_mean']:.3f}"
+    )
