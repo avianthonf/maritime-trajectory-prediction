@@ -99,5 +99,5 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | todo | — |
-| Kaggle, Modal and Lightning run scripts (no paid service without user approval) | modeler | todo | — |
+| `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | done | PR (this branch) |
+| Kaggle, Modal and Lightning run scripts (no paid service without user approval) | modeler | done | PR (this branch) |
