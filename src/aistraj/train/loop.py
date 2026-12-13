@@ -69,6 +69,7 @@ DEFAULTS: dict[str, Any] = {
     "patience": 5,
     "loss": "nll",
     "select_metric": "val_ade",
+    "standardize_inputs": True,
     "beta": 0.5,
     "warmup_mse_epochs": 2,
     "tf_start": 0.5,
@@ -263,6 +264,25 @@ def _restore_rng(state: Mapping[str, Any]) -> None:
     random.setstate(state["python"])
 
 
+def input_stats(ds: WindowDataset) -> tuple[torch.Tensor, ...]:
+    """Per-channel mean and std of the sequence and static inputs over a training dataset.
+
+    A channel with (near) zero spread keeps std 1, so a constant channel maps to zero.
+    """
+    x_seq = ds.x_seq.reshape(-1, ds.x_seq.shape[-1]).double()
+    x_static = ds.x_static.double()
+
+    def _stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        mean = x.mean(dim=0)
+        std = x.std(dim=0, unbiased=False)
+        std = torch.where(std > 1e-6, std, torch.ones_like(std))
+        return mean.float(), std.float()
+
+    seq_mean, seq_std = _stats(x_seq)
+    static_mean, static_std = _stats(x_static)
+    return seq_mean, seq_std, static_mean, static_std
+
+
 def train(
     cfg: Mapping[str, Any],
     out_dir: str | Path,
@@ -300,6 +320,10 @@ def train(
     val_loader = make_loader(val_ds, cfg["batch_size"])
 
     model = (build_fn or build_model_from_cfg)(cfg["model"])
+    if cfg["standardize_inputs"] and hasattr(model, "set_input_stats"):
+        # Statistics come from the training split only, so validation and test never
+        # influence them. They are stored as model buffers and saved with every checkpoint.
+        model.set_input_stats(*input_stats(train_ds))
     params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     optim = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
     steps_per_epoch = len(train_loader)

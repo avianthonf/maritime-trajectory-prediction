@@ -14,6 +14,7 @@ from torch import nn
 
 from aistraj.data.windows import save_windows_npz
 from aistraj.models import heads
+from aistraj.models.seq2seq import RNNSeq2Seq
 from aistraj.train import loop as L
 from aistraj.train.data import WindowDataset, make_loader
 from aistraj.train.predict import load_model, predict
@@ -264,6 +265,49 @@ def test_best_epoch_follows_select_metric(tmp_path) -> None:
     ades = [float(r["val_ade"]) for r in _rows(out / "metrics.csv")]
     assert summary["best_metric"] == pytest.approx(min(ades))
     assert summary["best_epoch"] == ades.index(min(ades))
+
+
+def test_input_stats_come_from_train_split_only(tmp_path) -> None:
+    # Validation inputs are shifted far from train. The stored statistics must match the
+    # train split exactly and must not move towards validation.
+    data = tmp_path / "data"
+    data.mkdir()
+    train_arr = _with_offset(64, 0, 0.0)
+    val_arr = _with_offset(64, 1, 0.0)
+    val_arr["X_seq"] = val_arr["X_seq"] + 50.0
+    save_windows_npz(str(data / "train.npz"), train_arr)
+    save_windows_npz(str(data / "val_es.npz"), val_arr)
+    out = tmp_path / "runs" / "stats"
+    L.train(
+        _cfg(data, epochs=1),
+        out,
+        build_fn=lambda mc: RNNSeq2Seq(hidden=8, layers=1),
+    )
+    model = L.load_model(out, "best", build_fn=lambda mc: RNNSeq2Seq(hidden=8, layers=1))
+    seq = train_arr["X_seq"].reshape(-1, 6).astype(np.float64)
+    assert torch.allclose(model.seq_mean, torch.tensor(seq.mean(0), dtype=torch.float32), atol=1e-5)
+    assert torch.allclose(model.seq_std, torch.tensor(seq.std(0), dtype=torch.float32), atol=1e-5)
+    assert float(model.seq_mean.abs().max()) < 1.0  # would be near 50 if val leaked in
+
+
+def test_standardisation_is_applied_identically_at_predict() -> None:
+    torch.manual_seed(0)
+    model = RNNSeq2Seq(hidden=8, layers=1, dropout=0.0)
+    model.set_input_stats(
+        torch.full((6,), 3.0),
+        torch.full((6,), 2.0),
+        torch.full((10,), -1.0),
+        torch.full((10,), 4.0),
+    )
+    model.eval()
+    x_seq, x_static = torch.randn(4, 30, 6) * 2 + 3, torch.randn(4, 10) * 4 - 1
+    raw_out = model(x_seq, x_static)
+    # Feeding already-standardised inputs into an identity-stats model gives the same output.
+    twin = RNNSeq2Seq(hidden=8, layers=1, dropout=0.0)
+    twin.load_state_dict(model.state_dict())
+    twin.set_input_stats(torch.zeros(6), torch.ones(6), torch.zeros(10), torch.ones(10))
+    z_seq, z_static = (x_seq - 3.0) / 2.0, (x_static + 1.0) / 4.0
+    assert torch.allclose(raw_out, twin(z_seq, z_static), atol=1e-5)
 
 
 def test_schedules() -> None:
