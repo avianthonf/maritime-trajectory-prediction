@@ -18,9 +18,10 @@ model:
     dec_layers: 2
     dropout: 0.1
     use_static: true
+    query_std: 0.02         # small decoder query start instead of N(0, 1); see the ADR
 
 batch_size: 256
-lr: 5.0e-4
+lr: 3.0e-3              # chosen by val ADE in the pilot LR sweep (ADR 0024)
 weight_decay: 1.0e-4
 lr_warmup_epochs: 1     # one epoch of linear warm-up steps (brief)
 grad_clip: 1.0
