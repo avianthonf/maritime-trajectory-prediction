@@ -56,3 +56,8 @@ against pyproj's azimuthal-equidistant projection (research note 03, section 2).
   not all known (research note 01, section 2). The HSC group in particular must be
   checked against the data (see ADR 0016 and `docs/research/SUMMARY.md`).
 - Inverse transforms must round-trip to lat/lon within the tolerance in the unit test.
+- Measured in PR #3: the first-order equirectangular frame differs from a true
+  azimuthal-equidistant projection by about 12 m at 10 km and 0.4 % at 30 km (56° N).
+  Forward and inverse are exact inverses and every metric is computed in lat/lon, so
+  this only slightly distorts the learning frame (about 3 m over a 30-minute straight
+  track, against expected errors of about 100 m). Accepted.
