@@ -14,6 +14,8 @@ dependencies = [
     "tqdm",
     "requests",
     "torch",
+    "pyproj>=3.7.2",
+    "geographiclib>=2.1",
 ]
 
 [build-system]
