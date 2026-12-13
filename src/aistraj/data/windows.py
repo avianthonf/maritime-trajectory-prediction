@@ -11,11 +11,10 @@ Input is a resampled frame with one row per minute per voyage (see ``WindowConfi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import numpy as np
 import pandas as pd
 
+from aistraj.config import WindowConfig
 from aistraj.geo import (
     from_heading_frame,
     latlon_to_local,
@@ -59,18 +58,6 @@ GROUP_NAMES: tuple[str, ...] = (
 _GROUP_INDEX = {name: i for i, name in enumerate(GROUP_NAMES)}
 
 
-@dataclass(frozen=True)
-class WindowConfig:
-    """Window geometry and filters. Steps are ``interval_s`` seconds apart."""
-
-    history_min: int = 30
-    horizon_min: int = 30
-    eval_horizons_min: tuple[int, ...] = (10, 20, 30)
-    stride_min: int = 5
-    min_median_sog_kn: float = 1.0
-    interval_s: int = 60
-
-
 def ship_group(ship_type: object) -> str:
     """Map a DMA ship type to one of ``GROUP_NAMES``. Unknown or missing gives "other"."""
     if not isinstance(ship_type, str):
@@ -95,7 +82,13 @@ def _static_features(length: np.ndarray, width: np.ndarray, groups: list[str]) -
 
 
 def _voyage_windows(
-    seg: pd.DataFrame, t_ns: np.ndarray, cfg: WindowConfig, H: int, Hz: int, stride: int
+    seg: pd.DataFrame,
+    t_ns: np.ndarray,
+    cfg: WindowConfig,
+    interval_s: int,
+    H: int,
+    Hz: int,
+    stride: int,
 ) -> dict[str, np.ndarray] | None:
     n = len(seg)
     if n < H + Hz:
@@ -132,7 +125,7 @@ def _voyage_windows(
     fe, fn = latlon_to_local(fut_lat, fut_lon, lat0_c, lon0_c)
     fx, fy = to_heading_frame(fe, fn, cog0_c)
 
-    minutes_before = np.arange(H - 1, -1, -1) * cfg.interval_s / 60.0
+    minutes_before = np.arange(H - 1, -1, -1) * interval_s / 60.0
     rel = np.radians(hist_cog - cog0_c)
     x_seq = np.stack(
         [
@@ -149,7 +142,7 @@ def _voyage_windows(
     steps = np.arange(1, Hz + 1, dtype=np.float64)
     speed_ms = sog0 * KN_TO_MS
     y_cv = np.zeros((len(anchors), Hz, 2), dtype=np.float32)
-    y_cv[:, :, 0] = speed_ms[:, None] * cfg.interval_s * steps[None, :]
+    y_cv[:, :, 0] = speed_ms[:, None] * interval_s * steps[None, :]
 
     groups = [ship_group(seg["ship_type"].iat[i]) for i in anchors]
     length = seg["length"].to_numpy(np.float64)[anchors]
@@ -175,15 +168,19 @@ def _voyage_windows(
     }
 
 
-def make_windows(df: pd.DataFrame, cfg: WindowConfig = WindowConfig()) -> dict[str, np.ndarray]:
+def make_windows(
+    df: pd.DataFrame, cfg: WindowConfig | None = None, *, interval_s: int = 60
+) -> dict[str, np.ndarray]:
     """Build history/future windows for every voyage in a resampled frame.
 
     ``df`` must have each voyage contiguous and ordered by ``ts``, with exactly
-    ``cfg.interval_s`` seconds between rows. Raises ``ValueError`` otherwise.
+    ``interval_s`` seconds between rows (the resample step, ``ResampleConfig.interval_s``).
+    ``cfg`` defaults to ``WindowConfig()``. Raises ``ValueError`` otherwise.
     """
-    H = _steps(cfg.history_min, cfg.interval_s)
-    Hz = _steps(cfg.horizon_min, cfg.interval_s)
-    stride = _steps(cfg.stride_min, cfg.interval_s)
+    cfg = cfg or WindowConfig()
+    H = _steps(cfg.history_min, interval_s)
+    Hz = _steps(cfg.horizon_min, interval_s)
+    stride = _steps(cfg.stride_min, interval_s)
     if min(H, Hz, stride) < 1:
         raise ValueError("history, horizon and stride must each span at least one step")
     if len(df) == 0:
@@ -198,13 +195,13 @@ def make_windows(df: pd.DataFrame, cfg: WindowConfig = WindowConfig()) -> dict[s
 
     # Normalise to ns: pandas 3 can keep datetimes in microseconds.
     t_all = pd.DatetimeIndex(df["ts"]).as_unit("ns").asi8
-    expected_gap = cfg.interval_s * 1_000_000_000
+    expected_gap = interval_s * 1_000_000_000
     parts: list[dict[str, np.ndarray]] = []
     for s, e in zip(starts, ends, strict=True):
         t_seg = t_all[s:e]
         if len(t_seg) > 1 and not np.all(np.diff(t_seg) == expected_gap):
-            raise ValueError(f"voyage {vid[s]!r} is not sampled every {cfg.interval_s} s")
-        out = _voyage_windows(df.iloc[s:e], t_seg, cfg, H, Hz, stride)
+            raise ValueError(f"voyage {vid[s]!r} is not sampled every {interval_s} s")
+        out = _voyage_windows(df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride)
         if out is not None:
             parts.append(out)
     if not parts:

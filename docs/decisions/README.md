@@ -71,3 +71,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0015 | [Compute plan](0015-compute-plan.md) | Accepted |
 | 0016 | [Transfer learning experiment](0016-transfer-learning-experiment.md) | Accepted |
 | 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Accepted |
+| 0018 | [Per-day pipeline and output layout](0018-per-day-pipeline-and-output-layout.md) | Accepted |
