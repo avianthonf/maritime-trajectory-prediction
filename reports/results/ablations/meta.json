@@ -1,0 +1,123 @@
+{
+  "created_utc": "2026-12-13T15:00:58+00:00",
+  "git_commit": "cb62465462ee438d9dcd9bc32bff64dc88d05935",
+  "git_dirty": false,
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main",
+  "data_hash": "9833a8b56777",
+  "period": "main",
+  "config_hash": "b8df54efb1b3",
+  "n_calib_windows": 15558,
+  "n_calib_vessels": 78,
+  "n_test_windows": 37099,
+  "n_test_vessels": 175,
+  "max_test_windows": null,
+  "ship_groups": null,
+  "models": [
+    "stay_still",
+    "cv",
+    "ctrv",
+    "reference",
+    "reference_mc20",
+    "history10",
+    "history20",
+    "nostatic",
+    "loss_mse",
+    "loss_nll",
+    "loss_beta_nll",
+    "cell_lstm",
+    "ensemble3"
+  ],
+  "reference_model": "cv",
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "coverage_curve_levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "energy_samples": 100,
+  "kalman": null,
+  "timings": {
+    "stay_still": {
+      "predict_s": 0.0,
+      "summarise_s": 0.597,
+      "ms_per_window": 0.0
+    },
+    "cv": {
+      "predict_s": 0.005,
+      "summarise_s": 0.658,
+      "ms_per_window": 0.0001
+    },
+    "ctrv": {
+      "predict_s": 0.122,
+      "summarise_s": 0.632,
+      "ms_per_window": 0.0024
+    },
+    "reference": {
+      "predict_s": 10.555,
+      "summarise_s": 411.448,
+      "ms_per_window": 0.2082
+    },
+    "reference_mc20": {
+      "predict_s": 285.408,
+      "summarise_s": 436.095,
+      "ms_per_window": 5.451
+    },
+    "history10": {
+      "predict_s": 5.852,
+      "summarise_s": 429.653,
+      "ms_per_window": 0.1093
+    },
+    "history20": {
+      "predict_s": 7.246,
+      "summarise_s": 425.931,
+      "ms_per_window": 0.1405
+    },
+    "nostatic": {
+      "predict_s": 8.679,
+      "summarise_s": 422.677,
+      "ms_per_window": 0.1662
+    },
+    "loss_mse": {
+      "predict_s": 9.123,
+      "summarise_s": 434.615,
+      "ms_per_window": 0.1753
+    },
+    "loss_nll": {
+      "predict_s": 10.208,
+      "summarise_s": 447.91,
+      "ms_per_window": 0.2011
+    },
+    "loss_beta_nll": {
+      "predict_s": 9.706,
+      "summarise_s": 461.326,
+      "ms_per_window": 0.1792
+    },
+    "cell_lstm": {
+      "predict_s": 11.247,
+      "summarise_s": 449.435,
+      "ms_per_window": 0.2107
+    },
+    "ensemble3": {
+      "predict_s": 28.292,
+      "summarise_s": 435.151,
+      "ms_per_window": 0.5198
+    }
+  },
+  "bootstrap_s": 16.976,
+  "elapsed_s": 4760.462,
+  "sanity_all_pass": false
+}
