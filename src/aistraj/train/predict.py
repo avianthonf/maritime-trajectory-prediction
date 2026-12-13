@@ -93,8 +93,8 @@ def predict(
                     covs.append(heads.cov_from(sigma, rho).double())
                 mu_stack = torch.stack(mus)  # (S, B, T, 2)
                 mu_b = mu_stack.mean(dim=0)
-                dev = mu_stack - mu_b
-                spread = (dev.unsqueeze(-1) * dev.unsqueeze(-2)).mean(dim=0)
+                deviation = mu_stack - mu_b
+                spread = (deviation.unsqueeze(-1) * deviation.unsqueeze(-2)).mean(dim=0)
                 cov_b = torch.stack(covs).mean(dim=0) + spread
             mu_out.append(mu_b.cpu().numpy())
             cov_out.append(cov_b.cpu().numpy())

@@ -280,3 +280,44 @@ def test_evaluate_script_applies_overrides() -> None:
     }
     with pytest.raises(SystemExit):
         script.apply_override(cfg, "missing.key=1")
+
+
+def test_restrict_to_groups_keeps_matching_windows_in_every_array() -> None:
+    arrays = {
+        "Y": np.zeros((4, 3, 2)),
+        "mmsi": np.array([1, 2, 3, 4]),
+        "ship_group": np.array(["cargo", "passenger", "hsc", "passenger"], dtype=object),
+        "horizon_m": np.arange(3),
+    }
+    out = run.restrict_to_groups(arrays, ["passenger", "hsc"])
+    assert out["mmsi"].tolist() == [2, 3, 4]
+    assert out["Y"].shape == (3, 3, 2)
+    assert out["horizon_m"].tolist() == [0, 1, 2]  # not per-window: left as it is
+    with pytest.raises(ValueError, match="no windows"):
+        run.restrict_to_groups(arrays, ["fishing"])
+
+
+def test_resolve_config_accepts_ship_groups_and_rejects_short_ensembles() -> None:
+    cfg = run.resolve_config(
+        {"models": BASELINE_MODELS, "ship_groups": ["passenger"], "reference_model": "cv"}
+    )
+    assert cfg["ship_groups"] == ["passenger"]
+    with pytest.raises(ValueError, match="at least two run_dirs"):
+        run.resolve_config(
+            {
+                "models": [{"name": "ens", "kind": "ensemble", "run_dirs": ["runs/a"]}],
+                "reference_model": "ens",
+            }
+        )
+
+
+def test_combine_ensemble_is_moment_matched_mixture() -> None:
+    from aistraj.models.baselines import Prediction
+
+    a = Prediction(mu=np.array([[[0.0, 0.0]]]), cov=np.array([[[[4.0, 0.0], [0.0, 4.0]]]]))
+    b = Prediction(mu=np.array([[[2.0, 0.0]]]), cov=np.array([[[[4.0, 0.0], [0.0, 4.0]]]]))
+    out = run.combine_ensemble([a, b])
+    assert np.allclose(out.mu, [[[1.0, 0.0]]])
+    # Mean member covariance 4 I plus the spread of the means: variance 1 along x, 0 along y.
+    assert np.allclose(out.cov, [[[[5.0, 0.0], [0.0, 4.0]]]])
+    assert np.allclose(run.combine_ensemble([a]).cov, a.cov)

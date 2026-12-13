@@ -73,6 +73,7 @@ DEFAULTS: dict[str, Any] = {
     "bootstrap": {"n_boot": 1000, "seed": 0},
     "reference_model": "cv",
     "max_test_windows": None,
+    "ship_groups": None,  # restrict calib and test to these ship groups (transfer subset)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -111,8 +112,11 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         elif kind == "run":
             if not entry.get("run_dir"):
                 raise ValueError(f"{name}: run entries need run_dir")
+        elif kind == "ensemble":
+            if len(entry.get("run_dirs") or []) < 2:
+                raise ValueError(f"{name}: ensemble entries need at least two run_dirs")
         else:
-            raise ValueError(f"{name}: kind must be 'baseline' or 'run'")
+            raise ValueError(f"{name}: kind must be 'baseline', 'run' or 'ensemble'")
         if int(entry.get("mc_samples", 0)) < 0:
             raise ValueError(f"{name}: mc_samples must be 0 or positive")
     if tuple(out["levels"]) != LEVELS:
@@ -129,6 +133,17 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
 def load_split(path: Path) -> dict[str, np.ndarray]:
     return load_windows_npz(str(path))
+
+
+def restrict_to_groups(arrays: Mapping[str, np.ndarray], groups: list[str]) -> dict[str, Any]:
+    """Keep only the windows whose ``ship_group`` is in ``groups``, in every per-window array."""
+    if "ship_group" not in arrays:
+        raise ValueError("ship_groups needs the ship_group array in the windows")
+    total = len(arrays["Y"])
+    keep = np.isin(np.asarray(arrays["ship_group"]).astype(str), list(groups))
+    if not keep.any():
+        raise ValueError(f"no windows in ship groups {groups}")
+    return {k: (v[keep] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
 
 
 def subsample(arrays: Mapping[str, np.ndarray], n: int, seed: int) -> dict[str, np.ndarray]:
@@ -238,6 +253,31 @@ def _predict_baseline(
     return KalmanCV.from_dict(kalman).predict(X_seq, T=T)
 
 
+def _predict_run(
+    run_dir: str, split: Mapping[str, np.ndarray], mc_samples: int, batch_size: int
+) -> tuple[Prediction, float]:
+    path = _resolve(run_dir)
+    model = load_model(path, which="best", device="auto")
+    # MC dropout draws from the global torch RNG, so seed it for a repeatable result.
+    torch.manual_seed(0)
+    dataset = WindowDataset(dict(split), history_min=_run_history_min(path))
+    return predict(model, dataset, batch_size=batch_size, mc_samples=mc_samples)
+
+
+def combine_ensemble(preds: list[Prediction]) -> Prediction:
+    """Moment-match equally weighted members into one Gaussian per step.
+
+    The mean is the mean of the member means. The covariance is the mean of the member
+    covariances plus the covariance of the member means, as in the MC dropout combination
+    of ``aistraj.train.predict``.
+    """
+    mus = np.stack([p.mu for p in preds])
+    mu = mus.mean(axis=0)
+    spread = np.mean([(m - mu)[..., :, None] * (m - mu)[..., None, :] for m in mus], axis=0)
+    cov = np.mean([p.cov for p in preds], axis=0) + spread
+    return Prediction(mu=mu, cov=cov)
+
+
 def predict_model(
     entry: Mapping[str, Any],
     split: Mapping[str, np.ndarray],
@@ -250,20 +290,20 @@ def predict_model(
     Baselines are timed the same way as run models: the wall time of the prediction call,
     divided by the number of windows. Run models use the ``history_min`` stored in their
     checkpoint config, so a history-length ablation is scored on the history it was trained on.
+    An ensemble entry predicts each member (``run_dirs``) and moment-matches them.
     """
     n = len(split["Y"])
     if entry["kind"] == "baseline":
         t0 = time.perf_counter()
         pred = _predict_baseline(entry, split, kalman)
         return pred, 1000.0 * (time.perf_counter() - t0) / max(n, 1)
-    run_dir = _resolve(entry["run_dir"])
-    model = load_model(run_dir, which="best", device="auto")
-    # MC dropout draws from the global torch RNG, so seed it for a repeatable result.
-    torch.manual_seed(0)
-    dataset = WindowDataset(dict(split), history_min=_run_history_min(run_dir))
-    return predict(
-        model, dataset, batch_size=batch_size, mc_samples=int(entry.get("mc_samples", 0))
-    )
+    if entry["kind"] == "ensemble":
+        results = [
+            _predict_run(d, split, int(entry.get("mc_samples", 0)), batch_size)
+            for d in entry["run_dirs"]
+        ]
+        return combine_ensemble([p for p, _ in results]), sum(ms for _, ms in results)
+    return _predict_run(entry["run_dir"], split, int(entry.get("mc_samples", 0)), batch_size)
 
 
 # ---------------------------------------------------------------------------
@@ -545,6 +585,11 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     calib = load_split(data_dir / "calib.npz")
     test = load_split(data_dir / "test.npz")
+    if cfg["ship_groups"]:
+        # Calibration and test are both restricted, so the conformal radius is fitted on the
+        # same group it is applied to. The train split is not restricted here.
+        calib = restrict_to_groups(calib, list(cfg["ship_groups"]))
+        test = restrict_to_groups(test, list(cfg["ship_groups"]))
     if cfg["max_test_windows"]:
         test = subsample(test, int(cfg["max_test_windows"]), seed=0)
     calib_mmsi = np.asarray(calib["mmsi"])
@@ -661,6 +706,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "n_test_windows": int(len(test["Y"])),
         "n_test_vessels": int(len(np.unique(test_mmsi))),
         "max_test_windows": cfg["max_test_windows"],
+        "ship_groups": cfg["ship_groups"],
         "models": [m["name"] for m in cfg["models"]],
         "reference_model": cfg["reference_model"],
         "levels": list(levels),

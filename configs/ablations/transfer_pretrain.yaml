@@ -1,0 +1,40 @@
+# Transfer step 1 (ADR 0016): Transformer pretrained on cargo and tanker training windows only.
+# Ablation at the reduced scale (see ADR 0025). Run by scripts/run_ablations.py.
+# data_dir is set on the command line (--data-dir), not here.
+name: abl_transfer_pretrain
+data_dir: data/processed/main
+seed: 0
+threads: 2
+device: auto            # CUDA when visible, else CPU
+history_min: null
+max_windows: 100000
+epochs: 3
+ship_groups: ['cargo', 'tanker']
+train_fraction: null
+init_from: null
+model:
+  name: transformer
+  kwargs:
+    d_model: 64
+    nhead: 4
+    enc_layers: 3
+    dec_layers: 2
+    dropout: 0.1
+    use_static: true
+    query_std: 0.02
+batch_size: 256
+lr: 0.003
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+patience: 5
+loss: huber
+huber_delta_m: 500.0
+sigma_weight: 1.0
+beta: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.0
+tf_decay_epochs: 10
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 60
