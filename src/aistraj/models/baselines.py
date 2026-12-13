@@ -126,3 +126,22 @@ def constant_turn_rate(
     mu[..., 0] = np.where(small[:, None], x_line, x_arc)
     mu[..., 1] = np.where(small[:, None], 0.0, y_arc)
     return Prediction(mu=mu)
+
+
+def gaussian_nll(mu: np.ndarray, cov: np.ndarray, y: np.ndarray) -> float:
+    """Mean negative log-likelihood of ``y`` under bivariate Gaussians N(mu, cov).
+
+    ``mu`` and ``y`` are (..., 2) and ``cov`` is (..., 2, 2). The result is the mean over
+    every leading index. The log-density uses a Cholesky factor cov = L L^T, so
+    -log N = 0.5 (|L^-1 (y - mu)|^2 + 2 sum log diag(L) + 2 log 2 pi). Raises
+    ``numpy.linalg.LinAlgError`` if a covariance is not positive definite.
+    """
+    mu = np.asarray(mu, dtype=np.float64)
+    cov = np.asarray(cov, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    chol = np.linalg.cholesky(cov)
+    z = np.linalg.solve(chol, (y - mu)[..., None])[..., 0]
+    quad = np.sum(z * z, axis=-1)
+    logdet = 2.0 * np.sum(np.log(np.diagonal(chol, axis1=-2, axis2=-1)), axis=-1)
+    nll = 0.5 * (quad + logdet + 2.0 * np.log(2.0 * np.pi))
+    return float(np.mean(nll))

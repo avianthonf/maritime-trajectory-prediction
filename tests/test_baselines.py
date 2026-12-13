@@ -154,3 +154,30 @@ def test_ctrv_closed_form_matches_numerical_arc() -> None:
     radius = v / np.radians(3.0 / 60.0)
     # At +30 min the heading change is 90 degrees: x = R, y = -R.
     np.testing.assert_allclose(ctrv.mu[0, -1], [radius, -radius], rtol=2e-3)
+
+
+def test_gaussian_nll_matches_scipy_logpdf() -> None:
+    from scipy.stats import multivariate_normal
+
+    rng = np.random.default_rng(0)
+    n, t = 7, 5
+    mu = rng.normal(size=(n, t, 2))
+    y = rng.normal(size=(n, t, 2))
+    a = rng.normal(size=(n, t, 2, 2))
+    cov = a @ np.swapaxes(a, -1, -2) + 0.1 * np.eye(2)
+    expected = np.mean(
+        [
+            -multivariate_normal.logpdf(y[i, k], mean=mu[i, k], cov=cov[i, k])
+            for i in range(n)
+            for k in range(t)
+        ]
+    )
+    assert abs(b.gaussian_nll(mu, cov, y) - expected) < 1e-9
+
+
+def test_gaussian_nll_is_minimal_at_the_mean() -> None:
+    cov = np.broadcast_to(np.diag([4.0, 9.0]), (3, 2, 2)).copy()
+    mu = np.zeros((3, 2))
+    at_mean = b.gaussian_nll(mu, cov, mu)
+    off_mean = b.gaussian_nll(mu, cov, mu + 2.0)
+    assert off_mean > at_mean
