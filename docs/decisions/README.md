@@ -56,3 +56,9 @@ What becomes easier, what becomes harder, and what must be checked later.
 |---|---|---|
 | 0001 | [Orchestration and git workflow](0001-orchestration-and-git-workflow.md) | Accepted |
 | 0002 | [Python tooling](0002-python-tooling.md) | Accepted |
+| 0003 | [Data range and region](0003-data-range-and-region.md) | Accepted |
+| 0004 | [Cleaning thresholds](0004-cleaning-thresholds.md) | Accepted |
+| 0005 | [Resampling interval](0005-resampling-interval.md) | Accepted |
+| 0006 | [Windowing and history](0006-windowing-and-history.md) | Accepted |
+| 0007 | [Coordinate frame and features](0007-coordinate-frame-and-features.md) | Accepted |
+| 0008 | [Train, validation and test splits](0008-train-val-test-splits.md) | Accepted |
