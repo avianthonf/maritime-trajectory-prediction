@@ -24,5 +24,4 @@ These rules come from `CLAUDE.md` section (b):
 
 | # | Date | Task | Haiku failure 1 | Haiku failure 2 | Why capability (not brief) | Sonnet outcome |
 |---|---|---|---|---|---|---|
-
-No escalations so far.
+| 1 | 2026-12-13 | Make residual GRU match/beat CV on pilot (diagnose + fix) | 4 tuning runs (lr, clip, sigma floor) + init fix; +10 min stayed 337–639 m vs CV 321 m; cause not found | Tested teacher forcing off and input standardisation as briefed; best +10 min 353 m; cause not found | Briefs named concrete checks and hypotheses, all executed correctly; the agent could not find the cause from the evidence (in-sample bias, median ≫ CV), which needs deeper diagnosis | Cause found: heavy-tailed residual, so MSE/NLL fit the tail; Huber loss, no teacher forcing gives 314.6/988/1932 m vs CV 321/1027/1984 (ADR 0021) |
