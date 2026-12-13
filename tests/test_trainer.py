@@ -467,6 +467,15 @@ def test_checkpoints_are_loaded_with_map_location_cpu(tmp_path, monkeypatch) -> 
     assert all(p.device.type == "cpu" for p in loaded.parameters())
 
 
+def test_mc_dropout_works_across_several_batches() -> None:
+    """Regression: the second and later MC batches used to be cast to float64 and crashed."""
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    pred, _ = predict(model, arrays, batch_size=7, mc_samples=3)
+    assert pred.mu.shape == (20, 30, 2)
+    assert np.isfinite(pred.cov).all()
+
+
 def test_predict_and_load_model_device_argument(tmp_path, monkeypatch) -> None:
     _no_cuda(monkeypatch)
     arrays = _synthetic_arrays(n=20)
