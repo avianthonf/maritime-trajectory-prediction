@@ -2,7 +2,7 @@
 
 Only the training split may be passed here. Validation and test windows must never
 influence q or r (ADR 0009). The grid is log-spaced: q (process noise, m^2/s^3) over
-1e-4..1e0 and r (measurement noise, m^2) over 1..1e4.
+1e-4..1e0 and r (measurement noise, m^2) over 1e-2..1e4, the grid of the reported fit.
 
 Usage::
 
@@ -23,7 +23,7 @@ from aistraj.data.windows import load_windows_npz
 from aistraj.models.baselines import KalmanCV
 
 Q_GRID = np.logspace(-4, 0, 8)
-R_GRID = np.logspace(0, 4, 8)
+R_GRID = np.logspace(-2, 4, 9)
 
 
 def main(argv: list[str] | None = None) -> None:
