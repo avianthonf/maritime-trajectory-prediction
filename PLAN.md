@@ -69,21 +69,21 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (baselines on pilot; main test evaluation of 7 models) | #8, #14, #24 |
-| Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | todo | — |
+| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (main test evaluation of 7 models in `reports/RESULTS.md`; ablation and transfer tables in `reports/results/*/RESULTS.md`) | #8, #14, #24, #28 |
+| Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | in progress (ship group, speed band and manoeuvre breakdowns committed; traffic density not produced) | #24 |
 | Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
-| Ablations: history length | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
-| Ablations: static features | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
-| Ablations: loss | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
-| Ablations: uncertainty method | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
-| RESULTS.md generator (from results CSVs) | evaluator | done (final `reports/RESULTS.md` from the main evaluation) | #14, #24 |
+| Ablations: history length | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: static features | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: loss | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: uncertainty method | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
+| RESULTS.md generator (from results CSVs) | evaluator | done (final `reports/RESULTS.md` from the main evaluation; ablation and transfer `RESULTS.md` files in #28) | #14, #24, #28 |
 
 ## Phase 5: Visualisations
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Interactive folium map (tracks and uncertainty bounds) | visualizer | in progress (viz library merged; no report map yet) | #13 |
-| Animated GIF of a voyage (under 1 MB) | visualizer | in progress (viz library merged; no report GIF yet) | #13 |
+| Interactive folium map (tracks and uncertainty bounds) | visualizer | not done (no folium map is committed) | #13 |
+| Animated GIF of a voyage (under 1 MB) | visualizer | done (`reports/figures/case_voyage.gif`, about 296 KB) | #23, #25 |
 | Static figures (colour-blind-safe matplotlib) | visualizer | done (report figures, including the Transformer and the attention map) | #13, #23, #25 |
 | Streamlit demo app (`app/`, runs on sample data) | visualizer | done (ADR 0023) | #20 |
 
@@ -91,9 +91,9 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| report.md and PDF (pandoc) | writer | in progress (draft on branch `docs/report-draft`; PDF not yet built) | — |
-| README | writer | in progress (branch `docs/readme`) | — |
-| Marp slides (`reports/slides.md`) | writer | todo | — |
+| report.md and PDF (pandoc) | writer | done (`reports/report.md`; `reports/report.pdf` built with pandoc) | #30 |
+| README | writer | done (links the report, PDF, slides and result tables) | #27 |
+| Marp slides (`reports/slides.md`) | writer | done | #29 |
 
 ## Compute
 
