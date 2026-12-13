@@ -62,3 +62,8 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0006 | [Windowing and history](0006-windowing-and-history.md) | Accepted |
 | 0007 | [Coordinate frame and features](0007-coordinate-frame-and-features.md) | Accepted |
 | 0008 | [Train, validation and test splits](0008-train-val-test-splits.md) | Accepted |
+| 0009 | [Baselines](0009-baselines.md) | Accepted |
+| 0010 | [Deep models](0010-deep-models.md) | Accepted |
+| 0011 | [Loss and probabilistic head](0011-loss-and-probabilistic-head.md) | Accepted |
+| 0012 | [Conformal calibration](0012-conformal-calibration.md) | Accepted |
+| 0013 | [Metrics and significance](0013-metrics-and-significance.md) | Accepted |
