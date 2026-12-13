@@ -85,6 +85,13 @@ class TransformerForecaster(nn.Module):
         self.use_static = use_static
         self.max_history = max_history
 
+        # Input standardisation statistics, as in seq2seq.RNNSeq2Seq. They are buffers, so
+        # they are saved with the weights. The identity default leaves inputs unchanged
+        # until the training loop sets train-split statistics (see set_input_stats).
+        self.register_buffer("seq_mean", torch.zeros(input_dim))
+        self.register_buffer("seq_std", torch.ones(input_dim))
+        self.register_buffer("static_mean", torch.zeros(static_dim))
+        self.register_buffer("static_std", torch.ones(static_dim))
         self.input_proj = nn.Linear(input_dim, d_model)
         self.register_buffer("pos", sinusoidal_positions(max_history, d_model), persistent=False)
         if use_static:
@@ -127,6 +134,20 @@ class TransformerForecaster(nn.Module):
         with torch.no_grad():
             self.head.weight[:2].zero_()
 
+    @torch.no_grad()
+    def set_input_stats(
+        self,
+        seq_mean: torch.Tensor,
+        seq_std: torch.Tensor,
+        static_mean: torch.Tensor,
+        static_std: torch.Tensor,
+    ) -> None:
+        """Set per-channel standardisation statistics, computed on the training split only."""
+        self.seq_mean.copy_(seq_mean)
+        self.seq_std.copy_(seq_std)
+        self.static_mean.copy_(static_mean)
+        self.static_std.copy_(static_std)
+
     def forward(
         self,
         x_seq: torch.Tensor,
@@ -139,6 +160,8 @@ class TransformerForecaster(nn.Module):
         if hist > self.max_history:
             raise ValueError(f"history {hist} exceeds max_history {self.max_history}")
 
+        x_seq = (x_seq - self.seq_mean) / self.seq_std
+        x_static = (x_static - self.static_mean) / self.static_std
         tokens = self.input_proj(x_seq) + self.pos[:hist]
         if self.use_static:
             static_token = self.static_proj(x_static).unsqueeze(1)
