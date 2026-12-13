@@ -78,6 +78,7 @@ class TransformerForecaster(nn.Module):
         horizon: int = 30,
         use_static: bool = True,
         max_history: int = 60,
+        query_std: float | None = None,
     ) -> None:
         super().__init__()
         self.d_model = d_model
@@ -115,6 +116,7 @@ class TransformerForecaster(nn.Module):
         )
 
         self.query = nn.Embedding(horizon, d_model)
+        self.query_std = query_std
         self.decoder_layers = nn.ModuleList(
             _HorizonDecoderLayer(d_model, nhead, dim_ff, dropout) for _ in range(dec_layers)
         )
@@ -129,6 +131,10 @@ class TransformerForecaster(nn.Module):
                 nn.init.zeros_(module.bias)
         # The mean rows start at exactly zero, so the untrained model predicts constant
         # velocity (mu = y_cv). Small random weights on the scale rows keep sigma varied.
+        if self.query_std is not None:
+            # nn.Embedding starts at N(0, 1), whose rows are about as large as the attention
+            # outputs. A small scale lets the history drive the decoder from the first step.
+            nn.init.normal_(self.query.weight, std=self.query_std)
         nn.init.normal_(self.head.weight, std=1e-3)
         nn.init.zeros_(self.head.bias)
         with torch.no_grad():

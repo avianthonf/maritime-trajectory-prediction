@@ -275,3 +275,10 @@ def test_transformer_standardisation_is_applied_identically() -> None:
     assert torch.allclose(raw_out, twin(z_seq, z_static), atol=1e-5)
     assert hasattr(model, "set_input_stats")
     assert "seq_mean" in model.state_dict()
+
+
+def test_transformer_query_std_sets_decoder_query_scale() -> None:
+    default = _transformer()
+    small = _transformer(query_std=0.02)
+    assert float(default.query.weight.std()) > 0.5
+    assert float(small.query.weight.std()) < 0.05
