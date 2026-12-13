@@ -336,7 +336,7 @@ def test_script_writes_every_figure_under_the_size_limit(synthetic, tmp_path):
         assert name in readme
     assert "scripts/make_figures.py" in readme
     assert "Case windows" in readme
-    assert "attention_transformer.png" not in (out / "README.md").read_text()
+    assert "attention_map.png" not in (out / "README.md").read_text()
 
 
 def test_script_reports_skipped_attention_and_records_case_indices(synthetic, tmp_path):
@@ -344,7 +344,7 @@ def test_script_reports_skipped_attention_and_records_case_indices(synthetic, tm
     proc = _run_script(synthetic, out, extra=["--no-map"])
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "no Transformer run model loaded: attention map skipped" in proc.stdout
-    assert not (out / "attention_transformer.png").exists()
+    assert not (out / "attention_map.png").exists()
     assert not (out / "maps").exists()
     readme = (out / "README.md").read_text()
     assert "| straight |" in readme and "| failure |" in readme

@@ -9,7 +9,7 @@ folium map to ``--map-out`` if it is under 1 MB. Nothing is trained.
 Usage::
 
     OMP_NUM_THREADS=1 uv run python scripts/make_figures.py \
-        --results runs/eval_main --runs runs \
+        --results runs/eval_main_v2 --runs runs \
         --data-dir data/processed/b8df54efb1b3/main --out reports/figures
 """
 
@@ -31,7 +31,7 @@ def _command(argv: Sequence[str]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--results", type=Path, default=Path("runs/eval_main"))
+    parser.add_argument("--results", type=Path, default=Path("runs/eval_main_v2"))
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed/b8df54efb1b3/main"))
     parser.add_argument("--out", type=Path, default=Path("reports/figures"))
