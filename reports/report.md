@@ -1,14 +1,14 @@
 ---
 title: "Short-horizon vessel trajectory prediction from AIS data, with calibrated uncertainty"
 subtitle: "PAAML506 Deep Learning, VIT MSc AI/ML, problem P02"
-author: "[PLACEHOLDER: author names]"
-date: "[PLACEHOLDER: submission date]"
+author: "avianthonf"
+date: "13 December 2026"
 status: "DRAFT. Results sections are pending model training and evaluation."
 ---
 
 # 1. Abstract
 
-<!-- RESULTS: abstract -->
+Vessel positions 10, 20 and 30 minutes ahead are predicted from 30 minutes of AIS history for the Kattegat and the Øresund, using Danish Maritime Authority data for March 2024. Three deep sequence models (GRU, LSTM and a non-autoregressive Transformer) are compared with stay-still, constant-velocity (CV), constant-turn-rate (CTRV) and Kalman baselines on 37,099 test windows from 175 vessels unseen in training. The best deep model, the LSTM, has a mean error of 345, 931 and 1,589 m at +10, +20 and +30 minutes, against 418, 1,252 and 2,262 m for CV. For each deep model, the paired vessel-bootstrap difference from CV excludes zero at every horizon. The 90% split-conformal regions of the deep models cover 88.7 to 90.6% of test windows. At +10 minutes the median errors are close to CV (CV 101 m; deep models 113 to 115 m), so most of the gain comes from the hardest cases. Reduced-scale ablations show that the choice of loss matters most. Fine-tuning on a small amount of target data helps at +30 minutes but not at +10.
 
 # 2. Introduction
 
@@ -57,7 +57,7 @@ This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the 
 
 - Provider: Danish Maritime Authority, historical AIS data. Landing page: <https://www.dma.dk/safety-at-sea/navigational-information/ais-data>.
 - Files: one zip per day, `2024/aisdk-2024-03-DD.zip`. The zips are deleted after ingest (`docs/data_card.md`, section 2).
-- Licence: **unverified.** The DMA conditions-of-use page returned HTTP 404 when checked. The terms in the data card come from a search summary and must be read from the primary text before any redistribution (`docs/data_card.md`, section 2). [PLACEHOLDER: licence text, once read.]
+- Licence: **unverified.** The DMA conditions-of-use page returned HTTP 404 when checked. The terms in the data card come from a search summary and must be read from the primary text before any redistribution (`docs/data_card.md`, section 2).
 - No raw or processed data are committed.
 
 ## 4.2 Region, period and classes
@@ -89,7 +89,7 @@ The duplicate rate here (41.3 %) differs from the 27.3 % that ADR 0004 measured 
 - A window has 30 minutes of history and 30 future minutes. Anchors are taken every 5 minutes. A window is dropped when its median history SOG is below 1 kn (`docs/decisions/0006-windowing-and-history.md`).
 - Each window is centred on its anchor and rotated so that +x follows the anchor's course over ground (`docs/decisions/0007-coordinate-frame-and-features.md`).
 - Arrays per window: `X_seq` (30 steps of x and y in km, SOG/10, sin and cos of the course difference, and minutes before the anchor), `X_static` (ship-type group, length, width, missing flag), and `Y` and `Y_cv` (true and CV future offsets in metres) (`docs/data_card.md`, section 4).
-- The number of windows dropped by the stationary rule is not recorded in any file. [PLACEHOLDER: count, from the build log.]
+- The number of windows dropped by the stationary rule is not recorded in any file.
 
 ## 4.5 Splits
 
@@ -147,7 +147,7 @@ For each horizon the network outputs a mean, log sigma for x and y, and a correl
 - **Mean loss (default for GRU, LSTM and Transformer): Huber, delta 500 m.** The residuals are heavy tailed and skewed. A loss that fits the conditional mean moves every prediction towards the tail. Huber is quadratic near zero and linear in the tail (`docs/decisions/0021-robust-mean-loss.md`).
 - **Head loss: Gaussian NLL of the detached mean, weight 1.0.** The NLL trains sigma and rho only. It cannot pull the mean back to the tail (`docs/decisions/0021-robust-mean-loss.md`).
 - **Earlier design.** ADR 0011 specified a 2-epoch MSE warm-up before the NLL. The Huber default sets the warm-up to 0 epochs and turns off teacher forcing (`configs/models/gru.yaml`; `docs/decisions/0021-robust-mean-loss.md`). ADR 0011 remains the record of the NLL head.
-- **Ablations.** ADR 0011 plans MSE, NLL and beta-NLL (beta 0.5). [PLACEHOLDER: confirm the final ablation list, including the Huber default.]
+- **Ablations (Section 8).** The reduced-scale GRU arms are: history of 20 and 10 minutes; no static features; loss MSE, NLL and beta-NLL (beta 0.5, as in ADR 0011); LSTM cell; MC dropout with 20 samples; and a 3-seed ensemble. The Huber mean loss is the default, and it is the reference for every arm.
 
 The Huber default came from an escalated task. Two Haiku attempts failed to find the cause of a residual GRU that did not match CV. A Sonnet run then found the heavy-tailed residual (`docs/escalations.md`, entry 1).
 
@@ -196,7 +196,7 @@ Best-of-N is not the headline. Any best-of-N number is labelled and set next to 
 
 Intervals come from a paired bootstrap over vessels. There are 1,000 resamples, and the intervals are 95 %. The resampled quantity is the error difference from the best baseline. Groups with too few vessels are reported without intervals (`docs/decisions/0013-metrics-and-significance.md`).
 
-The study reports which comparisons were pre-specified and which are exploratory. [PLACEHOLDER: list of pre-specified comparisons.]
+Pre-specified and exploratory comparisons are kept apart. Each deep model against CV, paired per horizon, is pre-specified. All ablation and transfer comparisons are exploratory.
 
 ## 6.3 Sanity checks
 
@@ -218,15 +218,202 @@ The compute is CPU-only. The container has 4 vCPUs (Intel Xeon, 2.10 GHz), 15 Gi
 
 # 7. Results
 
-<!-- RESULTS: results -->
+## 7.1 Main test results
+
+The main test uses 37,099 windows from 175 test vessels. The conformal regions are fitted on the calibration split, which has 15,558 windows from 78 vessels. The tables below are copied from `reports/RESULTS.md`, which `scripts/make_results_md.py` writes from the evaluation outputs. Mean and median are haversine errors in metres. Intervals are 95% percentile intervals from a vessel-cluster bootstrap with 1,000 resamples (ADR 0013). Coverage and area refer to the conformal 90% region.
+
+**+10 minutes**
+
+| Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
+|---|---|---|---|---|
+| `stay_still` | 2,648 [2,397, 2,911] | 2,915 [2,511, 3,202] | 93.1% | 68.938 |
+| `cv` | 418 [323, 523] | 101 [86, 125] | 84.5% | 1.977 |
+| `ctrv` | 519 [409, 643] | 153 [131, 189] | 84.6% | 3.517 |
+| `kalman` | 444 [345, 556] | 120 [104, 148] | 84.6% | 2.252 |
+| `gru` | 350 [283, 421] | 114 [99, 138] | 88.7% | 0.607 |
+| `lstm` | 345 [283, 411] | 115 [99, 137] | 89.2% | 0.657 |
+| `transformer` | 354 [288, 422] | 113 [95, 140] | 88.8% | 0.561 |
+
+**+20 minutes**
+
+| Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
+|---|---|---|---|---|
+| `stay_still` | 5,153 [4,643, 5,695] | 5,618 [4,706, 6,318] | 93.6% | 271.259 |
+| `cv` | 1,252 [973, 1,569] | 370 [304, 499] | 84.0% | 21.003 |
+| `ctrv` | 1,562 [1,298, 1,875] | 604 [504, 786] | 85.4% | 37.351 |
+| `kalman` | 1,289 [1,005, 1,612] | 415 [340, 546] | 84.5% | 22.533 |
+| `gru` | 932 [800, 1,067] | 366 [316, 431] | 89.3% | 7.803 |
+| `lstm` | 931 [799, 1,065] | 365 [319, 424] | 89.3% | 7.910 |
+| `transformer` | 946 [818, 1,081] | 366 [314, 434] | 89.5% | 8.037 |
+
+**+30 minutes**
+
+| Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
+|---|---|---|---|---|
+| `stay_still` | 7,522 [6,716, 8,381] | 8,196 [6,847, 9,375] | 93.9% | 601.724 |
+| `cv` | 2,262 [1,812, 2,784] | 820 [652, 1,103] | 86.0% | 76.834 |
+| `ctrv` | 2,723 [2,354, 3,124] | 1,294 [1,090, 1,579] | 88.0% | 130.380 |
+| `kalman` | 2,305 [1,853, 2,836] | 884 [718, 1,157] | 86.3% | 79.192 |
+| `gru` | 1,602 [1,425, 1,781] | 724 [637, 816] | 90.1% | 32.116 |
+| `lstm` | 1,589 [1,412, 1,766] | 706 [628, 798] | 90.3% | 35.630 |
+| `transformer` | 1,615 [1,441, 1,803] | 716 [625, 808] | 90.6% | 33.899 |
+
+![Mean displacement error at +10, +20 and +30 minutes for all seven models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
+
+The deep models improve the mean, but the median changes less. At +10 minutes CV has a median of 101 m, and the deep models are at 113 to 115 m. At +30 minutes the deep-model medians (706 to 724 m) are below CV (820 m), and the mean gap is larger (1,589 to 1,615 m against 2,262 m). Section 9.1 discusses this.
+
+## 7.2 Paired differences from CV
+
+The paired difference is the mean of (model error minus CV error) for each vessel-resampled bootstrap draw. Negative values mean the model is better than CV. The intervals are from the same bootstrap.
+
+| Model | Horizon | Difference m [95% CI] |
+|---|---|---|
+| `gru` | +10 | -67 [-110, -31] |
+| `gru` | +20 | -320 [-560, -133] |
+| `gru` | +30 | -660 [-1,127, -283] |
+| `lstm` | +10 | -73 [-124, -31] |
+| `lstm` | +20 | -321 [-565, -132] |
+| `lstm` | +30 | -673 [-1,151, -289] |
+| `transformer` | +10 | -64 [-111, -25] |
+| `transformer` | +20 | -307 [-534, -124] |
+| `transformer` | +30 | -646 [-1,097, -269] |
+
+Each deep model is better than CV at every horizon, and each interval excludes zero. The gain is about 15 to 18% of the CV mean error at +10 minutes and about 29 to 30% at +30 minutes. The Kalman filter and CTRV are worse than CV at every horizon, with intervals that exclude zero (`reports/RESULTS.md`).
+
+## 7.3 Coverage and region area
+
+| Model | Horizon | Nominal | Raw coverage | Conformal coverage | Conformal gap (pts) | Area km² (mean) |
+|---|---|---|---|---|---|---|
+| `gru` | +10 | 50% | 78.5% | 46.9% | -3.1 | 0.135 |
+| `gru` | +10 | 90% | 89.9% | 88.7% | -1.3 | 2.348 |
+| `gru` | +20 | 50% | 74.1% | 46.9% | -3.1 | 0.721 |
+| `gru` | +20 | 90% | 87.4% | 89.3% | -0.7 | 16.828 |
+| `gru` | +30 | 50% | 71.1% | 48.0% | -2.0 | 2.100 |
+| `gru` | +30 | 90% | 86.4% | 90.1% | +0.1 | 47.568 |
+| `lstm` | +10 | 50% | 78.7% | 46.5% | -3.5 | 0.122 |
+| `lstm` | +10 | 90% | 90.0% | 89.2% | -0.8 | 2.364 |
+| `lstm` | +20 | 50% | 74.8% | 46.9% | -3.1 | 0.710 |
+| `lstm` | +20 | 90% | 88.1% | 89.3% | -0.7 | 16.749 |
+| `lstm` | +30 | 50% | 72.6% | 48.7% | -1.3 | 2.183 |
+| `lstm` | +30 | 90% | 87.3% | 90.3% | +0.3 | 49.804 |
+| `transformer` | +10 | 50% | 78.2% | 47.6% | -2.4 | 0.132 |
+| `transformer` | +10 | 90% | 89.8% | 88.8% | -1.2 | 2.506 |
+| `transformer` | +20 | 50% | 75.2% | 47.8% | -2.2 | 0.686 |
+| `transformer` | +20 | 90% | 88.2% | 89.5% | -0.5 | 16.458 |
+| `transformer` | +30 | 50% | 73.4% | 48.8% | -1.2 | 1.996 |
+| `transformer` | +30 | 90% | 88.0% | 90.6% | +0.6 | 48.623 |
+
+![Conformal coverage on the test windows against the nominal level, averaged over horizons. Made by `scripts/make_figures.py`.](figures/coverage_vs_nominal.png)
+
+Conformal 90% coverage is 88.7 to 90.6% for the three deep models, and 84.0 to 86.0% for CV. At +30 minutes the median 90% region is 32 to 36 km² for the deep models and 77 km² for CV. The raw Gaussian of each deep model covers 71.1 to 78.7% at the nominal 50% level, so it is too wide before calibration. After conformal calibration, the 50% coverage of the deep models is 46.5 to 48.8%.
+
+## 7.4 Breakdowns
+
+Breakdowns have no intervals (ADR 0013), and groups with few vessels are less reliable. The figures below are from `reports/RESULTS.md`.
+
+- **Manoeuvre (+30 minutes).** In manoeuvring windows (14,499), CV has a mean error of 4,314 m, and the deep models have 2,691 to 2,756 m. That is 1,558 to 1,623 m below CV. In straight windows (22,600), CV is at 945 m and the deep models at 869 to 884 m, which is 61 to 76 m below CV. The gain is concentrated in manoeuvring windows.
+- **Speed band (+30 minutes).** The deep models are below CV in every speed band at every horizon. At +30 minutes, the LSTM has 944 m against 1,232 m for CV in the 1 to 5 kn band (6,953 windows), and 3,338 m against 5,321 m for CV in the 15 kn and above band (3,136 windows).
+- **Ship group (+30 minutes).** For the GRU, the mean error is below CV in every group. Cargo has the smallest gap (1,377 m against 1,421 m for CV). Passenger has the largest (1,745 m against 4,515 m), but it has 8 vessels and 3,797 windows.
+
+![Mean error at +30 minutes by manoeuvre, per model, with window counts. Made by `scripts/make_figures.py`.](figures/error_by_manoeuvre.png)
+
+## 7.5 Case panels
+
+![Case panel for a turn at +30 minutes (window 13177): the largest course change of 45 to 120 degrees at 8 kn or more, with the reported SOG matching the track. The best model (LSTM) has a +30-minute error of 2,948 m, at the 83rd error percentile. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/case_turn.png)
+
+![Transformer cross-attention from forecast step to history step, averaged over 2,000 seeded test windows, and for the turn window 13177. The figure is descriptive, and the report does not claim a mechanism from it. Made by `scripts/make_figures.py`.](figures/attention_map.png)
+
+## 7.6 Sanity checks
+
+The checks are from `CLAUDE.md`, section (h). They are reported as in `reports/RESULTS.md`.
+
+| Check | Result | Status |
+|---|---|---|
+| 1. Baselines beat stay still | All three baselines beat stay still at +10, +20 and +30 minutes | Pass |
+| 2. Error grows with the horizon | Holds for all seven models | Pass |
+| 3. Conformal coverage within 5 points of nominal | Largest deviation 6.00 points (CV). CTRV 5.36, Kalman 5.48, stay still 3.90, LSTM 3.46, GRU 3.14, Transformer 2.40 | Fail |
+| 4. No vessel shared between splits | 0 shared MMSI across train, calibration, test and validation (early stopping) | Pass |
+
+Check 3 fails for the baselines and for stay still, and the deep models are within 3.5 points. The conformal guarantee is marginal and assumes that calibration and test windows are exchangeable. The likely cause is that the calibration days (2024-03-19 to 03-22) are easier than the test days (2024-03-23 to 03-28). The CV mean error at +10 minutes is about 283 m on calibration against 418 m on test. [UNSOURCED: the 283 m figure is not in `reports/RESULTS.md` or the results CSVs. Add its source before release.]
 
 # 8. Ablations
 
-<!-- RESULTS: ablations -->
+## 8.1 Setup
+
+The ablations are reduced-scale GRU runs: 100,000 training windows and 3 epochs, evaluated on the full test set of 37,099 windows. Each arm changes one factor from the reference, which uses the Huber mean loss, 30 minutes of history and static features. The static features are the ship-type group, length, width and a missing flag. The ablation and transfer tables are `reports/results/ablations/summary.csv` and `reports/results/transfer/summary.csv`, with the same metrics as the main test. The design is in `configs/eval_ablations.yaml`, `configs/eval_transfer.yaml` and `scripts/run_ablations.py` (ADR 0025).
+
+## 8.2 Ablation arms
+
+Mean test error in metres on the full test set. The last column is the arm minus the reference at +30 minutes, using the rounded values shown.
+
+| Arm | +10 min | +20 min | +30 min | Difference from reference at +30 min (m) |
+|---|---:|---:|---:|---:|
+| Reference (Huber mean loss, 30 min history, static features) | 370 | 1,008 | 1,822 | 0 |
+| History 20 min | 374 | 1,029 | 1,844 | +22 |
+| History 10 min | 378 | 1,044 | 1,881 | +59 |
+| No static features | 370 | 1,035 | 1,918 | +96 |
+| Loss MSE | 390 | 1,045 | 1,875 | +53 |
+| Loss NLL | 404 | 1,208 | 2,221 | +399 |
+| Loss beta-NLL (beta 0.5) | 396 | 1,099 | 2,049 | +227 |
+| LSTM cell | 368 | 1,004 | 1,814 | −8 |
+| MC dropout, 20 samples | 371 | 1,009 | 1,823 | +1 |
+| 3-seed ensemble | 371 | 1,013 | 1,837 | +15 |
+
+- **Loss.** Among the loss choices, Huber has the lowest error at every horizon. MSE is 20 m worse at +10 minutes and 53 m worse at +30 minutes. Beta-NLL is 227 m worse at +30 minutes. The NLL head is worst, at 404 m at +10 minutes and 2,221 m at +30 minutes. The gap grows with the horizon.
+- **Static features.** Removing them makes no difference at +10 minutes and costs 96 m at +30 minutes (1,918 m against 1,822 m).
+- **History length.** A 20-minute history is 4, 21 and 22 m worse at +10, +20 and +30 minutes. A 10-minute history is 8, 36 and 59 m worse. The effect is small at +10 minutes and larger at +30 minutes.
+- **LSTM and GRU.** The LSTM cell is 2, 4 and 8 m below the GRU reference. We do not interpret differences of under 10 m at this scale.
+- **MC dropout and ensembling.** MC dropout with 20 samples changes the error by at most 1 m. The 3-seed ensemble is 1, 5 and 15 m worse than the reference. Neither gives an accuracy gain at this scale.
+- **Coverage.** After conformal calibration, the 90% coverage of every ablation arm is between 86.4% and 88.5% on the test set (`reports/results/ablations/coverage.csv`).
+
+## 8.3 Transfer
+
+The transfer arms are evaluated on the passenger test windows: 3,797 windows from 8 vessels. [CHECK: the drafting brief describes this subset as passenger plus HSC. These counts equal the passenger row of the ship-group breakdown in `reports/RESULTS.md`, and Section 4.6 says the test split has no HSC windows. Confirm the subset before release.] The pretrained model is trained on cargo and tanker vessels. The fine-tuned model starts from it and is trained on 10% of the target data. The scratch model is trained on the same 10% without pretraining.
+
+| Model | +10 min | +20 min | +30 min | 50% conformal coverage at +10 / +20 / +30 min (%) |
+|---|---:|---:|---:|---|
+| Stay still | 3,092 | 6,034 | 8,649 | 61.8 / 61.8 / 61.9 |
+| CV | 835 | 2,535 | 4,515 | 26.1 / 23.1 / 23.4 |
+| CTRV | 1,028 | 2,967 | 4,652 | 28.8 / 25.7 / 28.2 |
+| Trained from scratch on 10% target data | 683 | 1,631 | 3,231 | 26.0 / 34.4 / 27.5 |
+| Fine-tuned on the same 10% target data | 688 | 1,591 | 2,886 | 32.1 / 33.5 / 29.0 |
+| Pretrained on cargo and tanker, no fine-tuning | 812 | 2,421 | 4,354 | 30.4 / 24.1 / 23.4 |
+
+Fine-tuning helps at +30 minutes: 2,886 m against 3,231 m from scratch, which is 10.7% lower. At +20 minutes it is 2.5% lower (1,591 m against 1,631 m). At +10 minutes it is 0.8% higher (688 m against 683 m). Fine-tuned models are 17.5%, 37.2% and 36.1% below CV at +10, +20 and +30 minutes. The pretrained model without fine-tuning is worse than the scratch model at +30 minutes (4,354 m against 3,231 m) and close to CV at that horizon (4,515 m).
+
+The 50% level is missed for this subset. The transfer arms are 15.6 to 26.6 points below the nominal 50% coverage. CV is 23.9 to 26.9 points below, and CTRV is 21.2 to 24.3 points below. Stay still is 11.8 to 11.9 points above nominal. At the 90% level, the transfer arms are within 5.7 points of nominal (`reports/results/transfer/coverage.csv`). This is consistent with a group shift between the calibration split and the passenger windows, which the conformal guarantee does not cover.
+
+## 8.4 Summary
+
+The loss choice matters most. Huber is best of the loss choices at every horizon, and the likelihood losses are worst at +30 minutes. Static features help at the long horizons. History length has a small effect. The LSTM and the GRU are within the differences we interpret. MC dropout and the 3-seed ensemble give no accuracy gain at this scale. Transfer helps at +30 minutes (10.7% lower than scratch) and not at +10 minutes.
 
 # 9. Discussion
 
-<!-- RESULTS: discussion -->
+## 9.1 Mean and median
+
+The gains are in the mean, and the median changes less. At +10 minutes the mean falls from 418 m (CV) to 345 to 354 m, but the median rises from 101 m to 113 to 115 m. At +30 minutes the mean falls by 646 to 673 m, and the median falls by 96 to 114 m. The gains come from a small number of windows with large CV errors, mostly manoeuvring windows (Section 7.4). A report with medians alone would show the deep models as slightly worse than CV at +10 minutes. A report with means alone would hide that. Both are reported here.
+
+## 9.2 Large errors and data quality
+
+The windows with the largest errors need to be read individually. Window 22311 has the largest 30-minute error of the best model, at 23,669 m. Window 25397 is a case of reported SOG below 1 kn at the anchor while the last five minutes moved above 5 kn. The best model's +30-minute error there is 6,151 m, at the 95th error percentile. Window 13276 is a turn at 8 kn or more with the reported SOG matching the track. Its best-model +30-minute error is 7,653 m, at the 97th percentile (`reports/figures/README.md`).
+
+The SOG mismatch is rare: 148 of 37,099 test windows (0.40%) have it. The models take the reported SOG as an input, so an incorrect SOG value moves the forecast. The cleaning rules in Section 4.3 do not test reported SOG against the track.
+
+## 9.3 Baselines
+
+The Kalman filter is worse than CV at every horizon (+26, +37 and +44 m). Its fitted measurement noise, r = 1.78, is an interior point of the grid stored with the run (0.01 to 10,000, nine log-spaced values, in `runs/kalman_main/kalman.json`), so the grid edge does not limit this fit. The grid in `scripts/fit_kalman.py` is different (1 to 10,000, eight values). [CHECK: confirm which grid produced the reported fit, and make the script and the run agree.] The raw Gaussian of the Kalman filter covers 79.7 to 82.9% at the nominal 50% level, so its raw regions are too wide, and calibration shrinks them. CTRV is also worse than CV, by 101 to 462 m. We did not tune the baselines further.
+
+## 9.4 Transformer and recurrent models
+
+The Transformer is 9, 15 and 26 m behind the LSTM at +10, +20 and +30 minutes. The training logs have five epochs of metrics for the GRU and the LSTM, and four for the Transformer (`runs/main_*/metrics.csv`). The CPU budget caps each run at 60 minutes (`docs/decisions/0015-compute-plan.md`), and the configs allow up to 30 epochs. The gap may come from the shorter run. This study does not separate the two causes.
+
+## 9.5 Calibration and shift
+
+The 90% regions hold on the test set for the deep models (88.7 to 90.6%). Check 3 (Section 7.6) fails for the baselines. At the 50% level, every model is 1.2 to 4.9 points below nominal (Section 7.3). The conformal guarantee assumes exchangeability. The calibration days come before the test days, and the transfer subset (Section 8.3) shows a 15.6 to 26.6 point miss at 50% from a group shift. The regions should be read as calibrated for this month and this region only.
+
+## 9.6 Scope and next steps
+
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models trained for 4 to 5 epochs on CPU. The ablations trained for 3 epochs on 100,000 windows. A GPU run would allow the full epoch budget in the configs and full-scale ablations. The GPU path is documented in `docs/gpu.md` and has not been run (Section 10.2).
 
 # 10. Limitations
 
@@ -249,7 +436,7 @@ The compute is CPU-only. The container has 4 vCPUs (Intel Xeon, 2.10 GHz), 15 Gi
 - Each CPU run is capped at 60 minutes. If a run is cut, it trains on a seeded subsample of windows, and results are not compared with full-data runs without saying so (`docs/decisions/0015-compute-plan.md`).
 - The conformal guarantee is marginal. Test days come after training days, so drift can weaken exchangeability (`docs/decisions/0012-conformal-calibration.md`).
 - MC dropout and the ensemble are optional, and they have not been run.
-- Ablation seeds: on CPU, one seed per configuration. [PLACEHOLDER: state the seeds actually used in the results.]
+- Seeds: main models seed 0; reference ablation seeds 0, 1, 2; other ablations seed 0. Each other arm has one seed, so differences between arms are not tested for seed variation.
 - The GPU path has not been run. Its CUDA code path has no test on a real GPU (`docs/decisions/0022-trainer-device.md`).
 
 # 11. Syllabus mapping
@@ -263,11 +450,11 @@ The module titles below follow the brief. The course syllabus text is not in the
 | Module 2 | Early stopping | Patience 5 on validation ADE (`docs/decisions/0020-select-metric-val-ade.md`) | Configured |
 | Module 2 | Adam | AdamW, learning rate 1e-3 (`docs/decisions/0010-deep-models.md`) | Configured |
 | Module 2 | Initialisation | Xavier; orthogonal recurrent weights for the GRU (`docs/decisions/0010-deep-models.md`) | Configured |
-| Module 3 | Transformers | Non-autoregressive Transformer with horizon queries (`docs/decisions/0010-deep-models.md`) | Configured; results pending |
-| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Planned, not run. HSC presence in the data is to be checked. |
-| Module 4 | RNNs | GRU and LSTM encoders (`docs/decisions/0010-deep-models.md`) | Configured; results pending |
-| Module 4 | Seq2seq | GRU and LSTM encoder-decoder with a 30-step decoder | Configured; results pending |
-| Module 4 | LSTM and GRU comparison | LSTM as a cell-type ablation | Planned as ablation |
+| Module 3 | Transformers | Non-autoregressive Transformer with horizon queries (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
+| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Run at reduced scale (Section 8.3). The test split has no HSC windows (Section 4.6). |
+| Module 4 | RNNs | GRU and LSTM encoders (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
+| Module 4 | Seq2seq | GRU and LSTM encoder-decoder with a 30-step decoder | Run; results in Section 7 |
+| Module 4 | LSTM and GRU comparison | LSTM as a cell-type ablation | Run as ablation (Section 8.2) |
 
 # 12. Reproducibility
 
@@ -287,11 +474,29 @@ uv run python scripts/build_dataset.py --config configs/data.yaml --period main
 uv run python scripts/train.py --config configs/models/gru.yaml \
     --data-dir data/processed/b8df54efb1b3/main
 
-# Evaluation and results table
-# [PLACEHOLDER: exact flags for scripts/evaluate.py and scripts/make_results_md.py]
+# Evaluation (the deep-model entries gru, lstm and transformer are enabled in configs/eval.yaml for this run)
+uv run python scripts/evaluate.py --config configs/eval.yaml \
+    --set data_dir=data/processed/b8df54efb1b3/main \
+    --set kalman_params=runs/kalman_main/kalman.json \
+    --set out_dir=runs/eval_main_v2
+
+# Ablations and transfer (run scripts/run_ablations.py first; see configs/eval_ablations.yaml)
+uv run python scripts/evaluate.py --config configs/eval_ablations.yaml \
+    --set data_dir=data/processed/b8df54efb1b3/main
+uv run python scripts/evaluate.py --config configs/eval_transfer.yaml \
+    --set data_dir=data/processed/b8df54efb1b3/main
+
+# Results table (reads reports/results; see the check note below)
+uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md
+
+# Figures
+OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_main_v2 --runs runs \
+    --data-dir data/processed/b8df54efb1b3/main --out reports/figures --no-map
 ```
 
 The config hash `b8df54efb1b3` and the build commit are recorded in `docs/data_card.md`. The data card's section 10 gives a read-only command for each number. Use the same commit to reproduce a result.
+
+The main evaluation writes to `runs/eval_main_v2`, but `make_results_md.py` reads `reports/results`. [CHECK: copy the main outputs into `reports/results` before the last command, or confirm the path used for the committed `reports/RESULTS.md`. The drafting brief does not state this step.]
 
 GPU runs use `docs/gpu.md`. They are not part of this reproduction.
 
