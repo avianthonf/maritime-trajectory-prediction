@@ -30,15 +30,20 @@ Each probe used `curl` with a 10 second timeout through the agent proxy.
 
 | Host | Result | Command |
 |---|---|---|
-| https://aisdata.ais.dk/ | **Not reachable in time.** The proxy accepted the connection, then no HTTP response arrived within 10 s (`http_code=000`, curl exit 28, timeout). AIS raw data cannot be downloaded from this container as measured. | `curl -s -o /dev/null -w 'http_code=%{http_code}' --max-time 10 https://aisdata.ais.dk/` |
+| https://aisdata.ais.dk/ | **Fails.** HTTPS does not complete: `http_code=000`, curl exit 35 (TLS failure) after 14.6 s on the re-probe; the first probe timed out at 10 s (curl exit 28). | `curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 https://aisdata.ais.dk/` |
+| http://aisdata.ais.dk/ | **Works.** HTTP 200 in 0.35 s. The directory listing is an HTML page, not XML. | `curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 http://aisdata.ais.dk/` |
+| http://aisdata.ais.dk.s3.amazonaws.com/?prefix=2025 | **Works.** Returns S3 XML `ListBucketResult` with `<Key>` and `<Size>` (for example `2025/aisdk-2025-01-01.zip`, `<Size>480492379</Size>`). This is the machine-readable listing to use. | `curl -s --max-time 20 "http://aisdata.ais.dk.s3.amazonaws.com/?prefix=2025" \| head -c 500` |
+| http://aisdata.ais.dk/?list-type=2&prefix=aisdk-2025 | Returns the HTML directory page, not XML. Not usable for listing. | `curl -s --max-time 20 "http://aisdata.ais.dk/?list-type=2&prefix=aisdk-2025" \| head -c 500` |
 | https://pypi.org/simple/ | HTTP 200 in 0.48 s | same form |
 | https://download.pytorch.org/whl/cpu/ | HTTP 200 in 0.18 s | same form |
 | https://github.com | HTTP 400 for a plain GET, curl exit 0 (host reachable; the status code itself was not investigated) | same form |
 
-Consequence: the data pipeline must not assume that the DMA download host is reachable
-on every run. The download step must be resumable and must fail with a clear message,
-and the project must be able to proceed on the committed `data/sample/` set when the
-host is unavailable. Re-probe the host at the start of the data phase.
+Consequence: AIS downloads must use `http://` (the S3 virtual-host listing at
+`http://aisdata.ais.dk.s3.amazonaws.com/`, parsed for `<Key>` and `<Size>`). The
+`https://` endpoint fails from this container, so no download script may use it. The
+download step must still be resumable and must fail with a clear message if the host is
+down, and the project must be able to proceed on the committed `data/sample/` set when it
+is unavailable. Re-probe both schemes at the start of the data phase.
 
 ## Persistence and resumability
 
@@ -88,7 +93,11 @@ free -h
 df -h .
 nvidia-smi                      # -> "command not found"
 pandoc --version | head -1
-curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 10 https://aisdata.ais.dk/
+curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 https://aisdata.ais.dk/
+curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 http://aisdata.ais.dk/
+curl -s --max-time 15 "http://aisdata.ais.dk/?prefix=2025-0" | head -c 300
+curl -s --max-time 20 "http://aisdata.ais.dk.s3.amazonaws.com/?prefix=2025" | head -c 500
+curl -s --max-time 20 "http://aisdata.ais.dk/?list-type=2&prefix=aisdk-2025" | head -c 500
 curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 10 https://pypi.org/simple/
 curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 10 https://download.pytorch.org/whl/cpu/
 curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 10 https://github.com
