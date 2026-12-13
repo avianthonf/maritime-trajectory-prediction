@@ -76,3 +76,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0020 | [Select the best checkpoint on validation ADE](0020-select-metric-val-ade.md) | Accepted |
 | 0021 | [Robust mean loss for the residual models](0021-robust-mean-loss.md) | Accepted |
 | 0022 | [Trainer device key](0022-trainer-device.md) | Accepted |
+| 0023 | [Demo app: calibration, model keys and inputs](0023-demo-app-choices.md) | Accepted |
