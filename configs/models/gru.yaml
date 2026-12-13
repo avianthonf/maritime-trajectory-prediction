@@ -1,0 +1,33 @@
+# GRU encoder-decoder (ADR 0010). Architecture kwargs are passed to the model registry.
+# data_dir is a placeholder: pass --data-dir with the processed hash directory.
+name: gru_seq2seq
+data_dir: data/processed/main
+seed: 0
+threads: null           # null: os.cpu_count() (ADR 0010, nproc)
+history_min: null       # null: full 30-minute history
+max_windows: null       # seeded subsample of train windows (ADR 0015); null = all
+ship_groups: null
+
+model:
+  name: gru_seq2seq
+  kwargs:
+    hidden: 128
+    layers: 2
+    dropout: 0.1
+    use_static: true
+
+batch_size: 256
+lr: 1.0e-3
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+epochs: 30
+patience: 5
+loss: nll               # nll | beta_nll | mse
+beta: 0.5
+warmup_mse_epochs: 2
+tf_start: 0.5
+tf_decay_epochs: 10
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 60

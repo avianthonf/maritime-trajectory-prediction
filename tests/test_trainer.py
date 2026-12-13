@@ -1,0 +1,362 @@
+"""Tests for the training framework: datasets, the resumable loop and prediction."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+import yaml
+from torch import nn
+
+from aistraj.data.windows import save_windows_npz
+from aistraj.models import heads
+from aistraj.train import loop as L
+from aistraj.train.data import WindowDataset, make_loader
+from aistraj.train.predict import load_model, predict
+
+
+def _synthetic_arrays(n: int = 64, seed: int = 0, h: int = 30, t: int = 30) -> dict:
+    gen = np.random.default_rng(seed)
+    x_seq = gen.normal(size=(n, h, 6)).astype(np.float32)
+    x_static = gen.normal(size=(n, 10)).astype(np.float32)
+    y_cv = np.zeros((n, t, 2), dtype=np.float32)
+    y_cv[:, :, 0] = gen.uniform(0, 3000, size=(n, 1)) * np.arange(1, t + 1)
+    y = y_cv + gen.normal(scale=20.0, size=(n, t, 2)).astype(np.float32)
+    groups = np.array(["cargo", "tanker", "fishing", "cargo"] * (n // 4), dtype=object)
+    return {
+        "X_seq": x_seq,
+        "X_static": x_static,
+        "Y": y.astype(np.float32),
+        "Y_cv": y_cv,
+        "ship_group": groups,
+    }
+
+
+def test_dataset_shapes_and_target_residual() -> None:
+    arrays = _synthetic_arrays()
+    ds = WindowDataset(arrays)
+    assert len(ds) == 64
+    x_seq, x_static, y, y_cv, resid = ds[0]
+    assert x_seq.shape == (30, 6)
+    assert x_static.shape == (10,)
+    assert y.shape == y_cv.shape == resid.shape == (30, 2)
+    assert torch.allclose(resid, (y - y_cv) / 100.0)
+
+
+def test_history_min_keeps_last_steps() -> None:
+    arrays = _synthetic_arrays()
+    ds = WindowDataset(arrays, history_min=10)
+    assert ds.x_seq.shape == (64, 10, 6)
+    assert torch.allclose(ds.x_seq[0], torch.as_tensor(arrays["X_seq"][0, -10:]))
+    with pytest.raises(ValueError):
+        WindowDataset(arrays, history_min=31)
+
+
+def test_max_windows_is_seeded_and_sorted() -> None:
+    arrays = _synthetic_arrays()
+    a = WindowDataset(arrays, max_windows=10, seed=3)
+    b = WindowDataset(arrays, max_windows=10, seed=3)
+    c = WindowDataset(arrays, max_windows=10, seed=4)
+    assert len(a) == 10
+    assert torch.equal(a.x_seq, b.x_seq)
+    assert not torch.equal(a.x_seq, c.x_seq)
+
+
+def test_ship_groups_filter() -> None:
+    ds = WindowDataset(_synthetic_arrays(), ship_groups=["tanker"])
+    assert len(ds) == 16
+    with pytest.raises(ValueError):
+        WindowDataset(
+            {k: v for k, v in _synthetic_arrays().items() if k != "ship_group"},
+            ship_groups=["tanker"],
+        )
+
+
+def test_dataset_loads_from_npz(tmp_path) -> None:
+    path = tmp_path / "train.npz"
+    save_windows_npz(str(path), _synthetic_arrays())
+    ds = WindowDataset(path)
+    assert len(ds) == 64
+
+
+def test_loader_batches_and_generator_controls_order() -> None:
+    ds = WindowDataset(_synthetic_arrays())
+    g1 = torch.Generator().manual_seed(7)
+    g2 = torch.Generator().manual_seed(7)
+    first = [b[0] for b in make_loader(ds, 16, shuffle=True, generator=g1)]
+    second = [b[0] for b in make_loader(ds, 16, shuffle=True, generator=g2)]
+    assert [b.shape[0] for b in first] == [16, 16, 16, 16]
+    assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
+
+
+# --- training loop -----------------------------------------------------------------------
+
+
+class DummySeq(nn.Module):
+    """Small model that satisfies the architecture contract: GRU encoder, Linear head."""
+
+    def __init__(self, hidden: int = 16, horizon: int = 30, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.horizon = horizon
+        self.gru = nn.GRU(6, hidden, batch_first=True)
+        self.static = nn.Linear(10, hidden)
+        self.drop = nn.Dropout(dropout)
+        self.head = nn.Linear(hidden, horizon * 5)
+
+    def forward(self, x_seq, x_static, target_resid=None, teacher_forcing=0.0):
+        _, h = self.gru(x_seq)
+        z = self.drop(torch.tanh(h[-1] + self.static(x_static)))
+        return self.head(z).view(-1, self.horizon, 5)
+
+
+def build_dummy(model_cfg):
+    return DummySeq(**model_cfg["kwargs"])
+
+
+def _with_offset(n: int, seed: int, offset_m: float) -> dict:
+    """Synthetic split whose targets sit a constant ``offset_m`` metres from constant velocity."""
+    arrays = _synthetic_arrays(n=n, seed=seed)
+    arrays["Y"] = arrays["Y_cv"] + np.array([offset_m, 0.0], dtype=np.float32)
+    return arrays
+
+
+def _write_splits(root: Path, offset_m: float = 0.0, n: int = 64) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    save_windows_npz(str(root / "train.npz"), _with_offset(n, 0, offset_m))
+    save_windows_npz(str(root / "val_es.npz"), _with_offset(n, 1, offset_m))
+    return root
+
+
+def _cfg(data_dir: Path, **overrides) -> dict:
+    cfg = {
+        "name": "tiny",
+        "seed": 0,
+        "threads": 1,
+        "data_dir": str(data_dir),
+        "model": {"name": "dummy", "kwargs": {"hidden": 16}},
+        "batch_size": 16,
+        "lr": 1e-2,
+        "epochs": 2,
+        "patience": 50,
+        "warmup_mse_epochs": 0,
+        "loss": "nll",
+        "tf_start": 0.5,
+        "tf_decay_epochs": 2,
+        "max_minutes": 5,
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+def _rows(path: Path) -> list[dict]:
+    with path.open(newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_train_writes_all_outputs(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    summary = L.train(_cfg(data), out, build_fn=build_dummy)
+    assert len(_rows(out / "metrics.csv")) == 2
+    for name in ("best.pt", "last.pt", "summary.json"):
+        assert (out / name).exists()
+    saved = json.loads((out / "summary.json").read_text())
+    assert saved["params"] == summary["params"] > 0
+    assert saved["stop_reason"] == "completed"
+    assert saved["epochs_completed"] == 2
+    ckpt = torch.load(out / "best.pt", weights_only=False)
+    assert ckpt["config_hash"] == L.run_config_hash(L.resolve_config(_cfg(data)))
+    assert set(ckpt) >= {"model", "cfg", "epoch", "metrics", "config_hash"}
+
+
+def test_val_loss_decreases_on_easy_task(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data", offset_m=30.0, n=128)
+    out = tmp_path / "runs" / "easy"
+    L.train(_cfg(data, epochs=6, lr=2e-2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    first, last = float(rows[0]["val_nll"]), float(rows[-1]["val_nll"])
+    assert last < first
+    assert float(rows[-1]["val_ade"]) < float(rows[0]["val_ade"])
+
+
+def test_resume_continues_from_last_checkpoint(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    first_row = _rows(out / "metrics.csv")[0]
+    summary = L.train(_cfg(data, epochs=2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    assert [int(r["epoch"]) for r in rows] == [0, 1]
+    assert rows[0] == first_row  # epoch 0 was not re-run
+    assert summary["resumed_from_epoch"] == 1
+
+
+def test_resume_drops_rows_of_an_interrupted_epoch(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    stray = _rows(out / "metrics.csv")[0] | {"epoch": "1", "train_loss": "999"}
+    with (out / "metrics.csv").open("a", newline="") as fh:
+        csv.DictWriter(fh, fieldnames=list(stray)).writerow(stray)
+    L.train(_cfg(data, epochs=2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    assert [int(r["epoch"]) for r in rows] == [0, 1]
+    assert rows[1]["train_loss"] != "999"
+
+
+def test_resume_refuses_a_changed_config(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    with pytest.raises(RuntimeError, match="config"):
+        L.train(_cfg(data, epochs=2, lr=3e-3), out, build_fn=build_dummy)
+
+
+def test_time_budget_zero_stops_before_any_epoch(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    summary = L.train(_cfg(data, max_minutes=0), tmp_path / "r", build_fn=build_dummy)
+    assert summary["stop_reason"] == "time_budget"
+    assert summary["epochs_completed"] == 0
+
+
+def test_run_config_hash_ignores_run_control_keys() -> None:
+    base = L.resolve_config({"name": "a", "data_dir": "d", "model": {"name": "m"}})
+    other = L.resolve_config(
+        {
+            "name": "b",
+            "epochs": 99,
+            "max_minutes": 1,
+            "threads": 2,
+            "data_dir": "d",
+            "model": {"name": "m"},
+        }
+    )
+    assert L.run_config_hash(base) == L.run_config_hash(other)
+    changed = L.resolve_config({"data_dir": "d", "model": {"name": "m", "kwargs": {"h": 1}}})
+    assert L.run_config_hash(base) != L.run_config_hash(changed)
+
+
+def test_resolve_config_rejects_unknown_keys_and_bad_loss() -> None:
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "lrr": 1})
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "huber"})
+
+
+def test_schedules() -> None:
+    assert L.lr_at(0, 100, 10, 1.0) == pytest.approx(0.1)
+    assert L.lr_at(9, 100, 10, 1.0) == pytest.approx(1.0)
+    assert L.lr_at(55, 100, 10, 1.0) == pytest.approx(0.5, abs=0.02)
+    assert L.lr_at(100, 100, 10, 1.0) == pytest.approx(0.0, abs=1e-9)
+    cfg = {"tf_start": 0.5, "tf_decay_epochs": 10, "warmup_mse_epochs": 2, "loss": "nll"}
+    assert L.teacher_forcing_ratio(cfg, 0) == pytest.approx(0.5)
+    assert L.teacher_forcing_ratio(cfg, 5) == pytest.approx(0.25)
+    assert L.teacher_forcing_ratio(cfg, 10) == 0.0
+    assert [L.loss_kind_for_epoch(cfg, e) for e in range(3)] == ["mse", "mse", "nll"]
+
+
+# --- prediction ----------------------------------------------------------------------------
+
+
+def _dummy_model(dropout: float = 0.0, seed: int = 0) -> DummySeq:
+    torch.manual_seed(seed)
+    return DummySeq(hidden=8, dropout=dropout)
+
+
+def test_predict_shapes_and_positive_definite_cov() -> None:
+    data = WindowDataset(_synthetic_arrays(n=50))
+    pred, ms = predict(_dummy_model(), data, batch_size=16)
+    assert pred.mu.shape == (50, 30, 2) and pred.mu.dtype == np.float64
+    assert pred.cov.shape == (50, 30, 2, 2)
+    assert np.all(np.linalg.eigvalsh(pred.cov) > 0)
+    assert ms >= 0.0
+
+
+def test_predict_accepts_arrays_and_is_deterministic_in_eval() -> None:
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    a, _ = predict(model, arrays)
+    b, _ = predict(model, arrays, batch_size=7)
+    assert np.allclose(a.mu, b.mu)
+    assert np.allclose(a.cov, b.cov)
+
+
+def test_mc_dropout_matches_moment_matching_reference() -> None:
+    arrays = _synthetic_arrays(n=12)
+    data = WindowDataset(arrays)
+    model = _dummy_model(dropout=0.3)
+    samples = 8
+
+    torch.manual_seed(5)
+    model.train()
+    mus, covs = [], []
+    with torch.no_grad():
+        for _ in range(samples):
+            mu, sigma, rho = heads.gaussian_from_raw(model(data.x_seq, data.x_static), data.y_cv)
+            mus.append(mu.double())
+            covs.append(heads.cov_from(sigma, rho).double())
+    mu_stack = torch.stack(mus)
+    mu_ref = mu_stack.mean(0)
+    dev = mu_stack - mu_ref
+    cov_ref = torch.stack(covs).mean(0) + (dev.unsqueeze(-1) * dev.unsqueeze(-2)).mean(0)
+
+    torch.manual_seed(5)
+    pred, _ = predict(model, data, mc_samples=samples)
+    assert np.allclose(pred.mu, mu_ref.numpy())
+    assert np.allclose(pred.cov, cov_ref.numpy())
+    assert np.all(np.linalg.eigvalsh(pred.cov) > 0)
+    # The spread term is non-negative, so the trace is at least the mean per-sample trace.
+    mean_sample_trace = torch.stack(covs).mean(0).diagonal(dim1=-2, dim2=-1).sum(-1)
+    assert torch.all(
+        torch.as_tensor(np.trace(pred.cov, axis1=-2, axis2=-1)) >= mean_sample_trace - 1e-9
+    )
+
+
+def test_load_model_roundtrip(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    loaded = load_model(out, "last", build_fn=build_dummy)
+    ckpt = torch.load(out / "last.pt", weights_only=False)
+    for name, tensor in loaded.state_dict().items():
+        assert torch.equal(tensor, ckpt["model"][name])
+    assert not loaded.training
+
+
+# --- real model configs --------------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[1]
+MODEL_CONFIGS = ("gru", "lstm", "transformer", "smoke")
+
+
+@pytest.mark.parametrize("config_name", MODEL_CONFIGS)
+def test_model_config_trains_one_epoch_with_real_model(tmp_path, config_name) -> None:
+    """Each shipped config builds its registered model and completes one training epoch."""
+    data = _write_splits(tmp_path / "data", n=128)
+    cfg = yaml.safe_load((REPO / "configs" / "models" / f"{config_name}.yaml").read_text())
+    cfg.update(
+        {
+            "name": f"cfg_{config_name}",
+            "data_dir": str(data),
+            "threads": 1,
+            "epochs": 1,
+            "max_windows": 64,
+            "batch_size": 16,
+            "warmup_mse_epochs": 0,
+            "max_minutes": 5,
+        }
+    )
+    summary = L.train(cfg, tmp_path / "runs" / config_name)
+    assert summary["epochs_completed"] == 1
+    assert summary["params"] > 0
+    assert summary["train_windows"] == 64
+    assert summary["best_epoch"] == 0
+    assert np.isfinite(summary["best_metric"])
+    print(
+        f"{config_name}: params={summary['params']} "
+        f"sec_per_epoch={summary['seconds_per_epoch_mean']:.3f}"
+    )

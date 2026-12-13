@@ -1,0 +1,466 @@
+"""Resumable training loop for the deep trajectory models (ADR 0010, 0011, 0015).
+
+One call to ``train(cfg, out_dir)`` runs a whole experiment. It writes to ``out_dir``:
+
+* ``last.pt``: model, optimiser, loop state, RNG states, config hash. Written atomically
+  after every epoch. A later call with the same ``out_dir`` resumes from it.
+* ``best.pt``: the model at the best validation epoch, with its config and metrics.
+* ``metrics.csv``: one row per epoch.
+* ``summary.json``: parameter count, epochs, best epoch, timing and the stop reason.
+
+Resume rules. The config hash (``run_config_hash``) covers every field except the run
+control fields ``name``, ``epochs``, ``max_minutes`` and ``threads``. So a run can be
+extended by raising ``epochs``. The cosine schedule is then recomputed over the new total.
+A checkpoint whose hash differs from the config raises an error rather than being mixed in.
+Rows at or after the checkpoint's epoch are dropped from ``metrics.csv`` before resuming,
+so an interrupted epoch never leaves duplicate rows.
+
+Loss schedule. The first ``warmup_mse_epochs`` epochs train on MSE of the mean. After
+that the configured loss is used: ``nll``, ``beta_nll`` or ``mse``. Validation always reports
+the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping watches
+``val_nll`` for the probabilistic losses and ``val_ade`` for ``mse``. For the probabilistic
+losses it only starts after the warm-up, since the variance head is untrained before then.
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import hashlib
+import json
+import math
+import os
+import random
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import nn
+
+from aistraj.models import heads
+from aistraj.train.data import WindowDataset, make_loader, split_path
+
+LOSSES = ("nll", "beta_nll", "mse")
+RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads"})
+EVAL_HORIZONS_MIN = (10, 20, 30)
+
+DEFAULTS: dict[str, Any] = {
+    "name": "run",
+    "seed": 0,
+    "threads": None,  # None: use os.cpu_count() (ADR 0010 reads nproc)
+    "data_dir": None,  # required: directory holding <split>.npz files
+    "train_split": "train",
+    "val_split": "val_es",
+    "history_min": None,
+    "max_windows": None,
+    "ship_groups": None,
+    "model": {"name": None, "kwargs": {}},
+    "batch_size": 256,
+    "lr": 1e-3,
+    "weight_decay": 1e-4,
+    "lr_warmup_epochs": 1,
+    "grad_clip": 1.0,
+    "epochs": 30,
+    "patience": 5,
+    "loss": "nll",
+    "beta": 0.5,
+    "warmup_mse_epochs": 2,
+    "tf_start": 0.5,
+    "tf_decay_epochs": 10,
+    "sigma_floor_m": 1.0,
+    "sigma_scale_m": 100.0,
+    "max_minutes": 60,
+}
+
+
+def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Fill defaults into ``cfg`` and validate it. Unknown keys raise ``ValueError``."""
+    unknown = set(cfg) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"unknown config keys: {sorted(unknown)}")
+    out = copy.deepcopy(DEFAULTS)
+    for key, value in cfg.items():
+        if key == "model":
+            model = dict(value or {})
+            out["model"] = {
+                "name": model.get("name"),
+                "kwargs": dict(model.get("kwargs") or {}),
+            }
+        else:
+            out[key] = value
+    if not out["model"]["name"]:
+        raise ValueError("config needs model.name")
+    if out["data_dir"] is None:
+        raise ValueError("config needs data_dir (the directory with <split>.npz files)")
+    if out["loss"] not in LOSSES:
+        raise ValueError(f"loss must be one of {LOSSES}, got {out['loss']!r}")
+    if out["patience"] < 1 or out["batch_size"] < 1:
+        raise ValueError("patience and batch_size must be at least 1")
+    return out
+
+
+def run_config_hash(cfg: Mapping[str, Any]) -> str:
+    """12-character sha256 of the config without the run control fields."""
+    key = {k: v for k, v in cfg.items() if k not in RUN_CONTROL_KEYS}
+    return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def seed_all(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def build_model_from_cfg(model_cfg: Mapping[str, Any]) -> nn.Module:
+    """Build a model from ``{"name": ..., "kwargs": {...}}`` via the model registry."""
+    # Imported lazily: the registry is written alongside the architectures.
+    from aistraj.models.registry import build_model
+
+    return build_model(model_cfg["name"], **dict(model_cfg.get("kwargs") or {}))
+
+
+def lr_at(step: int, total_steps: int, warmup_steps: int, base_lr: float) -> float:
+    """Linear warm-up to ``base_lr`` over ``warmup_steps``, then cosine decay to zero."""
+    if warmup_steps > 0 and step < warmup_steps:
+        return base_lr * (step + 1) / warmup_steps
+    if total_steps <= warmup_steps:
+        return base_lr
+    progress = min(1.0, (step - warmup_steps) / (total_steps - warmup_steps))
+    return base_lr * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
+def teacher_forcing_ratio(cfg: Mapping[str, Any], epoch: int) -> float:
+    """Linear decay from ``tf_start`` at epoch 0 to 0 at epoch ``tf_decay_epochs``."""
+    decay = cfg["tf_decay_epochs"]
+    if decay <= 0:
+        return 0.0
+    return float(cfg["tf_start"]) * max(0.0, 1.0 - epoch / decay)
+
+
+def loss_kind_for_epoch(cfg: Mapping[str, Any], epoch: int) -> str:
+    if cfg["loss"] == "mse" or epoch < cfg["warmup_mse_epochs"]:
+        return "mse"
+    return str(cfg["loss"])
+
+
+def batch_loss(
+    raw: torch.Tensor, y_cv: torch.Tensor, y: torch.Tensor, kind: str, cfg: Mapping[str, Any]
+) -> torch.Tensor:
+    mu, sigma, rho = heads.gaussian_from_raw(raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"])
+    if kind == "mse":
+        return heads.mse_loss(mu, y)
+    if kind == "nll":
+        return heads.nll_loss(mu, sigma, rho, y)
+    return heads.beta_nll_loss(mu, sigma, rho, y, beta=cfg["beta"])
+
+
+@torch.no_grad()
+def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, float]:
+    """Validation metrics. NLL and MSE are per element, ADE is in metres."""
+    model.eval()
+    nll_sum = mse_sum = 0.0
+    horizon_err: np.ndarray | None = None
+    n_windows = n_steps = 0
+    for x_seq, x_static, y, y_cv, _ in loader:
+        raw = model(x_seq, x_static)
+        mu, sigma, rho = heads.gaussian_from_raw(
+            raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"]
+        )
+        b, t = y.shape[0], y.shape[1]
+        nll_sum += heads.nll_loss(mu, sigma, rho, y).item() * b * t
+        mse_sum += heads.mse_loss(mu, y).item() * b * t
+        err = torch.linalg.norm(mu - y, dim=-1).double().sum(dim=0).numpy()
+        horizon_err = err if horizon_err is None else horizon_err + err
+        n_windows += b
+        n_steps = t
+    if n_windows == 0 or horizon_err is None:
+        raise ValueError("validation split is empty")
+    per_step = horizon_err / n_windows
+    metrics = {
+        "val_nll": nll_sum / (n_windows * n_steps),
+        "val_mse": mse_sum / (n_windows * n_steps),
+        "val_ade": float(per_step.mean()),
+    }
+    for m in EVAL_HORIZONS_MIN:
+        if m <= n_steps:
+            metrics[f"ade{m}"] = float(per_step[m - 1])
+    return metrics
+
+
+def _metric_columns() -> list[str]:
+    return [
+        "epoch",
+        "global_step",
+        "loss_kind",
+        "lr",
+        "teacher_forcing",
+        "train_loss",
+        "val_nll",
+        "val_mse",
+        "val_ade",
+        *[f"ade{m}" for m in EVAL_HORIZONS_MIN],
+        "epoch_seconds",
+        "partial",
+        "best",
+    ]
+
+
+def _save_atomic(payload: Mapping[str, Any], path: Path) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(dict(payload), tmp)
+    os.replace(tmp, path)
+
+
+def _append_metrics(path: Path, row: Mapping[str, Any]) -> None:
+    columns = _metric_columns()
+    new_file = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns)
+        if new_file:
+            writer.writeheader()
+        writer.writerow({k: row.get(k, "") for k in columns})
+
+
+def _read_metrics(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _truncate_metrics(path: Path, keep_below_epoch: int) -> None:
+    """Drop rows for epochs at or after ``keep_below_epoch`` (left over from a killed run)."""
+    rows = [r for r in _read_metrics(path) if int(r["epoch"]) < keep_below_epoch]
+    columns = _metric_columns()
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns)
+        writer.writeheader()
+        for r in rows:
+            writer.writerow({k: r.get(k, "") for k in columns})
+    os.replace(tmp, path)
+
+
+def _rng_state() -> dict[str, Any]:
+    return {
+        "torch": torch.get_rng_state(),
+        "numpy": np.random.get_state(),
+        "python": random.getstate(),
+    }
+
+
+def _restore_rng(state: Mapping[str, Any]) -> None:
+    torch.set_rng_state(state["torch"])
+    np.random.set_state(state["numpy"])
+    random.setstate(state["python"])
+
+
+def train(
+    cfg: Mapping[str, Any],
+    out_dir: str | Path,
+    build_fn: Callable[[Mapping[str, Any]], nn.Module] | None = None,
+) -> dict[str, Any]:
+    """Train (or resume) one run and return the summary written to ``summary.json``.
+
+    ``build_fn`` maps the ``model`` config to a module. It defaults to the model registry
+    and exists so that tests can pass a small model.
+    """
+    cfg = resolve_config(cfg)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    chash = run_config_hash(cfg)
+    torch.set_num_threads(int(cfg["threads"] or os.cpu_count() or 4))
+    seed_all(cfg["seed"])
+
+    data_dir = cfg["data_dir"]
+    train_ds = WindowDataset(
+        split_path(data_dir, cfg["train_split"]),
+        history_min=cfg["history_min"],
+        max_windows=cfg["max_windows"],
+        seed=cfg["seed"],
+        ship_groups=cfg["ship_groups"],
+    )
+    val_ds = WindowDataset(
+        split_path(data_dir, cfg["val_split"]),
+        history_min=cfg["history_min"],
+        ship_groups=cfg["ship_groups"],
+    )
+    if len(train_ds) == 0:
+        raise ValueError("training split is empty after filters")
+    train_gen = torch.Generator()
+    train_loader = make_loader(train_ds, cfg["batch_size"], shuffle=True, generator=train_gen)
+    val_loader = make_loader(val_ds, cfg["batch_size"])
+
+    model = (build_fn or build_model_from_cfg)(cfg["model"])
+    params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    optim = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
+    steps_per_epoch = len(train_loader)
+    total_steps = cfg["epochs"] * steps_per_epoch
+    warmup_steps = cfg["lr_warmup_epochs"] * steps_per_epoch
+    metric_name = "val_ade" if cfg["loss"] == "mse" else "val_nll"
+
+    state: dict[str, Any] = {
+        "epoch": 0,
+        "global_step": 0,
+        "best_metric": None,
+        "best_epoch": None,
+        "bad_epochs": 0,
+        "stopped_early": False,
+    }
+    last_path, best_path = out / "last.pt", out / "best.pt"
+    csv_path, summary_path = out / "metrics.csv", out / "summary.json"
+    resumed_from: int | None = None
+    if last_path.exists():
+        ckpt = torch.load(last_path, map_location="cpu", weights_only=False)
+        if ckpt["config_hash"] != chash:
+            raise RuntimeError(
+                f"{last_path} was written with config {ckpt['config_hash']}, not {chash}. "
+                "Use a new name or delete the run directory."
+            )
+        model.load_state_dict(ckpt["model"])
+        optim.load_state_dict(ckpt["optimizer"])
+        state = dict(ckpt["state"])
+        _restore_rng(ckpt["rng"])
+        resumed_from = int(state["epoch"])
+        _truncate_metrics(csv_path, keep_below_epoch=resumed_from)
+
+    t_start = time.monotonic()
+    budget_s = float(cfg["max_minutes"]) * 60.0
+    stop_reason: str | None = None
+
+    for epoch in range(state["epoch"], cfg["epochs"]):
+        if state["stopped_early"]:
+            break
+        if time.monotonic() - t_start >= budget_s:
+            stop_reason = "time_budget"
+            break
+
+        kind = loss_kind_for_epoch(cfg, epoch)
+        tf = teacher_forcing_ratio(cfg, epoch)
+        train_gen.manual_seed(cfg["seed"] + 1000 * epoch)
+        model.train()
+        t0 = time.monotonic()
+        loss_total, n_batches, partial = 0.0, 0, False
+        lr_now = optim.param_groups[0]["lr"]
+        for x_seq, x_static, y, y_cv, tr in train_loader:
+            if time.monotonic() - t_start >= budget_s:
+                partial = True
+                break
+            lr_now = lr_at(state["global_step"], total_steps, warmup_steps, cfg["lr"])
+            for group in optim.param_groups:
+                group["lr"] = lr_now
+            raw = model(x_seq, x_static, target_resid=tr, teacher_forcing=tf)
+            loss = batch_loss(raw, y_cv, y, kind, cfg)
+            optim.zero_grad(set_to_none=True)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), cfg["grad_clip"])
+            optim.step()
+            state["global_step"] += 1
+            loss_total += loss.item()
+            n_batches += 1
+        epoch_seconds = time.monotonic() - t0
+
+        val = evaluate(model, val_loader, cfg)
+        tracking = cfg["loss"] == "mse" or epoch >= cfg["warmup_mse_epochs"]
+        metric = val[metric_name]
+        improved = tracking and (state["best_metric"] is None or metric < state["best_metric"])
+        if improved:
+            state["best_metric"] = metric
+            state["best_epoch"] = epoch
+            state["bad_epochs"] = 0
+        elif tracking:
+            state["bad_epochs"] += 1
+        if tracking and state["bad_epochs"] >= cfg["patience"]:
+            state["stopped_early"] = True
+        state["epoch"] = epoch + 1
+
+        row = {
+            "epoch": epoch,
+            "global_step": state["global_step"],
+            "loss_kind": kind,
+            "lr": lr_now,
+            "teacher_forcing": tf,
+            "train_loss": loss_total / n_batches if n_batches else "",
+            **val,
+            "epoch_seconds": epoch_seconds,
+            "partial": int(partial),
+            "best": int(improved),
+        }
+        # Order matters: the CSV row goes first, so an interrupted save leaves a row that the
+        # resume step truncates again.
+        _append_metrics(csv_path, row)
+        if improved:
+            _save_atomic(
+                {
+                    "model": model.state_dict(),
+                    "cfg": cfg,
+                    "epoch": epoch,
+                    "metrics": val,
+                    "config_hash": chash,
+                },
+                best_path,
+            )
+        _save_atomic(
+            {
+                "model": model.state_dict(),
+                "optimizer": optim.state_dict(),
+                "state": state,
+                "rng": _rng_state(),
+                "cfg": cfg,
+                "config_hash": chash,
+            },
+            last_path,
+        )
+        if partial:
+            stop_reason = "time_budget"
+            break
+
+    if stop_reason is None:
+        stop_reason = "patience" if state["stopped_early"] else "completed"
+
+    rows = _read_metrics(csv_path)
+    val_keys = ("val_nll", "val_mse", "val_ade", *[f"ade{m}" for m in EVAL_HORIZONS_MIN])
+    best_val = None
+    for r in rows:
+        if state["best_epoch"] is not None and int(r["epoch"]) == state["best_epoch"]:
+            best_val = {k: float(r[k]) for k in val_keys if k in r and r[k] != ""}
+    epoch_times = [float(r["epoch_seconds"]) for r in rows if r["epoch_seconds"] != ""]
+    summary = {
+        "name": cfg["name"],
+        "config_hash": chash,
+        "params": params,
+        "model": cfg["model"],
+        "seed": cfg["seed"],
+        "threads": torch.get_num_threads(),
+        "train_windows": len(train_ds),
+        "val_windows": len(val_ds),
+        "epochs_completed": state["epoch"],
+        "resumed_from_epoch": resumed_from,
+        "stop_reason": stop_reason,
+        "best_epoch": state["best_epoch"],
+        "best_metric_name": metric_name,
+        "best_metric": state["best_metric"],
+        "best_val": best_val,
+        "seconds_per_epoch_mean": float(np.mean(epoch_times)) if epoch_times else None,
+        "wall_seconds_this_invocation": time.monotonic() - t_start,
+    }
+    summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8")
+    return summary
+
+
+def load_model(
+    run_dir: str | Path,
+    which: str = "best",
+    build_fn: Callable[[Mapping[str, Any]], nn.Module] | None = None,
+) -> nn.Module:
+    """Rebuild the model from a run directory's ``best.pt`` or ``last.pt``, in eval mode."""
+    if which not in ("best", "last"):
+        raise ValueError("which must be 'best' or 'last'")
+    ckpt = torch.load(Path(run_dir) / f"{which}.pt", map_location="cpu", weights_only=False)
+    model = (build_fn or build_model_from_cfg)(ckpt["cfg"]["model"])
+    model.load_state_dict(ckpt["model"])
+    model.eval()
+    return model

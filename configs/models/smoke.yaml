@@ -1,0 +1,32 @@
+# Quick check of the pipeline: one epoch on a small subsample. Not for results.
+name: smoke
+data_dir: data/processed/pilot
+seed: 0
+threads: null
+history_min: null
+max_windows: 2000
+ship_groups: null
+
+model:
+  name: gru_seq2seq
+  kwargs:
+    hidden: 32
+    layers: 1
+    dropout: 0.1
+    use_static: true
+
+batch_size: 128
+lr: 1.0e-3
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+epochs: 1
+patience: 5
+loss: nll
+beta: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.5
+tf_decay_epochs: 1
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 10
