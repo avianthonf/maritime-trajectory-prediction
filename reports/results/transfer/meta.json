@@ -1,0 +1,84 @@
+{
+  "created_utc": "2026-12-13T13:43:46+00:00",
+  "git_commit": "cb62465462ee438d9dcd9bc32bff64dc88d05935",
+  "git_dirty": false,
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main",
+  "data_hash": "9833a8b56777",
+  "period": "main",
+  "config_hash": "b8df54efb1b3",
+  "n_calib_windows": 2683,
+  "n_calib_vessels": 8,
+  "n_test_windows": 3797,
+  "n_test_vessels": 8,
+  "max_test_windows": null,
+  "ship_groups": [
+    "passenger",
+    "hsc"
+  ],
+  "models": [
+    "stay_still",
+    "cv",
+    "ctrv",
+    "transfer_scratch",
+    "transfer_finetune",
+    "transfer_pretrain"
+  ],
+  "reference_model": "cv",
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "coverage_curve_levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "energy_samples": 100,
+  "kalman": null,
+  "timings": {
+    "stay_still": {
+      "predict_s": 0.0,
+      "summarise_s": 0.08,
+      "ms_per_window": 0.0
+    },
+    "cv": {
+      "predict_s": 0.001,
+      "summarise_s": 0.069,
+      "ms_per_window": 0.0001
+    },
+    "ctrv": {
+      "predict_s": 0.013,
+      "summarise_s": 0.067,
+      "ms_per_window": 0.002
+    },
+    "transfer_scratch": {
+      "predict_s": 1.211,
+      "summarise_s": 41.551,
+      "ms_per_window": 0.1873
+    },
+    "transfer_finetune": {
+      "predict_s": 1.206,
+      "summarise_s": 41.066,
+      "ms_per_window": 0.1773
+    },
+    "transfer_pretrain": {
+      "predict_s": 1.253,
+      "summarise_s": 40.459,
+      "ms_per_window": 0.1813
+    }
+  },
+  "bootstrap_s": 0.858,
+  "elapsed_s": 128.401,
+  "sanity_all_pass": false
+}

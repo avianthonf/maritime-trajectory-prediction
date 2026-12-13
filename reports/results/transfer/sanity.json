@@ -1,0 +1,95 @@
+{
+  "checks": [
+    {
+      "id": 1,
+      "name": "baselines beat stay_still",
+      "status": "PASS",
+      "detail": "all 2 baselines beat stay_still at 10/20/30",
+      "numbers": {
+        "stay_still": {
+          "10": 3091.6463695513444,
+          "20": 6033.922080647515,
+          "30": 8649.298817378627
+        },
+        "cv": {
+          "10": 834.7469706484898,
+          "20": 2534.564463143178,
+          "30": 4515.233287571659
+        },
+        "ctrv": {
+          "10": 1028.2423414690286,
+          "20": 2967.1393208268446,
+          "30": 4652.441653658918
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "error grows with horizon (10 < 20 < 30)",
+      "status": "PASS",
+      "detail": "holds for all 6 models",
+      "numbers": {
+        "ctrv": [
+          1028.2423414690286,
+          2967.1393208268446,
+          4652.441653658918
+        ],
+        "cv": [
+          834.7469706484898,
+          2534.564463143178,
+          4515.233287571659
+        ],
+        "stay_still": [
+          3091.6463695513444,
+          6033.922080647515,
+          8649.298817378627
+        ],
+        "transfer_finetune": [
+          688.3017670918533,
+          1590.5742244752332,
+          2886.0693968737405
+        ],
+        "transfer_pretrain": [
+          811.8320994115616,
+          2420.9810142440906,
+          4353.568996389325
+        ],
+        "transfer_scratch": [
+          682.7368967371501,
+          1631.1031263955458,
+          3231.113681389797
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "conformal coverage within 5 points of nominal",
+      "status": "FAIL",
+      "detail": "max deviation 26.85 points (cv); per model ctrv 24.32, cv 26.85, stay_still 12.36, transfer_finetune 21.03, transfer_pretrain 26.61, transfer_scratch 24.03",
+      "numbers": {
+        "ctrv": 24.321833026073215,
+        "cv": 26.850144851198316,
+        "stay_still": 12.359757703450091,
+        "transfer_finetune": 21.029760337108243,
+        "transfer_pretrain": 26.613115617592836,
+        "transfer_scratch": 24.0321306294443
+      }
+    },
+    {
+      "id": 4,
+      "name": "no vessel shared between splits",
+      "status": "PASS",
+      "detail": "0 shared MMSI across train, calib, test, val_es",
+      "numbers": {
+        "train&calib": 0,
+        "train&test": 0,
+        "train&val_es": 0,
+        "calib&test": 0,
+        "calib&val_es": 0,
+        "test&val_es": 0
+      }
+    }
+  ],
+  "all_pass": false,
+  "notes": []
+}
