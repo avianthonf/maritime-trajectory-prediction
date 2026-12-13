@@ -41,6 +41,7 @@ HORIZONS_MIN: tuple[int, ...] = (10, 20, 30)
 
 __all__ = [
     "attention_heatmap",
+    "attention_map",
     "case_panel",
     "coverage_heatmap",
     "coverage_vs_nominal",
@@ -266,6 +267,37 @@ def coverage_heatmap(lat, lon, bins: int = 200) -> mpl.figure.Figure:
     return fig
 
 
+def _row_normalised(attn) -> np.ndarray:
+    a = np.asarray(attn, dtype=np.float64)
+    if a.ndim != 2:
+        raise ValueError("attn must have shape (T, H)")
+    return a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
+
+
+def _draw_attention(ax, rows: np.ndarray, vmax: float, history_min: int, horizon_min: int):
+    """Draw one row-normalised (T, H) attention matrix with the history and horizon axes."""
+    im = ax.imshow(
+        rows,
+        aspect="auto",
+        cmap="cividis",
+        origin="upper",
+        interpolation="nearest",
+        vmin=0.0,
+        vmax=vmax,
+    )
+    H = rows.shape[1]
+    ax.set_xticks(np.linspace(0, H - 1, 5))
+    ax.set_xticklabels([f"-{int(round(v))}" for v in np.linspace(history_min, 0, 5)])
+    ax.set_yticks(np.linspace(0, rows.shape[0] - 1, min(horizon_min, 6)))
+    ax.set_yticklabels(
+        [f"+{int(round(v))}" for v in np.linspace(1, horizon_min, min(horizon_min, 6))]
+    )
+    ax.set_xlabel("History point (min before anchor)")
+    ax.set_ylabel("Forecast step (min after anchor)")
+    ax.grid(False)
+    return im
+
+
 def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl.figure.Figure:
     """Attention weights as a heat map, rows = forecast step, columns = history step.
 
@@ -273,25 +305,49 @@ def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl
     the history point j, labelled in minutes before the anchor. Each row is normalised to sum
     to one, so the colours compare the relative focus of each step.
     """
-    a = np.asarray(attn, dtype=np.float64)
-    if a.ndim != 2:
-        raise ValueError("attn must have shape (T, H)")
-    rows = a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
+    rows = _row_normalised(attn)
     fig, ax = plt.subplots(figsize=(5.2, 3.6))
-    im = ax.imshow(rows, aspect="auto", cmap="cividis", origin="upper", interpolation="nearest")
-    H = a.shape[1]
-    ax.set_xticks(np.linspace(0, H - 1, 5))
-    ax.set_xticklabels([f"-{int(round(v))}" for v in np.linspace(history_min, 0, 5)])
-    ax.set_yticks(np.linspace(0, a.shape[0] - 1, min(horizon_min, 6)))
-    ax.set_yticklabels(
-        [f"+{int(round(v))}" for v in np.linspace(1, horizon_min, min(horizon_min, 6))]
-    )
-    ax.set_xlabel("History point (min before anchor)")
-    ax.set_ylabel("Forecast step (min after anchor)")
-    ax.grid(False)
+    im = _draw_attention(ax, rows, float(rows.max()), history_min, horizon_min)
     cb = fig.colorbar(im, ax=ax)
     cb.set_label("Attention weight (row-normalised)")
     fig.tight_layout()
+    return fig
+
+
+def attention_map(
+    mean_attn,
+    turn_attn=None,
+    *,
+    turn_title: str = "Turn case",
+    mean_title: str = "Mean over sampled test windows",
+    history_min: int = 30,
+    horizon_min: int = 30,
+) -> mpl.figure.Figure:
+    """Transformer cross-attention: the mean over a sample of windows, and one case window.
+
+    ``mean_attn`` and ``turn_attn`` are (T, H) arrays, rows = forecast step, columns = history
+    step. Each row is normalised to one. Both panels share one colour scale (0 to the largest
+    weight in either) and one colourbar, so a colour means the same weight in both. Without
+    ``turn_attn`` only the mean panel is drawn. The sequential colormap is cividis, which stays
+    readable under the common forms of colour-vision deficiency.
+    """
+    if turn_attn is not None and np.shape(turn_attn) != np.shape(mean_attn):
+        raise ValueError("mean_attn and turn_attn must have the same shape")
+    panels = [(_row_normalised(mean_attn), mean_title)]
+    if turn_attn is not None:
+        panels.append((_row_normalised(turn_attn), turn_title))
+    vmax = max(float(rows.max()) for rows, _ in panels)
+    fig, axes = plt.subplots(
+        1, len(panels), figsize=(4.6 * len(panels) + 0.8, 3.8), squeeze=False, sharey=True
+    )
+    im = None
+    for ax, (rows, title) in zip(axes[0], panels, strict=True):
+        im = _draw_attention(ax, rows, vmax, history_min, horizon_min)
+        ax.set_title(title)
+    if len(panels) > 1:
+        axes[0][1].set_ylabel("")
+    cb = fig.colorbar(im, ax=axes[0].tolist(), shrink=0.9)
+    cb.set_label("Attention weight (row-normalised)")
     return fig
 
 

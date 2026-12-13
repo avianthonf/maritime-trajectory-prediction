@@ -6,9 +6,10 @@
 maps, the ``test.npz`` set. It writes one PNG per figure, one GIF, the folium map and a README
 that lists each figure and the command that made it.
 
-Nothing here trains a model. The case maps and the attention map run inference on a few dozen
-windows only. Models are taken from whatever is in ``summary.csv`` and the run directories, so
-the Transformer and the ablations appear once their results exist.
+Nothing here trains a model. The case maps run inference on a few dozen windows, and the
+attention map on a seeded sample of 2,000 test windows. Models are taken from whatever is in
+``summary.csv`` and the run directories, so the Transformer and the ablations appear once their
+results exist.
 
 Case selection is deterministic and recorded. See ``select_cases`` for the four rules.
 """
@@ -39,7 +40,9 @@ CASE_TITLES: dict[str, str] = {
 SOG_STOPPED_KN = 1.0
 SOG_MOVING_KN = 5.0
 GIF_FRAMES = 24
-ATTENTION_WINDOWS = 256
+ATTENTION_WINDOWS = 2000
+ATTENTION_SEED = 0
+ATTENTION_CHUNK = 256
 PLOT_HORIZON_MIN = 30
 
 Log = Callable[[str], None]
@@ -408,23 +411,72 @@ def predict_cases(
     return cases
 
 
-def transformer_attention(model, data: Mapping[str, np.ndarray], n: int = ATTENTION_WINDOWS):
-    """Mean row-normalised attention (T, H) of a Transformer over the first ``n`` windows.
+def sample_windows(
+    n_total: int, n: int = ATTENTION_WINDOWS, seed: int = ATTENTION_SEED
+) -> np.ndarray:
+    """A fixed, seeded sample of ``min(n, n_total)`` window indices, in ascending order."""
+    rng = np.random.default_rng(seed)
+    return np.sort(rng.choice(n_total, size=min(n, n_total), replace=False))
 
-    Returns None if the model does not return attention weights.
+
+def transformer_attention(
+    model, data: Mapping[str, np.ndarray], indices: Sequence[int]
+) -> np.ndarray | None:
+    """Mean row-normalised cross-attention (T, H) of a Transformer over the windows ``indices``.
+
+    The windows run in chunks of ``ATTENTION_CHUNK``, so memory stays flat. Returns None if the
+    model does not return attention weights.
     """
     import torch
 
-    rows = slice(0, min(n, len(np.asarray(data["X_seq"]))))
-    x_seq = torch.as_tensor(np.asarray(data["X_seq"][rows], dtype=np.float32))
-    x_static = torch.as_tensor(np.asarray(data["X_static"][rows], dtype=np.float32))
+    idx = np.asarray(indices, dtype=np.intp)
+    x_seq_all = np.asarray(data["X_seq"])
+    x_static_all = np.asarray(data["X_static"])
     model.eval()
+    total: np.ndarray | None = None
+    count = 0
     with torch.no_grad():
-        out = model(x_seq, x_static, return_attention=True)
-    if not (isinstance(out, tuple) and len(out) == 2 and out[1] is not None):
+        for start in range(0, len(idx), ATTENTION_CHUNK):
+            rows = idx[start : start + ATTENTION_CHUNK]
+            x_seq = torch.as_tensor(np.asarray(x_seq_all[rows], dtype=np.float32))
+            x_static = torch.as_tensor(np.asarray(x_static_all[rows], dtype=np.float32))
+            out = model(x_seq, x_static, return_attention=True)
+            if not (isinstance(out, tuple) and len(out) == 2 and out[1] is not None):
+                return None
+            weights = out[1].detach().cpu().numpy().astype(np.float64).sum(axis=0)
+            total = weights if total is None else total + weights
+            count += len(rows)
+    if total is None or count == 0:
+        raise ValueError("no windows to compute attention for")
+    return total / count
+
+
+def write_attention_map(
+    model,
+    data: Mapping[str, np.ndarray],
+    out: Path,
+    turn_index: int | None,
+    n: int = ATTENTION_WINDOWS,
+    seed: int = ATTENTION_SEED,
+) -> np.ndarray | None:
+    """Write ``attention_map.png`` to ``out`` and return the mean attention (T, H), or None.
+
+    The left panel is the mean over ``n`` seeded test windows. The right panel is the window
+    ``turn_index``, the turn case, and is left out when it is None.
+    """
+    idx = sample_windows(len(np.asarray(data["X_seq"])), n, seed)
+    mean = transformer_attention(model, data, idx)
+    if mean is None:
         return None
-    weights = out[1].detach().cpu().numpy()
-    return weights.mean(axis=0)
+    turn = None if turn_index is None else transformer_attention(model, data, [turn_index])
+    fig = figures.attention_map(
+        mean,
+        turn,
+        turn_title=f"Turn case, window {turn_index}",
+        mean_title=f"Mean over {len(idx)} test windows (seed {seed})",
+    )
+    _save(fig, out, "attention_map.png")
+    return mean
 
 
 # -- the report ---------------------------------------------------------------------------
@@ -622,17 +674,17 @@ def build_report(
             _write_map(case_cases, _drawable(case_cases, plot_models), map_out, log)
 
     if "transformer" in forecasters.run_models:
-        attn = transformer_attention(forecasters.run_models["transformer"], data)
+        turn_index = next((c.index for c in chosen if c.name == "turn"), None)
+        attn = write_attention_map(forecasters.run_models["transformer"], data, out, turn_index)
         if attn is None:
             log("transformer does not return attention: attention map skipped")
         else:
-            fig = figures.attention_heatmap(attn, history_min=30, horizon_min=30)
-            _save(fig, out, "attention_transformer.png")
             records.append(
                 FigureRecord(
-                    "attention_transformer.png",
-                    "Transformer cross-attention over the history, mean of the first windows",
-                    f"first {ATTENTION_WINDOWS} test windows",
+                    "attention_map.png",
+                    "Transformer cross-attention (forecast step by history step): mean over "
+                    f"{ATTENTION_WINDOWS} seeded test windows, and the turn case window",
+                    f"windows sampled with seed {ATTENTION_SEED}; turn window {turn_index}",
                 )
             )
     else:
