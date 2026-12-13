@@ -548,3 +548,12 @@ def test_robust_loss_names_are_valid_and_train(tmp_path) -> None:
         assert summary["epochs_completed"] == 2
         rows = _rows(out / "metrics.csv")
         assert {r["loss_kind"] for r in rows} == {kind}
+
+
+@pytest.mark.parametrize("config_name", ["gru", "lstm", "transformer"])
+def test_default_model_configs_use_a_robust_loss(config_name) -> None:
+    raw = yaml.safe_load((REPO / "configs" / "models" / f"{config_name}.yaml").read_text())
+    cfg = L.resolve_config(raw)
+    assert cfg["loss"] in L.ROBUST_LOSSES
+    assert cfg["warmup_mse_epochs"] == 0
+    assert cfg["tf_start"] == 0.0

@@ -24,10 +24,12 @@ lr_warmup_epochs: 1
 grad_clip: 1.0
 epochs: 30
 patience: 5
-loss: nll               # nll | beta_nll | mse
+loss: huber             # huber | ade | nll | beta_nll | mse (ADR 0021)
+huber_delta_m: 500.0
+sigma_weight: 1.0       # detached-mean NLL that trains sigma and rho
 beta: 0.5
-warmup_mse_epochs: 2
-tf_start: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.0           # free-running decoder; teacher forcing hurt with the robust loss
 tf_decay_epochs: 10
 sigma_floor_m: 1.0
 sigma_scale_m: 100.0

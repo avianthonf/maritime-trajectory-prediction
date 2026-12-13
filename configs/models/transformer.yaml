@@ -26,9 +26,11 @@ lr_warmup_epochs: 1     # one epoch of linear warm-up steps (brief)
 grad_clip: 1.0
 epochs: 30
 patience: 5
-loss: nll
+loss: huber            # huber | ade | nll | beta_nll | mse (ADR 0021)
+huber_delta_m: 500.0
+sigma_weight: 1.0
 beta: 0.5
-warmup_mse_epochs: 2
+warmup_mse_epochs: 0
 tf_start: 0.0           # no teacher forcing: the decoder is not autoregressive
 tf_decay_epochs: 0
 sigma_floor_m: 1.0
