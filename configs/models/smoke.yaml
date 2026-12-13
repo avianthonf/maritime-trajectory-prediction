@@ -3,6 +3,7 @@ name: smoke
 data_dir: data/processed/pilot
 seed: 0
 threads: null
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
 history_min: null
 max_windows: 2000
 ship_groups: null

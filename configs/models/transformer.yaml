@@ -4,6 +4,7 @@ name: transformer
 data_dir: data/processed/main
 seed: 0
 threads: null
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
 history_min: null
 max_windows: null
 ship_groups: null
