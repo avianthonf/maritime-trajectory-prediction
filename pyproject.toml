@@ -17,6 +17,8 @@ dependencies = [
     "pyproj>=3.7.2",
     "geographiclib>=2.1",
     "scoringrules>=0.10.0",
+    "folium>=1.0.0",
+    "shapely>=2.2.0",
 ]
 
 [build-system]
