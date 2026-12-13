@@ -489,12 +489,18 @@ def load_model(
     run_dir: str | Path,
     which: str = "best",
     build_fn: Callable[[Mapping[str, Any]], nn.Module] | None = None,
+    device: str | torch.device | None = None,
 ) -> nn.Module:
-    """Rebuild the model from a run directory's ``best.pt`` or ``last.pt``, in eval mode."""
+    """Rebuild the model from a run directory's ``best.pt`` or ``last.pt``, in eval mode.
+
+    The model stays on the CPU unless ``device`` is given (``auto``, ``cpu``, ``cuda``, ...).
+    """
     if which not in ("best", "last"):
         raise ValueError("which must be 'best' or 'last'")
     ckpt = torch.load(Path(run_dir) / f"{which}.pt", map_location="cpu", weights_only=False)
     model = (build_fn or build_model_from_cfg)(ckpt["cfg"]["model"])
     model.load_state_dict(ckpt["model"])
+    if device is not None:
+        model.to(resolve_device(device))
     model.eval()
     return model

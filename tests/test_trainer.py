@@ -331,6 +331,24 @@ def test_checkpoints_are_loaded_with_map_location_cpu(tmp_path, monkeypatch) -> 
     assert all(p.device.type == "cpu" for p in loaded.parameters())
 
 
+def test_predict_and_load_model_device_argument(tmp_path, monkeypatch) -> None:
+    _no_cuda(monkeypatch)
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    default, _ = predict(model, arrays)
+    on_auto, _ = predict(model, arrays, batch_size=7, device="auto")
+    assert np.array_equal(default.mu, on_auto.mu)
+    assert np.array_equal(default.cov, on_auto.cov)
+    with pytest.raises(RuntimeError, match="cuda"):
+        predict(model, arrays, device="cuda")
+
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    loaded = load_model(out, "best", build_fn=build_dummy, device="auto")
+    assert all(p.device.type == "cpu" for p in loaded.parameters())
+
+
 # --- prediction ----------------------------------------------------------------------------
 
 
