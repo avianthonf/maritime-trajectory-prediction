@@ -89,8 +89,8 @@ validation. Nothing runs on the GPU silently on the CPU, because `device` is not
 
 ## The data build
 
-`scripts/build_dataset.py` is not on this branch yet; it is merged separately. Its CLI, as
-given by the orchestrator:
+`scripts/build_dataset.py` is on `main` (merged with PR #11). Checked on this branch with
+`--help`:
 
 ```bash
 uv run python scripts/build_dataset.py --config configs/data.yaml --period main \
@@ -98,10 +98,15 @@ uv run python scripts/build_dataset.py --config configs/data.yaml --period main 
     --out-root data/processed --workers 2
 ```
 
-Outputs go to `data/processed/<config_hash>/<period>/`. Check `--help` on the merged script
-for the exact meaning of `--interim-root`, and check the default of `--workers` (1) against the
-4 cores on the runner. Peak RAM for data processing must stay under about 4 GB per worker
-(`docs/environment.md`).
+- `--daily-dir`: the `YYYY-MM-DD.parquet` files written by `download_ais.py`.
+- `--interim-root`: the per-day window cache, `windows/<config_hash>/`. Finished days are kept,
+  so a re-run skips them.
+- `--out-root`: the split files, written to `<out-root>/<config_hash>/<period>/` once every day
+  of the period is cached.
+- `--workers`: the default is 1. The script's docstring says each worker needs about 2.7 GB and
+  that two workers exceed the 4 GB processing budget of the CPU container. On a Kaggle or Modal
+  GPU host with about 29 GB RAM, two workers fit in memory; check the RAM use in the first log
+  before going higher.
 
 ## Shared steps, once the environment is ready
 
