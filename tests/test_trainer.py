@@ -95,7 +95,9 @@ def test_train_fraction_is_hashed_only_once_set() -> None:
     base = {"name": "a", "data_dir": "d", "model": {"name": "m"}}
     unset = L.run_config_hash(L.resolve_config(base))
     # An earlier config (no train_fraction key) keeps the hash it had before the key existed.
-    legacy = {k: v for k, v in L.resolve_config(base).items() if k != "train_fraction"}
+    legacy = {
+        k: v for k, v in L.resolve_config(base).items() if k not in ("train_fraction", "init_from")
+    }
     legacy_hash = hashlib.sha256(
         json.dumps(
             {k: v for k, v in legacy.items() if k not in L.RUN_CONTROL_KEYS}, sort_keys=True
@@ -103,6 +105,49 @@ def test_train_fraction_is_hashed_only_once_set() -> None:
     ).hexdigest()[:12]
     assert unset == legacy_hash
     assert L.run_config_hash(L.resolve_config(dict(base, train_fraction=0.1))) != unset
+
+
+def test_init_from_starts_from_checkpoint_weights(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    pre = tmp_path / "runs" / "pre"
+    L.train(_cfg(data, name="pre", epochs=1), pre, build_fn=build_dummy)
+    pretrained = torch.load(pre / "best.pt", weights_only=False)["model"]
+    built: list[nn.Module] = []
+
+    def build(model_cfg):
+        model = build_dummy(model_cfg)
+        built.append(model)
+        return model
+
+    # lr 0 keeps the weights at their starting values, so the final weights show the start.
+    summary = L.train(
+        _cfg(data, name="ft", epochs=1, lr=0.0, init_from=str(pre / "best.pt")),
+        tmp_path / "runs" / "ft",
+        build_fn=build,
+    )
+    for key, value in built[0].state_dict().items():
+        assert torch.equal(value, pretrained[key]), key
+    assert summary["init_from"] == str(pre / "best.pt")
+
+
+def test_init_from_rejects_a_mismatched_architecture(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    L.train(
+        _cfg(data, name="pre", model={"name": "dummy", "kwargs": {"hidden": 8}}),
+        tmp_path / "runs" / "pre",
+        build_fn=build_dummy,
+    )
+    with pytest.raises(RuntimeError, match="size mismatch"):
+        L.train(
+            _cfg(data, name="ft", init_from=str(tmp_path / "runs" / "pre" / "best.pt")),
+            tmp_path / "runs" / "ft",
+            build_fn=build_dummy,
+        )
+
+
+def test_init_from_is_hashed_only_once_set() -> None:
+    base = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    assert L.run_config_hash(dict(base, init_from="runs/a/best.pt")) != L.run_config_hash(base)
 
 
 def test_dataset_loads_from_npz(tmp_path) -> None:
