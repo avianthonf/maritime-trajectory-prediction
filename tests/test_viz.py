@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
 from aistraj.viz import style  # noqa: E402
@@ -46,7 +47,6 @@ def test_savefig_writes_small_png(tmp_path):
 
 # --- geometry -------------------------------------------------------------------------
 
-import numpy as np  # noqa: E402
 
 from aistraj import geo  # noqa: E402
 from aistraj.geo import haversine_m  # noqa: E402
@@ -124,3 +124,33 @@ def test_region_for_kinds():
         geometry.region_for(mu, None, np.inf, "euclidean")
     with pytest.raises(ValueError):
         geometry.region_for(mu, None, 1.0, "mahalanobis")
+
+
+# --- coastline ------------------------------------------------------------------------
+
+
+def test_coastline_loads_and_lies_inside_bbox():
+    from aistraj.viz import coastline
+
+    lines = coastline.load_coastline()
+    assert len(lines) > 0
+    lon_min, lon_max, lat_min, lat_max = coastline.BBOX_LON_LAT
+    for line in lines:
+        assert line.ndim == 2 and line.shape[1] == 2 and len(line) >= 2
+        assert line[:, 0].min() >= lon_min - 1e-9 and line[:, 0].max() <= lon_max + 1e-9
+        assert line[:, 1].min() >= lat_min - 1e-9 and line[:, 1].max() <= lat_max + 1e-9
+
+
+def test_coastline_asset_is_small():
+    from aistraj.viz import coastline
+
+    assert coastline.ASSET.stat().st_size < 300_000
+
+
+def test_plot_coastline_sets_latitude_aspect():
+    from aistraj.viz import coastline
+
+    fig, ax = plt.subplots()
+    coastline.plot_coastline(ax)
+    assert ax.get_aspect() == pytest.approx(1.0 / np.cos(np.radians(56.5)))
+    plt.close(fig)
