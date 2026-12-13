@@ -30,7 +30,7 @@ Inputs: `runs/eval_main_v2/` (evaluation outputs), `runs/main_*/metrics.csv` (tr
 | `case_slowdown.png` | 108 | Case panel, slowdown: history, truth, forecasts, 50 % and 90 % regions | window 22262 (speed at least halved over the history, still moving (value: last/first speed ratio)); value 0.1; best-model +30 min error 73 m (3 percentile) |
 | `case_failure.png` | 96 | Case panel, failure: history, truth, forecasts, 50 % and 90 % regions | window 22311 (largest 30-min error of the best model); value 23669.3; best-model +30 min error 23669 m (100 percentile) |
 | `case_sog_mismatch.png` | 107 | Case panel, sog_mismatch: history, truth, forecasts, 50 % and 90 % regions | window 25397 (reported SOG < 1 kn at the anchor while the last 5 min moved > 5 kn; largest speed); value 0.6; best-model +30 min error 6151 m (95 percentile) |
-| `case_stopped_turn.png` | 114 | Case panel, stopped_turn: history, truth, forecasts, 50 % and 90 % regions | window 13276 (largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching the track, not turning on the spot); value 116.5; best-model +30 min error 7653 m (97 percentile) |
+| `case_stopped_turn.png` | 114 | Case panel, stopped_turn: history, truth, forecasts, 50 % and 90 % regions | window 13276 (vessel stopped at the anchor, reported SOG 0.48 kn matching the track, then leaving at about 9 to 10 kn); value 116.5; best-model +30 min error 7653 m (97 percentile) |
 | `case_voyage.gif` | 296 | Voyage with the most test windows, one frame per anchor | 24 anchors of voyage 2024-03-23/220099000_0, every model in the case panels |
 | `attention_map.png` | 65 | Transformer cross-attention (forecast step by history step): mean over 2000 seeded test windows, and the turn case window | windows sampled with seed 0; turn window 13177 |
 
@@ -49,4 +49,4 @@ Ranked by the 30-min error of the best model at +30 min (`lstm`). The indices ar
 | slowdown | 22262 | speed at least halved over the history, still moving (value: last/first speed ratio) | 0.13 | 73 | 3 |
 | failure | 22311 | largest 30-min error of the best model | 23669.27 | 23669 | 100 |
 | sog_mismatch | 25397 | reported SOG < 1 kn at the anchor while the last 5 min moved > 5 kn; largest speed | 0.60 | 6151 | 95 |
-| stopped_turn | 13276 | largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching the track, not turning on the spot | 116.50 | 7653 | 97 |
+| stopped_turn | 13276 | vessel stopped at the anchor (reported SOG 0.48 kn matching the track), then leaving at about 9 to 10 kn | 116.50 | 7653 | 97 |
