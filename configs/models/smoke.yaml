@@ -8,9 +8,8 @@ max_windows: 2000
 ship_groups: null
 
 model:
-  name: seq2seq
+  name: gru_seq2seq
   kwargs:
-    cell: gru
     hidden: 32
     layers: 1
     dropout: 0.1

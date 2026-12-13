@@ -9,9 +9,8 @@ max_windows: null       # seeded subsample of train windows (ADR 0015); null = a
 ship_groups: null
 
 model:
-  name: seq2seq
+  name: lstm_seq2seq
   kwargs:
-    cell: lstm
     hidden: 128
     layers: 2
     dropout: 0.1
