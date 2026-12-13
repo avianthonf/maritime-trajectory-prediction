@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import csv
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
+from torch import nn
 
 from aistraj.data.windows import save_windows_npz
+from aistraj.train import loop as L
 from aistraj.train.data import WindowDataset, make_loader
 
 
@@ -82,3 +88,169 @@ def test_loader_batches_and_generator_controls_order() -> None:
     second = [b[0] for b in make_loader(ds, 16, shuffle=True, generator=g2)]
     assert [b.shape[0] for b in first] == [16, 16, 16, 16]
     assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
+
+
+# --- training loop -----------------------------------------------------------------------
+
+
+class DummySeq(nn.Module):
+    """Small model that satisfies the architecture contract: GRU encoder, Linear head."""
+
+    def __init__(self, hidden: int = 16, horizon: int = 30, dropout: float = 0.1) -> None:
+        super().__init__()
+        self.horizon = horizon
+        self.gru = nn.GRU(6, hidden, batch_first=True)
+        self.static = nn.Linear(10, hidden)
+        self.drop = nn.Dropout(dropout)
+        self.head = nn.Linear(hidden, horizon * 5)
+
+    def forward(self, x_seq, x_static, target_resid=None, teacher_forcing=0.0):
+        _, h = self.gru(x_seq)
+        z = self.drop(torch.tanh(h[-1] + self.static(x_static)))
+        return self.head(z).view(-1, self.horizon, 5)
+
+
+def build_dummy(model_cfg):
+    return DummySeq(**model_cfg["kwargs"])
+
+
+def _with_offset(n: int, seed: int, offset_m: float) -> dict:
+    """Synthetic split whose targets sit a constant ``offset_m`` metres from constant velocity."""
+    arrays = _synthetic_arrays(n=n, seed=seed)
+    arrays["Y"] = arrays["Y_cv"] + np.array([offset_m, 0.0], dtype=np.float32)
+    return arrays
+
+
+def _write_splits(root: Path, offset_m: float = 0.0, n: int = 64) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    save_windows_npz(str(root / "train.npz"), _with_offset(n, 0, offset_m))
+    save_windows_npz(str(root / "val_es.npz"), _with_offset(n, 1, offset_m))
+    return root
+
+
+def _cfg(data_dir: Path, **overrides) -> dict:
+    cfg = {
+        "name": "tiny",
+        "seed": 0,
+        "threads": 1,
+        "data_dir": str(data_dir),
+        "model": {"name": "dummy", "kwargs": {"hidden": 16}},
+        "batch_size": 16,
+        "lr": 1e-2,
+        "epochs": 2,
+        "patience": 50,
+        "warmup_mse_epochs": 0,
+        "loss": "nll",
+        "tf_start": 0.5,
+        "tf_decay_epochs": 2,
+        "max_minutes": 5,
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+def _rows(path: Path) -> list[dict]:
+    with path.open(newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_train_writes_all_outputs(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    summary = L.train(_cfg(data), out, build_fn=build_dummy)
+    assert len(_rows(out / "metrics.csv")) == 2
+    for name in ("best.pt", "last.pt", "summary.json"):
+        assert (out / name).exists()
+    saved = json.loads((out / "summary.json").read_text())
+    assert saved["params"] == summary["params"] > 0
+    assert saved["stop_reason"] == "completed"
+    assert saved["epochs_completed"] == 2
+    ckpt = torch.load(out / "best.pt", weights_only=False)
+    assert ckpt["config_hash"] == L.run_config_hash(L.resolve_config(_cfg(data)))
+    assert set(ckpt) >= {"model", "cfg", "epoch", "metrics", "config_hash"}
+
+
+def test_val_loss_decreases_on_easy_task(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data", offset_m=30.0, n=128)
+    out = tmp_path / "runs" / "easy"
+    L.train(_cfg(data, epochs=6, lr=2e-2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    first, last = float(rows[0]["val_nll"]), float(rows[-1]["val_nll"])
+    assert last < first
+    assert float(rows[-1]["val_ade"]) < float(rows[0]["val_ade"])
+
+
+def test_resume_continues_from_last_checkpoint(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    first_row = _rows(out / "metrics.csv")[0]
+    summary = L.train(_cfg(data, epochs=2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    assert [int(r["epoch"]) for r in rows] == [0, 1]
+    assert rows[0] == first_row  # epoch 0 was not re-run
+    assert summary["resumed_from_epoch"] == 1
+
+
+def test_resume_drops_rows_of_an_interrupted_epoch(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    stray = _rows(out / "metrics.csv")[0] | {"epoch": "1", "train_loss": "999"}
+    with (out / "metrics.csv").open("a", newline="") as fh:
+        csv.DictWriter(fh, fieldnames=list(stray)).writerow(stray)
+    L.train(_cfg(data, epochs=2), out, build_fn=build_dummy)
+    rows = _rows(out / "metrics.csv")
+    assert [int(r["epoch"]) for r in rows] == [0, 1]
+    assert rows[1]["train_loss"] != "999"
+
+
+def test_resume_refuses_a_changed_config(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    with pytest.raises(RuntimeError, match="config"):
+        L.train(_cfg(data, epochs=2, lr=3e-3), out, build_fn=build_dummy)
+
+
+def test_time_budget_zero_stops_before_any_epoch(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    summary = L.train(_cfg(data, max_minutes=0), tmp_path / "r", build_fn=build_dummy)
+    assert summary["stop_reason"] == "time_budget"
+    assert summary["epochs_completed"] == 0
+
+
+def test_run_config_hash_ignores_run_control_keys() -> None:
+    base = L.resolve_config({"name": "a", "data_dir": "d", "model": {"name": "m"}})
+    other = L.resolve_config(
+        {
+            "name": "b",
+            "epochs": 99,
+            "max_minutes": 1,
+            "threads": 2,
+            "data_dir": "d",
+            "model": {"name": "m"},
+        }
+    )
+    assert L.run_config_hash(base) == L.run_config_hash(other)
+    changed = L.resolve_config({"data_dir": "d", "model": {"name": "m", "kwargs": {"h": 1}}})
+    assert L.run_config_hash(base) != L.run_config_hash(changed)
+
+
+def test_resolve_config_rejects_unknown_keys_and_bad_loss() -> None:
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "lrr": 1})
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "huber"})
+
+
+def test_schedules() -> None:
+    assert L.lr_at(0, 100, 10, 1.0) == pytest.approx(0.1)
+    assert L.lr_at(9, 100, 10, 1.0) == pytest.approx(1.0)
+    assert L.lr_at(55, 100, 10, 1.0) == pytest.approx(0.5, abs=0.02)
+    assert L.lr_at(100, 100, 10, 1.0) == pytest.approx(0.0, abs=1e-9)
+    cfg = {"tf_start": 0.5, "tf_decay_epochs": 10, "warmup_mse_epochs": 2, "loss": "nll"}
+    assert L.teacher_forcing_ratio(cfg, 0) == pytest.approx(0.5)
+    assert L.teacher_forcing_ratio(cfg, 5) == pytest.approx(0.25)
+    assert L.teacher_forcing_ratio(cfg, 10) == 0.0
+    assert [L.loss_kind_for_epoch(cfg, e) for e in range(3)] == ["mse", "mse", "nll"]
