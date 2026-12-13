@@ -374,3 +374,33 @@ def test_case_panel(tmp_path, viz_style):
     case = _synthetic_case("panel", keys, seed=4)
     fig = figures.case_panel(case, keys)
     _save_and_check(fig, tmp_path / "panel.png")
+
+
+# --- animation ---------------------------------------------------------------------------
+
+
+def test_animate_cases_writes_small_gif(tmp_path):
+    from aistraj.viz import animate
+
+    keys = ["cv", "gru", "ensemble"]
+    frames = [_synthetic_case(f"ship-{i}", keys, seed=i, cog0=45.0) for i in range(5)]
+    out = animate.animate_cases(frames, tmp_path / "voyage.gif", fps=4, max_frames=60)
+    assert out.exists()
+    assert out.stat().st_size < 3_000_000
+    from PIL import Image
+
+    with Image.open(out) as im:
+        assert im.format == "GIF"
+        assert getattr(im, "n_frames", 1) == 5
+
+
+def test_animate_subsamples_to_max_frames(tmp_path):
+    from PIL import Image
+
+    from aistraj.viz import animate
+
+    keys = ["cv"]
+    frames = [_synthetic_case("ship", keys, seed=0) for _ in range(12)]
+    out = animate.animate_cases(frames, tmp_path / "sub.gif", fps=4, max_frames=4)
+    with Image.open(out) as im:
+        assert im.n_frames == 4
