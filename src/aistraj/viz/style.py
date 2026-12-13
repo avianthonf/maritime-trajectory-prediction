@@ -2,8 +2,8 @@
 
 The palette is Okabe-Ito (Okabe and Ito, 2008), which stays distinguishable under the common
 forms of colour-vision deficiency. Every model also has its own line style, so the mapping
-still works in greyscale. Yellow is left out of the lines because it is nearly invisible on
-white.
+still works in greyscale. Each model has its own colour: no two models share a colour. Yellow
+is faint on white, so the one model drawn in it (Kalman) uses a thicker line.
 
 ``apply_style`` sets rcParams once per process. ``savefig`` writes a PNG and enforces the
 repository size limit of 1 MB per committed figure.
@@ -51,7 +51,7 @@ MODEL_COLORS: dict[str, str] = {
     "stay_still": GREY,
     "cv": OKABE_ITO["sky"],
     "ctrv": OKABE_ITO["green"],
-    "kalman": OKABE_ITO["green"],  # shares the bluish green with CTRV; see the line style
+    "kalman": OKABE_ITO["yellow"],  # the only model in yellow; drawn thicker so it shows on white
     "gru": OKABE_ITO["orange"],
     "lstm": OKABE_ITO["blue"],
     "transformer": OKABE_ITO["purple"],
@@ -73,6 +73,7 @@ MODEL_LINESTYLES: dict[str, object] = {
 
 MODEL_LINEWIDTHS: dict[str, float] = {k: 1.6 for k in MODEL_KEYS}
 MODEL_LINEWIDTHS["ensemble"] = 2.6  # thicker, so the ensemble stays visible over the others
+MODEL_LINEWIDTHS["kalman"] = 2.4  # yellow is faint on white, so the Kalman line is thicker
 
 MODEL_LABELS: dict[str, str] = {
     "observed": "Observed history",

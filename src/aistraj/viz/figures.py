@@ -48,6 +48,7 @@ __all__ = [
     "error_cdf",
     "error_vs_horizon",
     "training_curves",
+    "val_ade_curves",
 ]
 
 
@@ -294,11 +295,20 @@ def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl
     return fig
 
 
-def case_panel(case: Mapping, models: Sequence[str]) -> mpl.figure.Figure:
-    """Static map of one case: history, truth, predictions and 90 % regions, over the coastline.
+def case_panel(
+    case: Mapping,
+    models: Sequence[str],
+    levels: Sequence[float] = (0.9,),
+    region_models: Sequence[str] | None = None,
+    title: str | None = None,
+) -> mpl.figure.Figure:
+    """Static map of one case: history, truth and every model's track, with some regions.
 
-    ``case`` uses the format documented in ``aistraj.viz.maps``. Regions are drawn for the 90 %
-    level at +10, +20 and +30 min. Each model keeps its colour and line style.
+    ``case`` uses the format documented in ``aistraj.viz.maps``. Every model in ``models`` gets
+    its predicted track. Conformal regions are drawn only for the models in ``region_models``
+    (all models if None), at each level in ``levels``. The default is the 90 % level alone, at
+    +10, +20 and +30 min, because regions for every model at every horizon hide the tracks. The
+    view follows the tracks (history, truth and predictions) plus a margin, never the regions.
     """
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
     coastline.plot_coastline(ax)
@@ -318,38 +328,89 @@ def case_panel(case: Mapping, models: Sequence[str]) -> mpl.figure.Figure:
     )
     lons = [np.asarray(case["hist_lon"]), np.asarray(case["truth_lon"])]
     lats = [np.asarray(case["hist_lat"]), np.asarray(case["truth_lat"])]
+    alphas = {0.5: 0.22, 0.9: 0.10}
     for key in models:
         pred = case["predictions"].get(key)
         if pred is None:
             continue
         style = _style_line(key)
         ax.plot(pred["lon"], pred["lat"], label=_label(key), **style)
-        regions = prediction_regions(
-            pred["lat"],
-            pred["lon"],
-            pred.get("cov"),
-            {0.9: pred["thresholds"][0.9]},
-            float(case["cog0"]),
-            steps=(9, 19, 29),
-            n=72,
-        )[0.9]
-        for poly in regions.values():
-            if poly is None:
+        if region_models is not None and key not in region_models:
+            lons.append(np.asarray(pred["lon"]))
+            lats.append(np.asarray(pred["lat"]))
+            continue
+        for level in sorted(levels, reverse=True):
+            thr = pred["thresholds"].get(level)
+            if thr is None:
                 continue
-            ax.fill(poly[:, 1], poly[:, 0], color=style["color"], alpha=0.12, linewidth=0)
-            ax.plot(poly[:, 1], poly[:, 0], color=style["color"], linewidth=0.8, alpha=0.8)
-            lons.append(poly[:, 1])
-            lats.append(poly[:, 0])
+            regions = prediction_regions(
+                pred["lat"],
+                pred["lon"],
+                pred.get("cov"),
+                {level: thr},
+                float(case["cog0"]),
+                steps=(9, 19, 29),
+                n=72,
+            )[level]
+            for poly in regions.values():
+                if poly is None:
+                    continue
+                ax.fill(
+                    poly[:, 1],
+                    poly[:, 0],
+                    color=style["color"],
+                    alpha=alphas.get(level, 0.12),
+                    linewidth=0,
+                )
+                ax.plot(poly[:, 1], poly[:, 0], color=style["color"], linewidth=0.7, alpha=0.8)
         lons.append(np.asarray(pred["lon"]))
         lats.append(np.asarray(pred["lat"]))
+    # The view follows the tracks, not the regions, so the tracks stay readable. Regions that
+    # extend past the view are clipped.
     all_lon = np.concatenate(lons)
     all_lat = np.concatenate(lats)
-    pad = 0.15 * max(np.ptp(all_lon), np.ptp(all_lat) * 0.6, 1e-3)
+    span_lon = max(np.ptp(all_lon), 1e-3)
+    span_lat = max(np.ptp(all_lat), 1e-3)
+    pad = 0.2 * max(span_lon, span_lat)
+    mean_lat = float(np.mean(all_lat))
     ax.set_xlim(all_lon.min() - pad, all_lon.max() + pad)
-    ax.set_ylim(all_lat.min() - pad * 0.6, all_lat.max() + pad * 0.6)
+    ax.set_ylim(all_lat.min() - pad, all_lat.max() + pad)
+    ax.set_aspect(1.0 / np.cos(np.radians(mean_lat)), adjustable="box")
     ax.set_xlabel("Longitude (deg E)")
     ax.set_ylabel("Latitude (deg N)")
-    ax.set_title(str(case.get("name", "")))
+    ax.set_title(title if title is not None else str(case.get("name", "")))
     ax.legend(frameon=False, fontsize=7, loc="best")
+    fig.tight_layout()
+    return fig
+
+
+def val_ade_curves(metrics_csv_paths: Sequence[str | Path]) -> mpl.figure.Figure:
+    """Validation ADE (m, mean over the forecast steps) against epoch, one line per run.
+
+    Each CSV is a ``metrics.csv`` from ``aistraj.train.loop`` with ``epoch`` and ``val_ade``
+    columns. A run is labelled by its model (``main_gru`` gives "GRU seq2seq") and keeps that
+    model's colour. The best epoch, from the ``best`` column, is marked with a dot.
+    """
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    fallback = [OKABE_ITO[k] for k in ("orange", "sky", "green", "blue", "vermilion", "purple")]
+    for i, path in enumerate(metrics_csv_paths):
+        p = Path(path)
+        df = pd.read_csv(p)
+        df = df[pd.to_numeric(df["val_ade"], errors="coerce").notna()]
+        key = (p.parent.name or p.stem).removeprefix("main_")
+        label = _label(key)
+        color = MODEL_COLORS.get(key, fallback[i % len(fallback)])
+        epochs = pd.to_numeric(df["epoch"])
+        ade = pd.to_numeric(df["val_ade"])
+        ax.plot(epochs, ade, color=color, marker="o", markersize=3, label=label)
+        if "best" in df.columns and (pd.to_numeric(df["best"]) == 1).any():
+            best = df[pd.to_numeric(df["best"]) == 1].iloc[-1]
+            ax.scatter(
+                [float(best["epoch"])], [float(best["val_ade"])], color=color, s=40, zorder=5
+            )
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Validation ADE (m, mean over the 30 forecast steps)")
+    ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True))
+    ax.legend(frameon=False)
     fig.tight_layout()
     return fig

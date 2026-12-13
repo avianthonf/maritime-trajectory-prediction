@@ -1,0 +1,70 @@
+"""Regenerate every static report figure from the evaluation outputs.
+
+Reads ``summary.csv``, ``coverage_curve.csv``, the breakdowns, ``bootstrap.csv``,
+``per_window_errors.npz``, ``meta.json`` and ``calibrators/`` from ``--results``, the training logs
+of ``--runs/main_*``, and ``test.npz`` from ``--data-dir`` (for the coverage map, the case panels,
+the GIF and the interactive map). Writes the PNGs, the GIF and ``README.md`` to ``--out``, and the
+folium map to ``--map-out`` if it is under 1 MB. Nothing is trained.
+
+Usage::
+
+    OMP_NUM_THREADS=1 uv run python scripts/make_figures.py \
+        --results runs/eval_main --runs runs \
+        --data-dir data/processed/b8df54efb1b3/main --out reports/figures
+"""
+
+from __future__ import annotations
+
+import argparse
+import shlex
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from aistraj.viz.report import build_report
+
+
+def _command(argv: Sequence[str]) -> str:
+    args = " ".join(shlex.quote(a) for a in argv)
+    return f"OMP_NUM_THREADS=1 uv run python scripts/make_figures.py {args}".rstrip()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--results", type=Path, default=Path("runs/eval_main"))
+    parser.add_argument("--runs", type=Path, default=Path("runs"))
+    parser.add_argument("--data-dir", type=Path, default=Path("data/processed/b8df54efb1b3/main"))
+    parser.add_argument("--out", type=Path, default=Path("reports/figures"))
+    parser.add_argument("--map-out", type=Path, default=Path("reports/maps/cases.html"))
+    parser.add_argument("--no-map", action="store_true", help="skip the interactive folium map")
+    parser.add_argument(
+        "--case-levels",
+        type=float,
+        nargs="+",
+        default=[0.9],
+        help="conformal levels drawn in the case panels (default: 0.9; use 0.5 0.9 for both)",
+    )
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    raw = sys.argv[1:] if argv is None else list(argv)
+
+    data_dir = args.data_dir if args.data_dir.is_dir() else None
+    if data_dir is None:
+        print(f"{args.data_dir} not found: data-based figures will be skipped")
+    records = build_report(
+        results=args.results,
+        runs=args.runs,
+        data_dir=data_dir,
+        out=args.out,
+        map_out=None if args.no_map else args.map_out,
+        command=_command(raw),
+        region_levels=tuple(args.case_levels),
+    )
+    for rec in records:
+        path = args.out / rec.file
+        size = path.stat().st_size if path.exists() else 0
+        print(f"{path} {size} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
