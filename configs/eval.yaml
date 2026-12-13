@@ -1,0 +1,27 @@
+# Evaluation of every model on the test split, with split conformal calibration on the calib
+# split (ADR 0009, 0012, 0013). Read by scripts/evaluate.py. Relative paths are relative to
+# the repository root. Override any key with --set key=value (dotted keys allowed).
+
+data_dir: data/processed/b8df54efb1b3/pilot   # calib.npz, test.npz, train.npz live here
+out_dir: reports/results
+
+# Kalman noise terms. Fitted on <data_dir>/train.npz when kalman_params is missing (ADR 0009).
+kalman_params: runs/kalman/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: kalman, kind: baseline, baseline: kalman}
+  # Deep models are added once their runs exist:
+  # - {name: gru, kind: run, run_dir: runs/gru, mc_samples: 0}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # the paired difference is taken against this model
+max_test_windows: null                   # null uses every test window
+energy_samples: 100                      # 0 skips the energy score
+threads: 2
