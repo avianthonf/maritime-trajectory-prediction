@@ -12,8 +12,10 @@ import torch
 from torch import nn
 
 from aistraj.data.windows import save_windows_npz
+from aistraj.models import heads
 from aistraj.train import loop as L
 from aistraj.train.data import WindowDataset, make_loader
+from aistraj.train.predict import load_model, predict
 
 
 def _synthetic_arrays(n: int = 64, seed: int = 0, h: int = 30, t: int = 30) -> dict:
@@ -254,3 +256,71 @@ def test_schedules() -> None:
     assert L.teacher_forcing_ratio(cfg, 5) == pytest.approx(0.25)
     assert L.teacher_forcing_ratio(cfg, 10) == 0.0
     assert [L.loss_kind_for_epoch(cfg, e) for e in range(3)] == ["mse", "mse", "nll"]
+
+
+# --- prediction ----------------------------------------------------------------------------
+
+
+def _dummy_model(dropout: float = 0.0, seed: int = 0) -> DummySeq:
+    torch.manual_seed(seed)
+    return DummySeq(hidden=8, dropout=dropout)
+
+
+def test_predict_shapes_and_positive_definite_cov() -> None:
+    data = WindowDataset(_synthetic_arrays(n=50))
+    pred, ms = predict(_dummy_model(), data, batch_size=16)
+    assert pred.mu.shape == (50, 30, 2) and pred.mu.dtype == np.float64
+    assert pred.cov.shape == (50, 30, 2, 2)
+    assert np.all(np.linalg.eigvalsh(pred.cov) > 0)
+    assert ms >= 0.0
+
+
+def test_predict_accepts_arrays_and_is_deterministic_in_eval() -> None:
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    a, _ = predict(model, arrays)
+    b, _ = predict(model, arrays, batch_size=7)
+    assert np.allclose(a.mu, b.mu)
+    assert np.allclose(a.cov, b.cov)
+
+
+def test_mc_dropout_matches_moment_matching_reference() -> None:
+    arrays = _synthetic_arrays(n=12)
+    data = WindowDataset(arrays)
+    model = _dummy_model(dropout=0.3)
+    samples = 8
+
+    torch.manual_seed(5)
+    model.train()
+    mus, covs = [], []
+    with torch.no_grad():
+        for _ in range(samples):
+            mu, sigma, rho = heads.gaussian_from_raw(model(data.x_seq, data.x_static), data.y_cv)
+            mus.append(mu.double())
+            covs.append(heads.cov_from(sigma, rho).double())
+    mu_stack = torch.stack(mus)
+    mu_ref = mu_stack.mean(0)
+    dev = mu_stack - mu_ref
+    cov_ref = torch.stack(covs).mean(0) + (dev.unsqueeze(-1) * dev.unsqueeze(-2)).mean(0)
+
+    torch.manual_seed(5)
+    pred, _ = predict(model, data, mc_samples=samples)
+    assert np.allclose(pred.mu, mu_ref.numpy())
+    assert np.allclose(pred.cov, cov_ref.numpy())
+    assert np.all(np.linalg.eigvalsh(pred.cov) > 0)
+    # The spread term is non-negative, so the trace is at least the mean per-sample trace.
+    mean_sample_trace = torch.stack(covs).mean(0).diagonal(dim1=-2, dim2=-1).sum(-1)
+    assert torch.all(
+        torch.as_tensor(np.trace(pred.cov, axis1=-2, axis2=-1)) >= mean_sample_trace - 1e-9
+    )
+
+
+def test_load_model_roundtrip(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    loaded = load_model(out, "last", build_fn=build_dummy)
+    ckpt = torch.load(out / "last.pt", weights_only=False)
+    for name, tensor in loaded.state_dict().items():
+        assert torch.equal(tensor, ckpt["model"][name])
+    assert not loaded.training
