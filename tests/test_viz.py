@@ -326,6 +326,21 @@ def test_error_cdf(tmp_path, viz_style):
     _save_and_check(fig, tmp_path / "cdf.png")
 
 
+def test_speed_bands_are_ordered_by_lower_bound(viz_style):
+    bands = ["15+", "5-10", "1-5", "10-15"]
+    df = pd.DataFrame(
+        {
+            "speed_band": bands,
+            "count": [10, 20, 30, 40],
+            "mean_err_30_m": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    fig = figures.error_by_group(df, by="speed_band")
+    labels = [t.get_text().split("\n")[0] for t in fig.axes[0].get_xticklabels()]
+    assert labels == ["1-5", "5-10", "10-15", "15+"]
+    plt.close(fig)
+
+
 def test_error_by_group_with_and_without_models(tmp_path, viz_style):
     base = pd.DataFrame(
         {

@@ -18,6 +18,7 @@ Input formats:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -153,6 +154,17 @@ def error_cdf(errors_by_model: Mapping[str, np.ndarray], step: int) -> mpl.figur
     return fig
 
 
+def _group_order(by: str, groups: list) -> list:
+    """Speed bands by their lower bound (1-5, 5-10, 10-15, 15+), not by string order.
+
+    Other breakdowns keep the order of the table.
+    """
+    if by != "speed_band":
+        return groups
+    lower = [float(re.match(r"\d+(?:\.\d+)?", str(g)).group(0)) for g in groups]
+    return [g for _, g in sorted(zip(lower, groups, strict=True), key=lambda t: t[0])]
+
+
 def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mpl.figure.Figure:
     """Grouped bars of mean error at one horizon, per group (``by``) and per model.
 
@@ -164,7 +176,7 @@ def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mp
         raise ValueError(f"df_breakdown has no column {col!r}")
     has_models = "model" in df_breakdown.columns
     models = list(dict.fromkeys(df_breakdown["model"])) if has_models else [None]
-    groups = list(dict.fromkeys(df_breakdown[by]))
+    groups = _group_order(by, list(dict.fromkeys(df_breakdown[by])))
     width = 0.8 / len(models)
     fig, ax = plt.subplots(figsize=(max(4.8, 1.2 * len(groups)), 3.4))
     for i, mdl in enumerate(models):
