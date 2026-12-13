@@ -99,9 +99,12 @@ class RNNSeq2Seq(nn.Module):
                 for layer in range(rnn.num_layers):
                     bias = getattr(rnn, f"bias_ih_l{layer}")
                     bias.data[rnn.hidden_size : 2 * rnn.hidden_size] = 1.0
-        # Small output weights so the untrained model starts near constant velocity.
+        # The mean rows start at exactly zero, so the untrained model predicts constant
+        # velocity (mu = y_cv). Small random weights on the scale rows keep sigma varied.
         nn.init.normal_(self.head[-1].weight, std=1e-3)
         nn.init.zeros_(self.head[-1].bias)
+        with torch.no_grad():
+            self.head[-1].weight[:RESID_DIM].zero_()
 
     def _initial_state(self, x_seq: torch.Tensor, x_static: torch.Tensor):
         _, state = self.encoder(self.in_proj(x_seq))
