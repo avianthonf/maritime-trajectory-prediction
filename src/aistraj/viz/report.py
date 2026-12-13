@@ -37,6 +37,16 @@ CASE_TITLES: dict[str, str] = {
     "sog_mismatch": "Reported SOG ≈ 0 while moving",
     "stopped_turn": "Turn from a stop at the anchor (reported SOG matches the track)",
 }
+TURN_RULE = (
+    "largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching the track, "
+    "not turning on the spot"
+)
+# The turn rule with the reported-SOG condition removed. Its description must say what is
+# checked, not repeat TURN_RULE, or the figure README states a rule the code does not apply.
+STOPPED_TURN_RULE = (
+    "turn rule without the reported-SOG check: largest course change of 45 to 120 deg at 8 kn "
+    "or more over the history and the truth, not turning on the spot; reported SOG is not checked"
+)
 SOG_STOPPED_KN = 1.0
 SOG_MOVING_KN = 5.0
 GIF_FRAMES = 24
@@ -342,10 +352,7 @@ def select_cases(
         "turn",
         turning,
         -np.abs(kin["turn_deg"]),
-        (
-            "largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching "
-            "the track, not turning on the spot"
-        ),
+        TURN_RULE,
         kin["turn_deg"],
     )
     slowed = (
@@ -628,7 +635,7 @@ def build_report(
         if unchecked is not None and (
             choices.get("turn") is None or unchecked.index != choices["turn"].index
         ):
-            chosen.append(replace(unchecked, name="stopped_turn"))
+            chosen.append(replace(unchecked, name="stopped_turn", rule=STOPPED_TURN_RULE))
         log(f"case reference model (best at +30 min): {best}")
     else:
         log("per-window errors or best model missing: case panels skipped")

@@ -440,6 +440,14 @@ def test_sample_windows_is_seeded_sorted_and_capped():
     assert report.sample_windows(10, 50, seed=0).tolist() == list(range(10))
 
 
+def test_stopped_turn_rule_does_not_reuse_the_turn_rule_text():
+    # The stopped_turn panel is the turn rule without its SOG check. Its README row must not
+    # repeat the turn rule, which requires reported SOG to match the track.
+    assert report.TURN_RULE not in report.STOPPED_TURN_RULE
+    assert "matching the track" not in report.STOPPED_TURN_RULE
+    assert "reported SOG is not checked" in report.STOPPED_TURN_RULE
+
+
 def test_case_panel(tmp_path, viz_style):
     keys = ["stay_still", "cv", "gru", "ensemble"]
     case = _synthetic_case("panel", keys, seed=4)
