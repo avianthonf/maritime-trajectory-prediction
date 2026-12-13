@@ -6,6 +6,7 @@ import pytest
 import torch
 from torch import nn
 
+from aistraj.models.registry import MODEL_NAMES, build_model, count_parameters
 from aistraj.models.seq2seq import RNNSeq2Seq
 from aistraj.models.transformer import TransformerForecaster
 
@@ -202,3 +203,36 @@ def test_transformer_overfits_random_target() -> None:
     target = torch.randn(OVERFIT_N, T, 2, generator=gen) * 0.5
     losses = _fit(model, x_seq, x_static, target, steps=100, lr=OVERFIT_LR)
     assert losses[-1] < 0.5 * losses[0]
+
+
+def test_registry_names() -> None:
+    assert MODEL_NAMES == ("gru_seq2seq", "lstm_seq2seq", "transformer")
+
+
+@pytest.mark.parametrize("name", MODEL_NAMES)
+def test_registry_builds_each_model_with_forward_shape(name: str) -> None:
+    model = build_model(name, dropout=0.0, horizon=T)
+    x_seq, x_static = _inputs(hist=20)
+    assert model(x_seq, x_static).shape == (B, T, 5)
+
+
+@pytest.mark.parametrize("name", MODEL_NAMES)
+def test_registry_default_models_within_budget(name: str) -> None:
+    assert count_parameters(build_model(name)) <= 500_000
+
+
+def test_registry_unknown_name_raises() -> None:
+    with pytest.raises(ValueError, match="unknown model"):
+        build_model("tcn")
+
+
+def test_registry_lstm_is_lstm_cell() -> None:
+    model = build_model("lstm_seq2seq")
+    assert isinstance(model, RNNSeq2Seq) and model.cell == "lstm"
+
+
+def test_count_parameters_counts_trainable_only() -> None:
+    model = nn.Linear(3, 2)
+    assert count_parameters(model) == 8
+    model.weight.requires_grad_(False)
+    assert count_parameters(model) == 2
