@@ -1,10 +1,10 @@
 """Per-day build of the split window datasets: daily parquet to ``train/val_es/calib/test``.
 
-Each day of a period is processed on its own, so peak memory is about one day of fixes
-(about 5.7 M rows per day after the ingest filter). For one day the steps are: read the
-columns the later steps need, ``clean_pipeline``, ``resample_all``, ``make_windows``, and
-``assign_split`` for every period (pilot and main), since a window's split depends on the
-period's day ranges.
+Each day of a period is processed on its own, and within a day in ``SHARDS`` groups of MMSIs,
+so peak memory stays near one shard. For one day the steps are: read the columns the later
+steps need, ``clean_pipeline``, ``resample_all``, ``make_windows`` (per shard, then merged and
+ordered by (mmsi, t0)), and ``assign_split`` for every period (pilot and main), since a
+window's split depends on the period's day ranges.
 
 Simplification (ADR 0018): a voyage that crosses midnight UTC is cut at the day boundary and
 becomes two voyages. Every window must lie inside one split's day range anyway, so only
@@ -38,6 +38,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from aistraj.config import DataConfig, config_hash
@@ -69,6 +70,9 @@ READ_COLUMNS: tuple[str, ...] = (
 # cost about 1 GB of objects per day; the categories are a few thousand distinct values.
 DICTIONARY_COLUMNS: tuple[str, ...] = ("mobile_type", "ship_type", "name")
 LABEL_PREFIX = "split__"
+# MMSI shards per day. Cleaning, resampling and windowing are per vessel, so sharding by
+# mmsi % SHARDS gives the same windows while bounding peak memory (ADR 0018).
+SHARDS = 8
 
 
 @dataclass(frozen=True)
@@ -147,40 +151,86 @@ def _status_from_json(path: Path, day: str, *, cached: bool) -> DayStatus:
     )
 
 
-def _read_day(path: Path) -> pd.DataFrame:
-    table = pq.read_table(
-        path, columns=list(READ_COLUMNS), read_dictionary=list(DICTIONARY_COLUMNS)
-    )
-    return table.to_pandas()
+def _read_table(path: Path) -> pa.Table:
+    return pq.read_table(path, columns=list(READ_COLUMNS), read_dictionary=list(DICTIONARY_COLUMNS))
 
 
-def build_day(day: str, daily_parquet: Path, cfg: DataConfig, cache: Path) -> DayStatus:
-    """Compute (or load from cache) the windows of one day, with split labels for each period."""
+def _merge_windows(parts: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
+    """Concatenate the windows of several shards and order them by (mmsi, t0).
+
+    The order does not depend on how the day was sharded, so the output of one shard and of
+    many shards is identical (tested in ``tests/test_pipeline.py``).
+    """
+    merged = {key: np.concatenate([p[key] for p in parts]) for key in parts[0]}
+    order = np.lexsort((merged["t0"], merged["mmsi"]))
+    return {key: value[order] for key, value in merged.items()}
+
+
+def build_day(
+    day: str,
+    daily_parquet: Path,
+    cfg: DataConfig,
+    cache: Path,
+    *,
+    shards: int = SHARDS,
+) -> DayStatus:
+    """Compute (or load from cache) the windows of one day, with split labels for each period.
+
+    The day is cleaned, resampled and windowed in ``shards`` groups of MMSIs (``mmsi % shards``).
+    Every step works per vessel, so the result equals processing the whole day at once; the
+    sharding only bounds peak memory (ADR 0018).
+    """
+    if shards < 1:
+        raise ValueError("shards must be at least 1")
     cache.mkdir(parents=True, exist_ok=True)
     npz_path = cache / f"{day}.npz"
     json_path = cache / f"{day}.json"
     if npz_path.exists() and json_path.exists():
         return _status_from_json(json_path, day, cached=True)
 
-    seconds: dict[str, float] = {}
-    t = time.perf_counter()
-    raw = _read_day(daily_parquet)
-    seconds["read"] = time.perf_counter() - t
-
-    t = time.perf_counter()
-    clean, clean_report = clean_pipeline(raw, cfg.clean)
-    del raw
-    seconds["clean"] = time.perf_counter() - t
-
-    t = time.perf_counter()
-    resampled = resample_all(clean, cfg.resample)
-    del clean
-    seconds["resample"] = time.perf_counter() - t
-
-    t = time.perf_counter()
+    seconds: dict[str, float] = {"read": 0.0, "clean": 0.0, "resample": 0.0, "windows": 0.0}
     interval_s = cfg.resample.interval_s
-    win = make_windows(resampled, cfg.windows, interval_s=interval_s)
-    del resampled
+    t = time.perf_counter()
+    table = _read_table(daily_parquet)
+    shard_of = table["mmsi"].to_numpy() % shards
+    seconds["read"] += time.perf_counter() - t
+
+    parts: list[dict[str, np.ndarray]] = []
+    reports: list[dict[str, Any]] = []
+    for shard in range(shards):
+        idx = np.flatnonzero(shard_of == shard)
+        if idx.size == 0:
+            continue
+        t = time.perf_counter()
+        raw = table.take(idx).to_pandas()
+        seconds["read"] += time.perf_counter() - t
+
+        t = time.perf_counter()
+        clean, report = clean_pipeline(raw, cfg.clean)
+        del raw
+        seconds["clean"] += time.perf_counter() - t
+        reports.append(report)
+
+        t = time.perf_counter()
+        resampled = resample_all(clean, cfg.resample)
+        del clean
+        seconds["resample"] += time.perf_counter() - t
+
+        t = time.perf_counter()
+        parts.append(make_windows(resampled, cfg.windows, interval_s=interval_s))
+        del resampled
+        seconds["windows"] += time.perf_counter() - t
+    del table, shard_of
+
+    t = time.perf_counter()
+    if parts:
+        win = _merge_windows(parts)
+        clean_report = _sum_clean_reports(reports)
+    else:  # a day with no rows: an empty window set with the usual keys
+        win = make_windows(pd.DataFrame(columns=["voyage_id"]), cfg.windows, interval_s=interval_s)
+        clean_report = {"input_rows": 0, "output_rows": 0}
+    del parts
+
     arrays: dict[str, np.ndarray] = dict(win)
     # Voyage ids restart at 0 each day, so prefix the day to keep them unique across days.
     arrays["voyage_id"] = np.char.add(f"{day}/", np.asarray(win["voyage_id"]).astype(str))
@@ -198,7 +248,7 @@ def build_day(day: str, daily_parquet: Path, cfg: DataConfig, cache: Path) -> Da
         )
         arrays[f"{LABEL_PREFIX}{period}"] = lab.astype("<U6")
         labels[period] = {s: int(np.count_nonzero(lab == s)) for s in WINDOW_SPLITS}
-    seconds["windows"] = time.perf_counter() - t
+    seconds["windows"] += time.perf_counter() - t
 
     t = time.perf_counter()
     tmp = cache / f"{day}.tmp.npz"
@@ -206,11 +256,11 @@ def build_day(day: str, daily_parquet: Path, cfg: DataConfig, cache: Path) -> Da
     os.replace(tmp, npz_path)
     seconds["write"] = time.perf_counter() - t
 
-    n_windows = len(win["mmsi"])
     payload = {
         "day": day,
         "config_hash": config_hash(cfg),
-        "windows": n_windows,
+        "shards": shards,
+        "windows": len(win["mmsi"]),
         "clean_report": clean_report,
         "labels": labels,
         "seconds": {k: round(v, 3) for k, v in seconds.items()},

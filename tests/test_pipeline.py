@@ -265,3 +265,34 @@ def test_build_period_reports_missing_days_and_writes_nothing(
     assert not (pl.period_out_dir(out_root, cfg, "pilot") / "meta.json").exists()
     # The days that did finish stay cached for the next run.
     assert (pl.cache_dir(interim, cfg) / "2024-03-06.json").exists()
+
+
+def test_sharded_day_equals_whole_day(tmp_path: Path, cfg: DataConfig, daily_dir: Path) -> None:
+    """Cleaning and windowing are per vessel, so the shard count must not change the output."""
+    path = daily_dir / "2024-03-06.parquet"
+    pl.build_day("2024-03-06", path, cfg, tmp_path / "one", shards=1)
+    pl.build_day("2024-03-06", path, cfg, tmp_path / "three", shards=3)
+
+    one_npz = tmp_path / "one" / "2024-03-06.npz"
+    three_npz = tmp_path / "three" / "2024-03-06.npz"
+    with np.load(one_npz, allow_pickle=False) as a, np.load(three_npz, allow_pickle=False) as b:
+        assert set(a.files) == set(b.files)
+        for key in a.files:
+            np.testing.assert_array_equal(a[key], b[key], err_msg=key)
+    one = json.loads((tmp_path / "one" / "2024-03-06.json").read_text())
+    three = json.loads((tmp_path / "three" / "2024-03-06.json").read_text())
+    assert one["clean_report"] == three["clean_report"]
+    assert one["labels"] == three["labels"]
+    assert three["shards"] == 3
+
+
+def test_empty_day_gives_empty_windows(tmp_path: Path, cfg: DataConfig, sample_canonical) -> None:
+    path = tmp_path / "2024-03-06.parquet"
+    pq.write_table(pa.Table.from_pandas(sample_canonical.iloc[:0], preserve_index=False), path)
+
+    status = pl.build_day("2024-03-06", path, cfg, tmp_path / "cache")
+
+    assert status.windows == 0
+    assert status.labels["pilot"] == {s: 0 for s in WINDOW_SPLITS}
+    with np.load(tmp_path / "cache" / "2024-03-06.npz", allow_pickle=False) as z:
+        assert z["X_seq"].shape == (0, 30, 6)
