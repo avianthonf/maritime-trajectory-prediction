@@ -296,13 +296,18 @@ def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl
 
 
 def case_panel(
-    case: Mapping, models: Sequence[str], levels: Sequence[float] = (0.5, 0.9)
+    case: Mapping,
+    models: Sequence[str],
+    levels: Sequence[float] = (0.9,),
+    region_models: Sequence[str] | None = None,
 ) -> mpl.figure.Figure:
-    """Static map of one case: history, truth, predictions and conformal regions.
+    """Static map of one case: history, truth and every model's track, with some regions.
 
-    ``case`` uses the format documented in ``aistraj.viz.maps``. Regions are drawn at each level
-    in ``levels`` (50 % and 90 % by default), at +10, +20 and +30 min. The darker band is the
-    smaller level. Each model keeps its colour and line style.
+    ``case`` uses the format documented in ``aistraj.viz.maps``. Every model in ``models`` gets
+    its predicted track. Conformal regions are drawn only for the models in ``region_models``
+    (all models if None), at each level in ``levels``. The default is the 90 % level alone, at
+    +10, +20 and +30 min, because regions for every model at every horizon hide the tracks. The
+    view follows the tracks (history, truth and predictions) plus a margin, never the regions.
     """
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
     coastline.plot_coastline(ax)
@@ -329,6 +334,10 @@ def case_panel(
             continue
         style = _style_line(key)
         ax.plot(pred["lon"], pred["lat"], label=_label(key), **style)
+        if region_models is not None and key not in region_models:
+            lons.append(np.asarray(pred["lon"]))
+            lats.append(np.asarray(pred["lat"]))
+            continue
         for level in sorted(levels, reverse=True):
             thr = pred["thresholds"].get(level)
             if thr is None:

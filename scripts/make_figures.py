@@ -37,6 +37,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("reports/figures"))
     parser.add_argument("--map-out", type=Path, default=Path("reports/maps/cases.html"))
     parser.add_argument("--no-map", action="store_true", help="skip the interactive folium map")
+    parser.add_argument(
+        "--case-levels",
+        type=float,
+        nargs="+",
+        default=[0.9],
+        help="conformal levels drawn in the case panels (default: 0.9; use 0.5 0.9 for both)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -50,6 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         out=args.out,
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
+        region_levels=tuple(args.case_levels),
     )
     for rec in records:
         path = args.out / rec.file

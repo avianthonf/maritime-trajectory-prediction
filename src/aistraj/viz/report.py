@@ -382,6 +382,7 @@ def build_report(
     map_out: Path | None,
     command: str,
     log: Log = print,
+    region_levels: Sequence[float] = (0.9,),
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
@@ -493,13 +494,15 @@ def build_report(
 
     forecasters, calibrators = _forecasters(ev, run_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
+    # Regions are drawn only for the best model at +30 min and for the CV baseline.
+    region_models = [m for m in dict.fromkeys([best, "cv"]) if m]
     case_cases = []
     if chosen:
         cases = predict_cases(data, [c.index for c in chosen], forecasters, ev.calibrators)
         case_cases = cases
         for choice, case in zip(chosen, cases, strict=True):
             keys = [k for k in plot_models if k in case["predictions"]]
-            fig = figures.case_panel(case, keys)
+            fig = figures.case_panel(case, keys, levels=region_levels, region_models=region_models)
             name = f"case_{choice.name}.png"
             _save(fig, out, name)
             records.append(
