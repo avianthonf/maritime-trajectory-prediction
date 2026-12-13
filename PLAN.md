@@ -69,14 +69,14 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Metrics per horizon (10, 20, 30 minutes) | evaluator | in progress (metrics library merged; per-horizon evaluation script not yet merged) | #8 |
+| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (baselines on pilot; models pending training) | #8, #14 |
 | Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | todo | — |
 | Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
 | Ablations: history length | evaluator | todo | — |
 | Ablations: static features | evaluator | todo | — |
 | Ablations: loss | evaluator | todo | — |
 | Ablations: uncertainty method | evaluator | todo | — |
-| RESULTS.md generator (from results CSVs) | evaluator | in progress (evaluation script and generator not yet merged) | — |
+| RESULTS.md generator (from results CSVs) | evaluator | done (generator merged; final RESULTS.md after training) | #14 |
 
 ## Phase 5: Visualisations
 
