@@ -8,8 +8,13 @@ One call to ``train(cfg, out_dir)`` runs a whole experiment. It writes to ``out_
 * ``metrics.csv``: one row per epoch.
 * ``summary.json``: parameter count, epochs, best epoch, timing and the stop reason.
 
+Device. ``device`` is ``auto`` (CUDA when visible, else CPU), ``cpu``, ``cuda`` or ``cuda:N``.
+It only chooses where the arithmetic runs, so it is a run control field and is not part of the
+config hash: a checkpoint written on CPU resumes on a GPU and the other way round. Checkpoints
+are always loaded with ``map_location="cpu"``.
+
 Resume rules. The config hash (``run_config_hash``) covers every field except the run
-control fields ``name``, ``epochs``, ``max_minutes`` and ``threads``. So a run can be
+control fields ``name``, ``epochs``, ``max_minutes``, ``threads`` and ``device``. So a run can be
 extended by raising ``epochs``. The cosine schedule is then recomputed over the new total.
 A checkpoint whose hash differs from the config raises an error rather than being mixed in.
 Rows at or after the checkpoint's epoch are dropped from ``metrics.csv`` before resuming,
@@ -32,6 +37,7 @@ import json
 import math
 import os
 import random
+import re
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -46,13 +52,15 @@ from aistraj.train.data import WindowDataset, make_loader, split_path
 
 LOSSES = ("nll", "beta_nll", "mse")
 SELECT_METRICS = ("val_ade", "val_nll")
-RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads"})
+RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
+_DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
 EVAL_HORIZONS_MIN = (10, 20, 30)
 
 DEFAULTS: dict[str, Any] = {
     "name": "run",
     "seed": 0,
     "threads": None,  # None: use os.cpu_count() (ADR 0010 reads nproc)
+    "device": "auto",  # auto | cpu | cuda | cuda:N (auto picks CUDA when it is visible)
     "data_dir": None,  # required: directory holding <split>.npz files
     "train_split": "train",
     "val_split": "val_es",
@@ -105,7 +113,28 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
     if out["patience"] < 1 or out["batch_size"] < 1:
         raise ValueError("patience and batch_size must be at least 1")
+    if not isinstance(out["device"], str) or not _DEVICE_SPEC.fullmatch(out["device"]):
+        raise ValueError(f"device must be auto, cpu, cuda or cuda:N, got {out['device']!r}")
     return out
+
+
+def resolve_device(spec: str | torch.device) -> torch.device:
+    """Map a device spec to a torch device.
+
+    ``auto`` gives CUDA when ``torch.cuda.is_available()`` and CPU otherwise. Asking for
+    ``cuda`` or ``cuda:N`` when CUDA is not visible raises ``RuntimeError`` rather than
+    silently running on the CPU.
+    """
+    text = str(spec).strip().lower()
+    if not _DEVICE_SPEC.fullmatch(text):
+        raise ValueError(f"device must be auto, cpu, cuda or cuda:N, got {spec!r}")
+    if text == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if text == "cpu":
+        return torch.device("cpu")
+    if not torch.cuda.is_available():
+        raise RuntimeError(f"device {text!r} was requested but torch.cuda.is_available() is false")
+    return torch.device(text)
 
 
 def run_config_hash(cfg: Mapping[str, Any]) -> str:
@@ -167,10 +196,12 @@ def batch_loss(
 def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, float]:
     """Validation metrics. NLL and MSE are per element, ADE is in metres."""
     model.eval()
+    device = next(model.parameters()).device
     nll_sum = mse_sum = 0.0
     horizon_err: np.ndarray | None = None
     n_windows = n_steps = 0
-    for x_seq, x_static, y, y_cv, _ in loader:
+    for batch in loader:
+        x_seq, x_static, y, y_cv, _ = (t.to(device) for t in batch)
         raw = model(x_seq, x_static)
         mu, sigma, rho = heads.gaussian_from_raw(
             raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"]
@@ -178,7 +209,7 @@ def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, floa
         b, t = y.shape[0], y.shape[1]
         nll_sum += heads.nll_loss(mu, sigma, rho, y).item() * b * t
         mse_sum += heads.mse_loss(mu, y).item() * b * t
-        err = torch.linalg.norm(mu - y, dim=-1).double().sum(dim=0).numpy()
+        err = torch.linalg.norm(mu - y, dim=-1).double().sum(dim=0).cpu().numpy()
         horizon_err = err if horizon_err is None else horizon_err + err
         n_windows += b
         n_steps = t
@@ -319,7 +350,8 @@ def train(
     train_loader = make_loader(train_ds, cfg["batch_size"], shuffle=True, generator=train_gen)
     val_loader = make_loader(val_ds, cfg["batch_size"])
 
-    model = (build_fn or build_model_from_cfg)(cfg["model"])
+    device = resolve_device(cfg["device"])
+    model = (build_fn or build_model_from_cfg)(cfg["model"]).to(device)
     if cfg["standardize_inputs"] and hasattr(model, "set_input_stats"):
         # Statistics come from the training split only, so validation and test never
         # influence them. They are stored as model buffers and saved with every checkpoint.
@@ -374,10 +406,11 @@ def train(
         t0 = time.monotonic()
         loss_total, n_batches, partial = 0.0, 0, False
         lr_now = optim.param_groups[0]["lr"]
-        for x_seq, x_static, y, y_cv, tr in train_loader:
+        for batch in train_loader:
             if time.monotonic() - t_start >= budget_s:
                 partial = True
                 break
+            x_seq, x_static, y, y_cv, tr = (t.to(device) for t in batch)
             lr_now = lr_at(state["global_step"], total_steps, warmup_steps, cfg["lr"])
             for group in optim.param_groups:
                 group["lr"] = lr_now
@@ -464,6 +497,7 @@ def train(
         "model": cfg["model"],
         "seed": cfg["seed"],
         "threads": torch.get_num_threads(),
+        "device": str(device),
         "train_windows": len(train_ds),
         "val_windows": len(val_ds),
         "epochs_completed": state["epoch"],
@@ -484,12 +518,18 @@ def load_model(
     run_dir: str | Path,
     which: str = "best",
     build_fn: Callable[[Mapping[str, Any]], nn.Module] | None = None,
+    device: str | torch.device | None = None,
 ) -> nn.Module:
-    """Rebuild the model from a run directory's ``best.pt`` or ``last.pt``, in eval mode."""
+    """Rebuild the model from a run directory's ``best.pt`` or ``last.pt``, in eval mode.
+
+    The model stays on the CPU unless ``device`` is given (``auto``, ``cpu``, ``cuda``, ...).
+    """
     if which not in ("best", "last"):
         raise ValueError("which must be 'best' or 'last'")
     ckpt = torch.load(Path(run_dir) / f"{which}.pt", map_location="cpu", weights_only=False)
     model = (build_fn or build_model_from_cfg)(ckpt["cfg"]["model"])
     model.load_state_dict(ckpt["model"])
+    if device is not None:
+        model.to(resolve_device(device))
     model.eval()
     return model
