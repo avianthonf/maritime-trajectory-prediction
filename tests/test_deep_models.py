@@ -6,6 +6,7 @@ import pytest
 import torch
 from torch import nn
 
+from aistraj.models import heads
 from aistraj.models.registry import MODEL_NAMES, build_model, count_parameters
 from aistraj.models.seq2seq import RNNSeq2Seq
 from aistraj.models.transformer import TransformerForecaster
@@ -236,3 +237,18 @@ def test_count_parameters_counts_trainable_only() -> None:
     assert count_parameters(model) == 8
     model.weight.requires_grad_(False)
     assert count_parameters(model) == 2
+
+
+@pytest.mark.parametrize("name", MODEL_NAMES)
+def test_untrained_mean_equals_constant_velocity(name: str) -> None:
+    # The mean is y_cv + 100 * raw[..., 0:2], so an untrained model must give exactly zero
+    # there, not merely a small value. This is the residual-over-CV contract (ADR 0011).
+    torch.manual_seed(0)
+    model = build_model(name)
+    model.eval()
+    x_seq, x_static = _inputs()
+    raw = model(x_seq, x_static)
+    assert torch.equal(raw[..., 0:2], torch.zeros_like(raw[..., 0:2]))
+    y_cv = torch.randn(B, T, 2) * 1000.0
+    mu, _, _ = heads.gaussian_from_raw(raw, y_cv)
+    assert torch.equal(mu, y_cv)

@@ -120,9 +120,12 @@ class TransformerForecaster(nn.Module):
             if isinstance(module, nn.Linear):
                 nn.init.xavier_uniform_(module.weight)
                 nn.init.zeros_(module.bias)
-        # Small output weights so the untrained model starts near constant velocity.
+        # The mean rows start at exactly zero, so the untrained model predicts constant
+        # velocity (mu = y_cv). Small random weights on the scale rows keep sigma varied.
         nn.init.normal_(self.head.weight, std=1e-3)
         nn.init.zeros_(self.head.bias)
+        with torch.no_grad():
+            self.head.weight[:2].zero_()
 
     def forward(
         self,

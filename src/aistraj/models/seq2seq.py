@@ -51,6 +51,13 @@ class RNNSeq2Seq(nn.Module):
         rnn_cls = nn.GRU if cell == "gru" else nn.LSTM
         inter_layer_dropout = dropout if layers > 1 else 0.0
 
+        # Input standardisation statistics. They are buffers, so they are saved with the
+        # weights. The identity default leaves the inputs unchanged until the training loop
+        # sets train-split statistics (see set_input_stats).
+        self.register_buffer("seq_mean", torch.zeros(input_dim))
+        self.register_buffer("seq_std", torch.ones(input_dim))
+        self.register_buffer("static_mean", torch.zeros(static_dim))
+        self.register_buffer("static_std", torch.ones(static_dim))
         self.in_proj = nn.Sequential(nn.Linear(input_dim, hidden), nn.LayerNorm(hidden))
         self.encoder = rnn_cls(
             hidden,
@@ -99,9 +106,26 @@ class RNNSeq2Seq(nn.Module):
                 for layer in range(rnn.num_layers):
                     bias = getattr(rnn, f"bias_ih_l{layer}")
                     bias.data[rnn.hidden_size : 2 * rnn.hidden_size] = 1.0
-        # Small output weights so the untrained model starts near constant velocity.
+        # The mean rows start at exactly zero, so the untrained model predicts constant
+        # velocity (mu = y_cv). Small random weights on the scale rows keep sigma varied.
         nn.init.normal_(self.head[-1].weight, std=1e-3)
         nn.init.zeros_(self.head[-1].bias)
+        with torch.no_grad():
+            self.head[-1].weight[:RESID_DIM].zero_()
+
+    @torch.no_grad()
+    def set_input_stats(
+        self,
+        seq_mean: torch.Tensor,
+        seq_std: torch.Tensor,
+        static_mean: torch.Tensor,
+        static_std: torch.Tensor,
+    ) -> None:
+        """Set per-channel standardisation statistics, computed on the training split only."""
+        self.seq_mean.copy_(seq_mean)
+        self.seq_std.copy_(seq_std)
+        self.static_mean.copy_(static_mean)
+        self.static_std.copy_(static_std)
 
     def _initial_state(self, x_seq: torch.Tensor, x_static: torch.Tensor):
         _, state = self.encoder(self.in_proj(x_seq))
@@ -123,6 +147,8 @@ class RNNSeq2Seq(nn.Module):
         teacher_forcing: float = 0.0,
     ) -> torch.Tensor:
         batch = x_seq.shape[0]
+        x_seq = (x_seq - self.seq_mean) / self.seq_std
+        x_static = (x_static - self.static_mean) / self.static_std
         state = self._initial_state(x_seq, x_static)
         step_emb = self.step_emb.weight  # (horizon, STEP_EMB_DIM)
         use_teacher = target_resid is not None and teacher_forcing > 0.0

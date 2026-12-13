@@ -14,6 +14,7 @@ from torch import nn
 
 from aistraj.data.windows import save_windows_npz
 from aistraj.models import heads
+from aistraj.models.seq2seq import RNNSeq2Seq
 from aistraj.train import loop as L
 from aistraj.train.data import WindowDataset, make_loader
 from aistraj.train.predict import load_model, predict
@@ -244,7 +245,69 @@ def test_resolve_config_rejects_unknown_keys_and_bad_loss() -> None:
     with pytest.raises(ValueError):
         L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "lrr": 1})
     with pytest.raises(ValueError):
-        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "huber"})
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "l3"})
+
+
+def test_select_metric_defaults_to_val_ade_and_rejects_unknown() -> None:
+    cfg = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    assert cfg["select_metric"] == "val_ade"
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "select_metric": "val_mse"})
+
+
+def test_best_epoch_follows_select_metric(tmp_path) -> None:
+    # With the NLL loss the default selection is val_ade, so the best epoch is the one with
+    # the lowest ADE in metrics.csv, not the lowest NLL.
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "select"
+    summary = L.train(_cfg(data, epochs=3), out, build_fn=build_dummy)
+    assert summary["best_metric_name"] == "val_ade"
+    ades = [float(r["val_ade"]) for r in _rows(out / "metrics.csv")]
+    assert summary["best_metric"] == pytest.approx(min(ades))
+    assert summary["best_epoch"] == ades.index(min(ades))
+
+
+def test_input_stats_come_from_train_split_only(tmp_path) -> None:
+    # Validation inputs are shifted far from train. The stored statistics must match the
+    # train split exactly and must not move towards validation.
+    data = tmp_path / "data"
+    data.mkdir()
+    train_arr = _with_offset(64, 0, 0.0)
+    val_arr = _with_offset(64, 1, 0.0)
+    val_arr["X_seq"] = val_arr["X_seq"] + 50.0
+    save_windows_npz(str(data / "train.npz"), train_arr)
+    save_windows_npz(str(data / "val_es.npz"), val_arr)
+    out = tmp_path / "runs" / "stats"
+    L.train(
+        _cfg(data, epochs=1),
+        out,
+        build_fn=lambda mc: RNNSeq2Seq(hidden=8, layers=1),
+    )
+    model = L.load_model(out, "best", build_fn=lambda mc: RNNSeq2Seq(hidden=8, layers=1))
+    seq = train_arr["X_seq"].reshape(-1, 6).astype(np.float64)
+    assert torch.allclose(model.seq_mean, torch.tensor(seq.mean(0), dtype=torch.float32), atol=1e-5)
+    assert torch.allclose(model.seq_std, torch.tensor(seq.std(0), dtype=torch.float32), atol=1e-5)
+    assert float(model.seq_mean.abs().max()) < 1.0  # would be near 50 if val leaked in
+
+
+def test_standardisation_is_applied_identically_at_predict() -> None:
+    torch.manual_seed(0)
+    model = RNNSeq2Seq(hidden=8, layers=1, dropout=0.0)
+    model.set_input_stats(
+        torch.full((6,), 3.0),
+        torch.full((6,), 2.0),
+        torch.full((10,), -1.0),
+        torch.full((10,), 4.0),
+    )
+    model.eval()
+    x_seq, x_static = torch.randn(4, 30, 6) * 2 + 3, torch.randn(4, 10) * 4 - 1
+    raw_out = model(x_seq, x_static)
+    # Feeding already-standardised inputs into an identity-stats model gives the same output.
+    twin = RNNSeq2Seq(hidden=8, layers=1, dropout=0.0)
+    twin.load_state_dict(model.state_dict())
+    twin.set_input_stats(torch.zeros(6), torch.ones(6), torch.zeros(10), torch.ones(10))
+    z_seq, z_static = (x_seq - 3.0) / 2.0, (x_static + 1.0) / 4.0
+    assert torch.allclose(raw_out, twin(z_seq, z_static), atol=1e-5)
 
 
 def test_schedules() -> None:
@@ -450,3 +513,47 @@ def test_model_config_trains_one_epoch_with_real_model(tmp_path, config_name) ->
         f"{config_name}: params={summary['params']} "
         f"sec_per_epoch={summary['seconds_per_epoch_mean']:.3f}"
     )
+
+
+# --- robust losses (ADR 0021) -----------------------------------------------------------------
+
+
+def test_batch_loss_robust_kinds_do_not_move_mean_through_sigma() -> None:
+    gen = torch.Generator().manual_seed(0)
+    raw = torch.randn(4, 5, 5, generator=gen, requires_grad=True)
+    y_cv = torch.zeros(4, 5, 2)
+    y = torch.randn(4, 5, 2, generator=gen) * 300.0
+    cfg = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    for kind in L.ROBUST_LOSSES:
+        # With sigma_weight 0 only the mean loss remains, so sigma and rho get no gradient.
+        mean_only = dict(cfg, sigma_weight=0.0)
+        raw.grad = None
+        L.batch_loss(raw, y_cv, y, kind, mean_only).backward()
+        assert raw.grad[..., :2].abs().sum() > 0
+        assert raw.grad[..., 2:].abs().sum() == 0
+        # With the default weight sigma and rho are trained, and the mean gradient is unchanged
+        # because the NLL term sees a detached mean.
+        mean_grad = raw.grad[..., :2].clone()
+        raw.grad = None
+        L.batch_loss(raw, y_cv, y, kind, cfg).backward()
+        assert raw.grad[..., 2:].abs().sum() > 0
+        assert torch.allclose(raw.grad[..., :2], mean_grad)
+
+
+def test_robust_loss_names_are_valid_and_train(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    for kind in L.ROBUST_LOSSES:
+        out = tmp_path / "runs" / kind
+        summary = L.train(_cfg(data, name=kind, loss=kind), out, build_fn=build_dummy)
+        assert summary["epochs_completed"] == 2
+        rows = _rows(out / "metrics.csv")
+        assert {r["loss_kind"] for r in rows} == {kind}
+
+
+@pytest.mark.parametrize("config_name", ["gru", "lstm", "transformer"])
+def test_default_model_configs_use_a_robust_loss(config_name) -> None:
+    raw = yaml.safe_load((REPO / "configs" / "models" / f"{config_name}.yaml").read_text())
+    cfg = L.resolve_config(raw)
+    assert cfg["loss"] in L.ROBUST_LOSSES
+    assert cfg["warmup_mse_epochs"] == 0
+    assert cfg["tf_start"] == 0.0

@@ -21,10 +21,13 @@ Rows at or after the checkpoint's epoch are dropped from ``metrics.csv`` before 
 so an interrupted epoch never leaves duplicate rows.
 
 Loss schedule. The first ``warmup_mse_epochs`` epochs train on MSE of the mean. After
-that the configured loss is used: ``nll``, ``beta_nll`` or ``mse``. Validation always reports
-the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping watches
-``val_nll`` for the probabilistic losses and ``val_ade`` for ``mse``. For the probabilistic
-losses it only starts after the warm-up, since the variance head is untrained before then.
+that the configured loss is used: ``nll``, ``beta_nll``, ``mse``, ``ade`` or ``huber``. The
+last two are robust mean losses (ADR 0021): the mean follows a Euclidean-distance or Huber loss
+and sigma and rho follow the NLL of the detached mean, weighted by ``sigma_weight``. Validation
+always reports the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping
+and the choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
+``val_nll``. For the probabilistic losses tracking only starts after the warm-up, since the
+variance head is untrained before then.
 """
 
 from __future__ import annotations
@@ -49,7 +52,9 @@ from torch import nn
 from aistraj.models import heads
 from aistraj.train.data import WindowDataset, make_loader, split_path
 
-LOSSES = ("nll", "beta_nll", "mse")
+LOSSES = ("nll", "beta_nll", "mse", "ade", "huber")
+ROBUST_LOSSES = ("ade", "huber")
+SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
 _DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
 EVAL_HORIZONS_MIN = (10, 20, 30)
@@ -74,7 +79,11 @@ DEFAULTS: dict[str, Any] = {
     "epochs": 30,
     "patience": 5,
     "loss": "nll",
+    "select_metric": "val_ade",
+    "standardize_inputs": True,
     "beta": 0.5,
+    "huber_delta_m": 500.0,
+    "sigma_weight": 1.0,  # robust losses: weight of the detached-mean NLL that trains sigma, rho
     "warmup_mse_epochs": 2,
     "tf_start": 0.5,
     "tf_decay_epochs": 10,
@@ -105,6 +114,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("config needs data_dir (the directory with <split>.npz files)")
     if out["loss"] not in LOSSES:
         raise ValueError(f"loss must be one of {LOSSES}, got {out['loss']!r}")
+    if out["select_metric"] not in SELECT_METRICS:
+        raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
     if out["patience"] < 1 or out["batch_size"] < 1:
         raise ValueError("patience and batch_size must be at least 1")
     if not isinstance(out["device"], str) or not _DEVICE_SPEC.fullmatch(out["device"]):
@@ -181,6 +192,16 @@ def batch_loss(
     mu, sigma, rho = heads.gaussian_from_raw(raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"])
     if kind == "mse":
         return heads.mse_loss(mu, y)
+    if kind in ROBUST_LOSSES:
+        # The mean follows a robust loss. sigma and rho are trained by the Gaussian NLL of
+        # the detached mean, so they cannot pull the mean back towards the tail (ADR 0021).
+        mean_loss = (
+            heads.ade_loss(mu, y)
+            if kind == "ade"
+            else heads.huber_loss(mu, y, cfg["huber_delta_m"])
+        )
+        sig = heads.nll_loss(mu.detach(), sigma, rho, y)
+        return mean_loss + cfg["sigma_weight"] * sig
     if kind == "nll":
         return heads.nll_loss(mu, sigma, rho, y)
     return heads.beta_nll_loss(mu, sigma, rho, y, beta=cfg["beta"])
@@ -289,6 +310,25 @@ def _restore_rng(state: Mapping[str, Any]) -> None:
     random.setstate(state["python"])
 
 
+def input_stats(ds: WindowDataset) -> tuple[torch.Tensor, ...]:
+    """Per-channel mean and std of the sequence and static inputs over a training dataset.
+
+    A channel with (near) zero spread keeps std 1, so a constant channel maps to zero.
+    """
+    x_seq = ds.x_seq.reshape(-1, ds.x_seq.shape[-1]).double()
+    x_static = ds.x_static.double()
+
+    def _stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        mean = x.mean(dim=0)
+        std = x.std(dim=0, unbiased=False)
+        std = torch.where(std > 1e-6, std, torch.ones_like(std))
+        return mean.float(), std.float()
+
+    seq_mean, seq_std = _stats(x_seq)
+    static_mean, static_std = _stats(x_static)
+    return seq_mean, seq_std, static_mean, static_std
+
+
 def train(
     cfg: Mapping[str, Any],
     out_dir: str | Path,
@@ -327,12 +367,16 @@ def train(
 
     device = resolve_device(cfg["device"])
     model = (build_fn or build_model_from_cfg)(cfg["model"]).to(device)
+    if cfg["standardize_inputs"] and hasattr(model, "set_input_stats"):
+        # Statistics come from the training split only, so validation and test never
+        # influence them. They are stored as model buffers and saved with every checkpoint.
+        model.set_input_stats(*input_stats(train_ds))
     params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     optim = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
     steps_per_epoch = len(train_loader)
     total_steps = cfg["epochs"] * steps_per_epoch
     warmup_steps = cfg["lr_warmup_epochs"] * steps_per_epoch
-    metric_name = "val_ade" if cfg["loss"] == "mse" else "val_nll"
+    metric_name = cfg["select_metric"]
 
     state: dict[str, Any] = {
         "epoch": 0,

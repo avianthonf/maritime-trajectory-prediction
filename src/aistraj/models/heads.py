@@ -104,3 +104,26 @@ def mse_loss(mu: Tensor, y: Tensor) -> Tensor:
     """Mean squared error of the mean in units of 100 m (``RESID_SCALE_M``)."""
     diff = (mu.to(torch.float32) - y.to(torch.float32)) / RESID_SCALE_M
     return diff.pow(2).mean()
+
+
+def ade_loss(mu: Tensor, y: Tensor, eps: float = 1e-3) -> Tensor:
+    """Mean Euclidean distance between mean and target in units of 100 m (ADR 0021).
+
+    This is the quantity the average displacement error (ADE) reports, so minimising it
+    targets the geometric median of the predictive distribution. That is robust to the
+    heavy tail of the residual over constant velocity, where MSE and the Gaussian NLL fit
+    the mean and drift towards rare turns and stops. ``eps`` keeps the gradient finite at a
+    perfect prediction (the norm is not differentiable at zero).
+    """
+    diff = (mu.to(torch.float32) - y.to(torch.float32)) / RESID_SCALE_M
+    return torch.sqrt(diff.pow(2).sum(dim=-1) + eps * eps).mean()
+
+
+def huber_loss(mu: Tensor, y: Tensor, delta_m: float = 500.0) -> Tensor:
+    """Per-coordinate Huber loss of the mean in units of 100 m (ADR 0021).
+
+    Quadratic inside ``delta_m`` metres, linear outside, so a window with a km-scale
+    residual pulls the mean with a bounded gradient. Scaled by 100 m like ``mse_loss``.
+    """
+    diff = (mu.to(torch.float32) - y.to(torch.float32)) / RESID_SCALE_M
+    return F.huber_loss(diff, torch.zeros_like(diff), delta=delta_m / RESID_SCALE_M)

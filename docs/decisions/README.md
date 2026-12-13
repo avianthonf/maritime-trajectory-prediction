@@ -73,4 +73,6 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Accepted |
 | 0018 | [Per-day pipeline and output layout](0018-per-day-pipeline-and-output-layout.md) | Accepted |
 | 0019 | [GPU path](0019-gpu-path.md) | Accepted |
+| 0020 | [Select the best checkpoint on validation ADE](0020-select-metric-val-ade.md) | Accepted |
+| 0021 | [Robust mean loss for the residual models](0021-robust-mean-loss.md) | Accepted |
 | 0022 | [Trainer device key](0022-trainer-device.md) | Accepted |
