@@ -110,9 +110,9 @@ Notes on the pipeline:
 - `configs/eval.yaml` lists only the four baselines. The three deep-model entries are
   commented out in that file. Enable them, with `run_dir` set to `runs/main_gru`,
   `runs/main_lstm` and `runs/main_transformer`, before step 5.
-- The committed `reports/figures/README.md` records the results directory `runs/eval_main_v2`
-  for the figures. Step 7 above uses `reports/results`, the directory that `evaluate.py` writes
-  by default. Check which one holds the run you mean.
+- The committed tables in `reports/results/` are a copy of the main evaluation run
+  (`runs/eval_main_v2`, not committed). `make_figures.py` reads the run folder because the
+  case figures also need the per-window errors, which are too large to commit.
 - Steps 2 and 4 are resumable. A re-run skips finished days, finished periods and finished runs.
 - Run-by-run results for the ablations (`configs/ablations/`) are produced by
   `scripts/run_ablations.py`. They are not in `reports/RESULTS.md`.
@@ -159,15 +159,15 @@ environment variables.
 - **Conformal coverage on CV, CTRV and the Kalman filter is off by more than 5 points.** The
   90% coverage of CV is 84.0% to 86.0%. The sanity check's maximum deviation is 6.00 points
   for CV, 5.36 for CTRV and 5.48 for the Kalman filter. The deep models stay within 3.5 points.
-  The likely cause is a shift between the calibration days (2024-03-19 to 03-22) and the test
-  days (2024-03-23 to 03-28). This is a hypothesis. It has not been tested.
+  The cause is a shift between the calibration days (2024-03-19 to 03-22) and the test
+  days (2024-03-23 to 03-28): the mean CV error at +10 min is about 283 m on the calibration
+  split and 418 m on the test split, so thresholds fitted on calibration are too tight on test.
 - **0.4% of test windows have a reported speed near zero while the vessel was moving.**
   148 of 37,099 test windows have a reported SOG under 1 kn at the anchor, while the vessel moved
   faster than 5 kn over the preceding 5 minutes (`reports/figures/README.md`). These windows
   are kept in the results. Their effect on the error figures has not been separated out.
-- **Short, CPU-only training.** The reported runs trained for 5 epochs (project brief). The run
-  logs are not in this repository, so this figure has not been checked here. Longer training may
-  change the deep-model results.
+- **Short, CPU-only training.** The GRU and LSTM trained for 5 epochs and the Transformer for 4
+  (from each run's `metrics.csv`). Longer training may change the deep-model results.
 - **One region and one month.** The data cover the Kattegat and Øresund box in March 2024, for
   Class A vessels only. Results may not hold for other waters, seasons or vessel classes.
   The DMA terms of use have not been read (see `docs/data_card.md`, section 2).
