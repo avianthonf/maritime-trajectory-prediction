@@ -1,0 +1,282 @@
+"""Tests for the evaluation runner: outputs, sanity checks and the RESULTS.md generator.
+
+The splits are tiny synthetic tracks built with ``make_windows``, so the tests run in seconds
+and do not need the processed data.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from aistraj import geo
+from aistraj.data import windows as w
+from aistraj.eval import run
+
+N_MIN = 121
+BASELINE_MODELS = [
+    {"name": "stay_still", "kind": "baseline", "baseline": "stay_still"},
+    {"name": "cv", "kind": "baseline", "baseline": "cv"},
+    {"name": "ctrv", "kind": "baseline", "baseline": "ctrv"},
+    {"name": "kalman", "kind": "baseline", "baseline": "kalman"},
+]
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _load_script(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _track(lat0, lon0, sog_kn, cog0, turn_deg_min=0.0, n=N_MIN):
+    """A track stepped minute by minute, each step in the frame of the last point."""
+    step_m = sog_kn * 0.514444 * 60.0
+    lat = np.empty(n)
+    lon = np.empty(n)
+    lat[0], lon[0] = lat0, lon0
+    cog = cog0
+    for k in range(1, n):
+        cog += turn_deg_min
+        a = np.radians(cog)
+        lat[k], lon[k] = geo.local_to_latlon(
+            step_m * np.sin(a), step_m * np.cos(a), lat[k - 1], lon[k - 1]
+        )
+    return lat, lon, np.full(n, cog0 + turn_deg_min * np.arange(n))
+
+
+def _split_arrays(vessels: list[tuple]) -> dict[str, np.ndarray]:
+    """Windows for a list of (mmsi, sog_kn, cog0, turn_deg_min, ship_type) vessels."""
+    frames = []
+    for i, (mmsi, sog, cog0, turn, ship_type) in enumerate(vessels):
+        lat, lon, cog = _track(56.0 + 0.01 * i, 10.0 + 0.01 * i, sog, cog0, turn)
+        frames.append(
+            pd.DataFrame(
+                {
+                    "voyage_id": f"{mmsi}-v1",
+                    "mmsi": np.full(N_MIN, mmsi, dtype=np.int64),
+                    "ts": pd.date_range("2024-03-01", periods=N_MIN, freq="60s", tz="UTC"),
+                    "lat": lat,
+                    "lon": lon,
+                    "sog": np.full(N_MIN, sog, dtype=np.float64),
+                    "cog": cog % 360.0,
+                    "ship_type": ship_type,
+                    "width": 12.0,
+                    "length": 100.0,
+                    "name": "TEST",
+                }
+            )
+        )
+    arrays = w.make_windows(pd.concat(frames, ignore_index=True))
+    assert len(arrays["Y"]) > 20
+    return arrays
+
+
+def _write_splits(root: Path) -> Path:
+    data = root / "data"
+    data.mkdir()
+    splits = {
+        "train": [
+            (211000100 + i, 8.0 + i, 30.0 * i, 0.0 if i % 2 else 0.4, "Cargo") for i in range(6)
+        ],
+        "calib": [(211000200 + i, 10.0, 45.0 * i, 0.2, "Tanker") for i in range(5)],
+        "test": [
+            (211000300 + i, 12.0, 60.0 * i, -0.3 if i % 2 else 0.0, "Passenger") for i in range(5)
+        ],
+    }
+    for name, vessels in splits.items():
+        w.save_windows_npz(str(data / f"{name}.npz"), _split_arrays(vessels))
+    return data
+
+
+def _config(root: Path, data: Path) -> dict:
+    return {
+        "data_dir": str(data),
+        "out_dir": str(root / "out"),
+        "models": BASELINE_MODELS,
+        "kalman_params": str(root / "kalman_fit.json"),
+        "kalman_train": str(data / "train.npz"),
+        "kalman_max_windows": 40,
+        "bootstrap": {"n_boot": 50, "seed": 0},
+        "reference_model": "cv",
+        "energy_samples": 0,
+        "threads": 1,
+    }
+
+
+@pytest.fixture(scope="module")
+def evaluated(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("eval")
+    data = _write_splits(root)
+    result = run.evaluate(_config(root, data))
+    return {"result": result, "out": Path(result["out_dir"]), "root": root}
+
+
+def test_writes_every_output(evaluated) -> None:
+    out = evaluated["out"]
+    for name in (
+        "summary.csv",
+        "coverage.csv",
+        "coverage_curve.csv",
+        "breakdown_ship_group.csv",
+        "breakdown_speed_band.csv",
+        "breakdown_manoeuvre.csv",
+        "bootstrap.csv",
+        "per_window_errors.npz",
+        "sanity.json",
+        "meta.json",
+    ):
+        assert (out / name).exists(), name
+    for model in BASELINE_MODELS:
+        assert (out / "calibrators" / f"{model['name']}.json").exists()
+    # The Kalman fit ran on train only and wrote its parameters beside the config.
+    assert (evaluated["root"] / "kalman_fit.json").exists()
+
+
+def test_summary_and_coverage_columns(evaluated) -> None:
+    out = evaluated["out"]
+    summary = pd.read_csv(out / "summary.csv")
+    assert {"model", "horizon", "mean_err_m", "median_err_m", "coverage_90"} <= set(summary.columns)
+    assert set(summary["model"]) == {m["name"] for m in BASELINE_MODELS}
+    assert set(summary["horizon"].astype(str)) == {"10", "20", "30", "ADE", "FDE"}
+    coverage = pd.read_csv(out / "coverage.csv")
+    assert {"model", "horizon", "level", "raw_cov", "conformal_cov", "area_km2"} <= set(
+        coverage.columns
+    )
+    assert len(coverage) == len(BASELINE_MODELS) * 3 * 2
+    curve = pd.read_csv(out / "coverage_curve.csv")
+    assert len(curve) == len(BASELINE_MODELS) * 3 * 10
+
+
+def test_raw_coverage_only_for_models_with_covariance(evaluated) -> None:
+    coverage = pd.read_csv(evaluated["out"] / "coverage.csv")
+    raw = coverage.groupby("model")["raw_cov"].apply(lambda s: s.notna().all())
+    assert raw["kalman"]
+    assert not raw["cv"]
+
+
+def test_bootstrap_has_intervals_and_reference_is_blank(evaluated) -> None:
+    boot = pd.read_csv(evaluated["out"] / "bootstrap.csv")
+    assert {"mean", "lo", "hi", "median_lo", "median_hi", "diff_vs_ref"} <= set(boot.columns)
+    assert (boot["lo"] <= boot["mean"]).all() and (boot["mean"] <= boot["hi"]).all()
+    ref = boot[boot["model"] == "cv"]
+    assert ref["diff_vs_ref"].isna().all()
+    stay = boot[boot["model"] == "stay_still"]
+    assert (stay["diff_vs_ref"] > 0).all()
+
+
+def test_sanity_json_has_four_checks(evaluated) -> None:
+    sanity = json.loads((evaluated["out"] / "sanity.json").read_text(encoding="utf-8"))
+    assert {"checks", "all_pass", "notes"} <= set(sanity)
+    assert [c["id"] for c in sanity["checks"]] == [1, 2, 3, 4]
+    for c in sanity["checks"]:
+        assert c["status"] in {"PASS", "FAIL", "SKIP"}
+        assert c["detail"]
+    # Synthetic splits never share a vessel.
+    assert sanity["checks"][3]["status"] == "PASS"
+
+
+def test_meta_records_inputs(evaluated) -> None:
+    meta = json.loads((evaluated["out"] / "meta.json").read_text(encoding="utf-8"))
+    assert meta["n_test_vessels"] == 5
+    assert meta["n_calib_vessels"] == 5
+    assert len(meta["data_hash"]) == 12
+    assert meta["models"] == [m["name"] for m in BASELINE_MODELS]
+
+
+def test_sanity_flags_baseline_worse_than_stay_still() -> None:
+    summary = pd.DataFrame(
+        {
+            "model": ["stay_still"] * 3 + ["cv"] * 3,
+            "horizon": ["10", "20", "30"] * 2,
+            "mean_err_m": [100.0, 200.0, 300.0, 150.0, 250.0, 350.0],
+        }
+    )
+    coverage = pd.DataFrame(
+        {
+            "model": ["cv"] * 6,
+            "horizon": ["10", "10", "20", "20", "30", "30"],
+            "level": [0.5, 0.9] * 3,
+            "conformal_cov": [0.5, 0.9] * 3,
+        }
+    )
+    kinds = {"stay_still": "stay_still", "cv": "cv"}
+    split_mmsi = {"train": np.array([1, 2]), "calib": np.array([3]), "test": np.array([4])}
+    sanity = run.sanity_checks(summary, coverage, kinds, split_mmsi, kalman=None)
+    status = {c["id"]: c["status"] for c in sanity["checks"]}
+    assert status[1] == "FAIL"
+    assert status[2] == "PASS"
+    assert status[3] == "PASS"
+    assert status[4] == "PASS"
+    assert sanity["all_pass"] is False
+
+
+def test_sanity_flags_shared_vessel_and_coverage_gap() -> None:
+    # cv does not grow strictly from 10 to 20 minutes, so check 2 must fail.
+    summary = pd.DataFrame(
+        {
+            "model": ["stay_still"] * 3 + ["cv"] * 3,
+            "horizon": ["10", "20", "30"] * 2,
+            "mean_err_m": [300.0, 400.0, 500.0, 100.0, 100.0, 200.0],
+        }
+    )
+    coverage = pd.DataFrame(
+        {
+            "model": ["cv"] * 2,
+            "horizon": ["10", "10"],
+            "level": [0.5, 0.9],
+            "conformal_cov": [0.30, 0.90],
+        }
+    )
+    kinds = {"stay_still": "stay_still", "cv": "cv"}
+    split_mmsi = {"train": np.array([1, 2]), "test": np.array([2, 4])}
+    sanity = run.sanity_checks(summary, coverage, kinds, split_mmsi, kalman=None)
+    status = {c["id"]: c["status"] for c in sanity["checks"]}
+    assert status[2] == "FAIL"  # cv error does not grow with the horizon
+    assert status[3] == "FAIL"  # 20 points off nominal at 50%
+    assert status[4] == "FAIL"  # vessel 2 is in train and test
+
+
+def test_resolve_config_rejects_bad_entries() -> None:
+    with pytest.raises(ValueError):
+        run.resolve_config({"models": [{"name": "Bad Name", "kind": "baseline", "baseline": "cv"}]})
+    with pytest.raises(ValueError):
+        run.resolve_config({"models": [{"name": "x", "kind": "run"}]})
+    with pytest.raises(ValueError):
+        run.resolve_config({"models": BASELINE_MODELS, "levels": [0.5, 0.8]})
+    with pytest.raises(ValueError):
+        run.resolve_config({"models": BASELINE_MODELS, "unknown_key": 1})
+
+
+def test_results_markdown_is_generated_from_csvs(evaluated) -> None:
+    make = _load_script("make_results_md")
+    out_md = evaluated["root"] / "RESULTS.md"
+    make.main(["--results", str(evaluated["out"]), "--out", str(out_md)])
+    text = out_md.read_text(encoding="utf-8")
+    assert "do not edit by hand" in text
+    assert "## Headline" in text
+    assert "## Coverage" in text
+    assert "## Breakdown by ship group" in text
+    assert "## Sanity checks" in text
+    assert "`stay_still`" in text and "`kalman`" in text
+
+
+def test_evaluate_script_applies_overrides() -> None:
+    script = _load_script("evaluate")
+    cfg = {"bootstrap": {"n_boot": 1000, "seed": 0}, "energy_samples": 100}
+    script.apply_override(cfg, "bootstrap.n_boot=10")
+    script.apply_override(cfg, "energy_samples=0")
+    script.apply_override(cfg, "out_dir=reports/results")
+    assert cfg == {
+        "bootstrap": {"n_boot": 10, "seed": 0},
+        "energy_samples": 0,
+        "out_dir": "reports/results",
+    }
+    with pytest.raises(SystemExit):
+        script.apply_override(cfg, "missing.key=1")
