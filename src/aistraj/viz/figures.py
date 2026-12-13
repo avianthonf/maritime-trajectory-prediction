@@ -18,6 +18,7 @@ Input formats:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -41,6 +42,7 @@ HORIZONS_MIN: tuple[int, ...] = (10, 20, 30)
 
 __all__ = [
     "attention_heatmap",
+    "attention_map",
     "case_panel",
     "coverage_heatmap",
     "coverage_vs_nominal",
@@ -48,6 +50,7 @@ __all__ = [
     "error_cdf",
     "error_vs_horizon",
     "training_curves",
+    "val_ade_curves",
 ]
 
 
@@ -151,6 +154,17 @@ def error_cdf(errors_by_model: Mapping[str, np.ndarray], step: int) -> mpl.figur
     return fig
 
 
+def _group_order(by: str, groups: list) -> list:
+    """Speed bands by their lower bound (1-5, 5-10, 10-15, 15+), not by string order.
+
+    Other breakdowns keep the order of the table.
+    """
+    if by != "speed_band":
+        return groups
+    lower = [float(re.match(r"\d+(?:\.\d+)?", str(g)).group(0)) for g in groups]
+    return [g for _, g in sorted(zip(lower, groups, strict=True), key=lambda t: t[0])]
+
+
 def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mpl.figure.Figure:
     """Grouped bars of mean error at one horizon, per group (``by``) and per model.
 
@@ -162,7 +176,7 @@ def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mp
         raise ValueError(f"df_breakdown has no column {col!r}")
     has_models = "model" in df_breakdown.columns
     models = list(dict.fromkeys(df_breakdown["model"])) if has_models else [None]
-    groups = list(dict.fromkeys(df_breakdown[by]))
+    groups = _group_order(by, list(dict.fromkeys(df_breakdown[by])))
     width = 0.8 / len(models)
     fig, ax = plt.subplots(figsize=(max(4.8, 1.2 * len(groups)), 3.4))
     for i, mdl in enumerate(models):
@@ -265,6 +279,37 @@ def coverage_heatmap(lat, lon, bins: int = 200) -> mpl.figure.Figure:
     return fig
 
 
+def _row_normalised(attn) -> np.ndarray:
+    a = np.asarray(attn, dtype=np.float64)
+    if a.ndim != 2:
+        raise ValueError("attn must have shape (T, H)")
+    return a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
+
+
+def _draw_attention(ax, rows: np.ndarray, vmax: float, history_min: int, horizon_min: int):
+    """Draw one row-normalised (T, H) attention matrix with the history and horizon axes."""
+    im = ax.imshow(
+        rows,
+        aspect="auto",
+        cmap="cividis",
+        origin="upper",
+        interpolation="nearest",
+        vmin=0.0,
+        vmax=vmax,
+    )
+    H = rows.shape[1]
+    ax.set_xticks(np.linspace(0, H - 1, 5))
+    ax.set_xticklabels([f"-{int(round(v))}" for v in np.linspace(history_min, 0, 5)])
+    ax.set_yticks(np.linspace(0, rows.shape[0] - 1, min(horizon_min, 6)))
+    ax.set_yticklabels(
+        [f"+{int(round(v))}" for v in np.linspace(1, horizon_min, min(horizon_min, 6))]
+    )
+    ax.set_xlabel("History point (min before anchor)")
+    ax.set_ylabel("Forecast step (min after anchor)")
+    ax.grid(False)
+    return im
+
+
 def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl.figure.Figure:
     """Attention weights as a heat map, rows = forecast step, columns = history step.
 
@@ -272,33 +317,66 @@ def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl
     the history point j, labelled in minutes before the anchor. Each row is normalised to sum
     to one, so the colours compare the relative focus of each step.
     """
-    a = np.asarray(attn, dtype=np.float64)
-    if a.ndim != 2:
-        raise ValueError("attn must have shape (T, H)")
-    rows = a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
+    rows = _row_normalised(attn)
     fig, ax = plt.subplots(figsize=(5.2, 3.6))
-    im = ax.imshow(rows, aspect="auto", cmap="cividis", origin="upper", interpolation="nearest")
-    H = a.shape[1]
-    ax.set_xticks(np.linspace(0, H - 1, 5))
-    ax.set_xticklabels([f"-{int(round(v))}" for v in np.linspace(history_min, 0, 5)])
-    ax.set_yticks(np.linspace(0, a.shape[0] - 1, min(horizon_min, 6)))
-    ax.set_yticklabels(
-        [f"+{int(round(v))}" for v in np.linspace(1, horizon_min, min(horizon_min, 6))]
-    )
-    ax.set_xlabel("History point (min before anchor)")
-    ax.set_ylabel("Forecast step (min after anchor)")
-    ax.grid(False)
+    im = _draw_attention(ax, rows, float(rows.max()), history_min, horizon_min)
     cb = fig.colorbar(im, ax=ax)
     cb.set_label("Attention weight (row-normalised)")
     fig.tight_layout()
     return fig
 
 
-def case_panel(case: Mapping, models: Sequence[str]) -> mpl.figure.Figure:
-    """Static map of one case: history, truth, predictions and 90 % regions, over the coastline.
+def attention_map(
+    mean_attn,
+    turn_attn=None,
+    *,
+    turn_title: str = "Turn case",
+    mean_title: str = "Mean over sampled test windows",
+    history_min: int = 30,
+    horizon_min: int = 30,
+) -> mpl.figure.Figure:
+    """Transformer cross-attention: the mean over a sample of windows, and one case window.
 
-    ``case`` uses the format documented in ``aistraj.viz.maps``. Regions are drawn for the 90 %
-    level at +10, +20 and +30 min. Each model keeps its colour and line style.
+    ``mean_attn`` and ``turn_attn`` are (T, H) arrays, rows = forecast step, columns = history
+    step. Each row is normalised to one. Both panels share one colour scale (0 to the largest
+    weight in either) and one colourbar, so a colour means the same weight in both. Without
+    ``turn_attn`` only the mean panel is drawn. The sequential colormap is cividis, which stays
+    readable under the common forms of colour-vision deficiency.
+    """
+    if turn_attn is not None and np.shape(turn_attn) != np.shape(mean_attn):
+        raise ValueError("mean_attn and turn_attn must have the same shape")
+    panels = [(_row_normalised(mean_attn), mean_title)]
+    if turn_attn is not None:
+        panels.append((_row_normalised(turn_attn), turn_title))
+    vmax = max(float(rows.max()) for rows, _ in panels)
+    fig, axes = plt.subplots(
+        1, len(panels), figsize=(4.6 * len(panels) + 0.8, 3.8), squeeze=False, sharey=True
+    )
+    im = None
+    for ax, (rows, title) in zip(axes[0], panels, strict=True):
+        im = _draw_attention(ax, rows, vmax, history_min, horizon_min)
+        ax.set_title(title)
+    if len(panels) > 1:
+        axes[0][1].set_ylabel("")
+    cb = fig.colorbar(im, ax=axes[0].tolist(), shrink=0.9)
+    cb.set_label("Attention weight (row-normalised)")
+    return fig
+
+
+def case_panel(
+    case: Mapping,
+    models: Sequence[str],
+    levels: Sequence[float] = (0.9,),
+    region_models: Sequence[str] | None = None,
+    title: str | None = None,
+) -> mpl.figure.Figure:
+    """Static map of one case: history, truth and every model's track, with some regions.
+
+    ``case`` uses the format documented in ``aistraj.viz.maps``. Every model in ``models`` gets
+    its predicted track. Conformal regions are drawn only for the models in ``region_models``
+    (all models if None), at each level in ``levels``. The default is the 90 % level alone, at
+    +10, +20 and +30 min, because regions for every model at every horizon hide the tracks. The
+    view follows the tracks (history, truth and predictions) plus a margin, never the regions.
     """
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
     coastline.plot_coastline(ax)
@@ -318,38 +396,89 @@ def case_panel(case: Mapping, models: Sequence[str]) -> mpl.figure.Figure:
     )
     lons = [np.asarray(case["hist_lon"]), np.asarray(case["truth_lon"])]
     lats = [np.asarray(case["hist_lat"]), np.asarray(case["truth_lat"])]
+    alphas = {0.5: 0.22, 0.9: 0.10}
     for key in models:
         pred = case["predictions"].get(key)
         if pred is None:
             continue
         style = _style_line(key)
         ax.plot(pred["lon"], pred["lat"], label=_label(key), **style)
-        regions = prediction_regions(
-            pred["lat"],
-            pred["lon"],
-            pred.get("cov"),
-            {0.9: pred["thresholds"][0.9]},
-            float(case["cog0"]),
-            steps=(9, 19, 29),
-            n=72,
-        )[0.9]
-        for poly in regions.values():
-            if poly is None:
+        if region_models is not None and key not in region_models:
+            lons.append(np.asarray(pred["lon"]))
+            lats.append(np.asarray(pred["lat"]))
+            continue
+        for level in sorted(levels, reverse=True):
+            thr = pred["thresholds"].get(level)
+            if thr is None:
                 continue
-            ax.fill(poly[:, 1], poly[:, 0], color=style["color"], alpha=0.12, linewidth=0)
-            ax.plot(poly[:, 1], poly[:, 0], color=style["color"], linewidth=0.8, alpha=0.8)
-            lons.append(poly[:, 1])
-            lats.append(poly[:, 0])
+            regions = prediction_regions(
+                pred["lat"],
+                pred["lon"],
+                pred.get("cov"),
+                {level: thr},
+                float(case["cog0"]),
+                steps=(9, 19, 29),
+                n=72,
+            )[level]
+            for poly in regions.values():
+                if poly is None:
+                    continue
+                ax.fill(
+                    poly[:, 1],
+                    poly[:, 0],
+                    color=style["color"],
+                    alpha=alphas.get(level, 0.12),
+                    linewidth=0,
+                )
+                ax.plot(poly[:, 1], poly[:, 0], color=style["color"], linewidth=0.7, alpha=0.8)
         lons.append(np.asarray(pred["lon"]))
         lats.append(np.asarray(pred["lat"]))
+    # The view follows the tracks, not the regions, so the tracks stay readable. Regions that
+    # extend past the view are clipped.
     all_lon = np.concatenate(lons)
     all_lat = np.concatenate(lats)
-    pad = 0.15 * max(np.ptp(all_lon), np.ptp(all_lat) * 0.6, 1e-3)
+    span_lon = max(np.ptp(all_lon), 1e-3)
+    span_lat = max(np.ptp(all_lat), 1e-3)
+    pad = 0.2 * max(span_lon, span_lat)
+    mean_lat = float(np.mean(all_lat))
     ax.set_xlim(all_lon.min() - pad, all_lon.max() + pad)
-    ax.set_ylim(all_lat.min() - pad * 0.6, all_lat.max() + pad * 0.6)
+    ax.set_ylim(all_lat.min() - pad, all_lat.max() + pad)
+    ax.set_aspect(1.0 / np.cos(np.radians(mean_lat)), adjustable="box")
     ax.set_xlabel("Longitude (deg E)")
     ax.set_ylabel("Latitude (deg N)")
-    ax.set_title(str(case.get("name", "")))
+    ax.set_title(title if title is not None else str(case.get("name", "")))
     ax.legend(frameon=False, fontsize=7, loc="best")
+    fig.tight_layout()
+    return fig
+
+
+def val_ade_curves(metrics_csv_paths: Sequence[str | Path]) -> mpl.figure.Figure:
+    """Validation ADE (m, mean over the forecast steps) against epoch, one line per run.
+
+    Each CSV is a ``metrics.csv`` from ``aistraj.train.loop`` with ``epoch`` and ``val_ade``
+    columns. A run is labelled by its model (``main_gru`` gives "GRU seq2seq") and keeps that
+    model's colour. The best epoch, from the ``best`` column, is marked with a dot.
+    """
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    fallback = [OKABE_ITO[k] for k in ("orange", "sky", "green", "blue", "vermilion", "purple")]
+    for i, path in enumerate(metrics_csv_paths):
+        p = Path(path)
+        df = pd.read_csv(p)
+        df = df[pd.to_numeric(df["val_ade"], errors="coerce").notna()]
+        key = (p.parent.name or p.stem).removeprefix("main_")
+        label = _label(key)
+        color = MODEL_COLORS.get(key, fallback[i % len(fallback)])
+        epochs = pd.to_numeric(df["epoch"])
+        ade = pd.to_numeric(df["val_ade"])
+        ax.plot(epochs, ade, color=color, marker="o", markersize=3, label=label)
+        if "best" in df.columns and (pd.to_numeric(df["best"]) == 1).any():
+            best = df[pd.to_numeric(df["best"]) == 1].iloc[-1]
+            ax.scatter(
+                [float(best["epoch"])], [float(best["val_ade"])], color=color, s=40, zorder=5
+            )
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Validation ADE (m, mean over the 30 forecast steps)")
+    ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True))
+    ax.legend(frameon=False)
     fig.tight_layout()
     return fig

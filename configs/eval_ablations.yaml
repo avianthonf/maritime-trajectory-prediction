@@ -1,0 +1,46 @@
+# Evaluation of the ablation runs on the main test split (ADR 0025). Read by scripts/evaluate.py,
+# and run only after scripts/run_ablations.py has finished the runs named here.
+#
+# data_dir is a placeholder. Pass the processed hash directory on the command line:
+#   uv run python scripts/evaluate.py --config configs/eval_ablations.yaml \
+#       --set data_dir=data/processed/<hash>/main
+#
+# Uncertainty variants of the reference, each evaluated on the same windows:
+#   raw vs conformal: every model row already has raw_cov and conformal_cov in coverage.csv,
+#                     so no extra entry is needed.
+#   MC dropout:       reference_mc20 below (mc_samples 20, dropout active at predict time).
+#   3-seed ensemble:  ensemble3 below (moment-matched over seeds 0, 1 and 2).
+# The history-length arms are scored on the history they were trained with (history_min is
+# read from each checkpoint), so no evaluation key is needed for them.
+
+data_dir: data/processed/main
+out_dir: reports/results/ablations
+kalman_params: runs/kalman/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: reference, kind: run, run_dir: runs/abl_reference, mc_samples: 0}
+  - {name: reference_mc20, kind: run, run_dir: runs/abl_reference, mc_samples: 20}
+  - {name: history10, kind: run, run_dir: runs/abl_history10}
+  - {name: history20, kind: run, run_dir: runs/abl_history20}
+  - {name: nostatic, kind: run, run_dir: runs/abl_nostatic}
+  - {name: loss_mse, kind: run, run_dir: runs/abl_loss_mse}
+  - {name: loss_nll, kind: run, run_dir: runs/abl_loss_nll}
+  - {name: loss_beta_nll, kind: run, run_dir: runs/abl_loss_beta_nll}
+  - {name: cell_lstm, kind: run, run_dir: runs/abl_cell_lstm}
+  - name: ensemble3
+    kind: ensemble
+    run_dirs: [runs/abl_reference, runs/abl_seed1, runs/abl_seed2]
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # the paired difference is taken against this model
+max_test_windows: null
+ship_groups: null                        # the main split: every ship group
+energy_samples: 100
+threads: 2

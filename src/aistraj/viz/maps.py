@@ -39,7 +39,7 @@ LEVEL_OPACITY: dict[float, float] = {0.5: 0.35, 0.9: 0.15}
 COORD_DECIMALS = 5
 POLYGON_VERTICES = 48  # enough for smooth 50 %/90 % ellipses, and keeps the HTML small
 
-__all__ = ["forecast_map"]
+__all__ = ["build_forecast_map", "forecast_map"]
 
 
 def _dash_for(linestyle) -> str | None:
@@ -70,10 +70,21 @@ def forecast_map(cases: Sequence[Mapping], models: Sequence[str], out_html: str 
     ``models`` lists the model keys to draw (see ``aistraj.viz.style.MODEL_KEYS``). Each model
     gets one toggleable group. Truth and history are always shown. Returns the output path.
     """
-    if not cases:
-        raise ValueError("need at least one case")
+    m = build_forecast_map(cases, models)
     out = Path(out_html)
     out.parent.mkdir(parents=True, exist_ok=True)
+    m.save(str(out))
+    return out
+
+
+def build_forecast_map(cases: Sequence[Mapping], models: Sequence[str]) -> folium.Map:
+    """Return the folium map that ``forecast_map`` saves, without writing a file.
+
+    The demo app uses this to render the same map inside Streamlit. Input format and
+    arguments are as for ``forecast_map``.
+    """
+    if not cases:
+        raise ValueError("need at least one case")
 
     all_lat: list[float] = []
     all_lon: list[float] = []
@@ -185,5 +196,4 @@ def forecast_map(cases: Sequence[Mapping], models: Sequence[str], out_html: str 
             [float(np.max(bounds_lat)), float(np.max(bounds_lon))],
         ]
     )
-    m.save(str(out))
-    return out
+    return m

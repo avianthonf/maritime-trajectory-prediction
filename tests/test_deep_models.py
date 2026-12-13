@@ -252,3 +252,33 @@ def test_untrained_mean_equals_constant_velocity(name: str) -> None:
     y_cv = torch.randn(B, T, 2) * 1000.0
     mu, _, _ = heads.gaussian_from_raw(raw, y_cv)
     assert torch.equal(mu, y_cv)
+
+
+def test_transformer_standardisation_is_applied_identically() -> None:
+    # The loop calls set_input_stats when standardize_inputs is on. Without the method that
+    # option silently did nothing for the Transformer (the loop checks hasattr).
+    model = _transformer(dropout=0.0)
+    model.set_input_stats(
+        torch.full((6,), 3.0),
+        torch.full((6,), 2.0),
+        torch.full((10,), -1.0),
+        torch.full((10,), 4.0),
+    )
+    model.eval()
+    x_seq, x_static = torch.randn(4, 30, 6) * 2 + 3, torch.randn(4, 10) * 4 - 1
+    raw_out = model(x_seq, x_static)
+    twin = _transformer(dropout=0.0)
+    twin.load_state_dict(model.state_dict())
+    twin.set_input_stats(torch.zeros(6), torch.ones(6), torch.zeros(10), torch.ones(10))
+    twin.eval()
+    z_seq, z_static = (x_seq - 3.0) / 2.0, (x_static + 1.0) / 4.0
+    assert torch.allclose(raw_out, twin(z_seq, z_static), atol=1e-5)
+    assert hasattr(model, "set_input_stats")
+    assert "seq_mean" in model.state_dict()
+
+
+def test_transformer_query_std_sets_decoder_query_scale() -> None:
+    default = _transformer()
+    small = _transformer(query_std=0.02)
+    assert float(default.query.weight.std()) > 0.5
+    assert float(small.query.weight.std()) < 0.05

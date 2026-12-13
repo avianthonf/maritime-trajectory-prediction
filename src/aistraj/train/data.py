@@ -15,6 +15,8 @@ Options used by the experiments:
   budget (ADR 0015). The cut is recorded in the run config.
 * ``ship_groups``: keep only windows whose ``ship_group`` is in the list (the transfer
   experiment, ADR 0016).
+* ``train_fraction``: a seeded random subsample of the (already filtered) windows, the
+  fraction kept, drawn before ``max_windows``. The transfer experiment uses 0.1 (ADR 0016).
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ class WindowDataset(Dataset):
         max_windows: int | None = None,
         seed: int = 0,
         ship_groups: Sequence[str] | None = None,
+        train_fraction: float | None = None,
     ) -> None:
         arrays = (
             load_windows_npz(str(source))
@@ -65,6 +68,13 @@ class WindowDataset(Dataset):
                 raise ValueError("ship_groups needs the ship_group array in the windows")
             wanted = np.isin(groups.astype(str), list(ship_groups))
             keep = keep[wanted[keep]]
+        if train_fraction is not None:
+            if not 0.0 < train_fraction <= 1.0:
+                raise ValueError(f"train_fraction must be in (0, 1], got {train_fraction}")
+            n_keep = max(1, round(train_fraction * len(keep)))
+            if n_keep < len(keep):
+                rng = np.random.default_rng(seed)
+                keep = np.sort(rng.choice(keep, size=n_keep, replace=False))
         if max_windows is not None and max_windows < len(keep):
             rng = np.random.default_rng(seed)
             keep = np.sort(rng.choice(keep, size=max_windows, replace=False))

@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
+import torch  # noqa: E402
 
 from aistraj.viz import style  # noqa: E402
 
@@ -161,6 +162,7 @@ def test_plot_coastline_sets_latitude_aspect():
 
 from aistraj.data.windows import windows_to_latlon  # noqa: E402
 from aistraj.eval.conformal import ConformalCalibrator  # noqa: E402
+from aistraj.viz import report  # noqa: E402
 from aistraj.viz.style import MODEL_KEYS  # noqa: E402
 
 T_STEPS = 30
@@ -324,6 +326,21 @@ def test_error_cdf(tmp_path, viz_style):
     _save_and_check(fig, tmp_path / "cdf.png")
 
 
+def test_speed_bands_are_ordered_by_lower_bound(viz_style):
+    bands = ["15+", "5-10", "1-5", "10-15"]
+    df = pd.DataFrame(
+        {
+            "speed_band": bands,
+            "count": [10, 20, 30, 40],
+            "mean_err_30_m": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    fig = figures.error_by_group(df, by="speed_band")
+    labels = [t.get_text().split("\n")[0] for t in fig.axes[0].get_xticklabels()]
+    assert labels == ["1-5", "5-10", "10-15", "15+"]
+    plt.close(fig)
+
+
 def test_error_by_group_with_and_without_models(tmp_path, viz_style):
     base = pd.DataFrame(
         {
@@ -367,6 +384,60 @@ def test_attention_heatmap(tmp_path, viz_style):
     _save_and_check(figures.attention_heatmap(attn), tmp_path / "attn.png")
     with pytest.raises(ValueError):
         figures.attention_heatmap(np.zeros(30))
+
+
+def test_attention_map_has_two_panels_and_one_colourbar(tmp_path, viz_style):
+    rng = np.random.default_rng(4)
+    mean = rng.random((30, 30))
+    turn = rng.random((30, 30))
+    fig = figures.attention_map(mean, turn)
+    assert len(fig.axes) == 3  # two panels and the colourbar
+    _save_and_check(fig, tmp_path / "attn_map.png")
+    assert len(figures.attention_map(mean).axes) == 2  # mean only: one panel and the colourbar
+    with pytest.raises(ValueError):
+        figures.attention_map(mean, np.zeros((30, 20)))
+
+
+class _FakeAttentionModel(torch.nn.Module):
+    """Returns (raw, weights) like the Transformer: weights (B, T, H), each row sums to one."""
+
+    def __init__(self, T: int = 30, H: int = 30):
+        super().__init__()
+        gen = torch.Generator().manual_seed(0)
+        self.logits = torch.nn.Parameter(torch.randn(T, H, generator=gen))
+
+    def forward(self, x_seq, x_static, return_attention: bool = False):
+        raw = x_seq.mean(dim=(1, 2)).unsqueeze(1)
+        if not return_attention:
+            return raw
+        weights = torch.softmax(self.logits, dim=-1).expand(x_seq.shape[0], -1, -1)
+        return raw, weights
+
+
+def test_write_attention_map_returns_shape_and_saves_file(tmp_path, viz_style):
+    rng = np.random.default_rng(5)
+    data = {
+        "X_seq": rng.normal(size=(50, 30, 4)).astype(np.float32),
+        "X_static": rng.normal(size=(50, 3)).astype(np.float32),
+    }
+    model = _FakeAttentionModel()
+    mean = report.write_attention_map(model, data, tmp_path, turn_index=7, n=20, seed=0)
+    assert mean.shape == (30, 30)
+    np.testing.assert_allclose(mean.sum(axis=1), 1.0, atol=1e-6)
+    path = tmp_path / "attention_map.png"
+    assert path.is_file() and 0 < path.stat().st_size < style.MAX_FIGURE_BYTES
+    # Asking for more windows than exist uses them all, and no turn panel is drawn.
+    mean_all = report.write_attention_map(model, data, tmp_path / "all", None, n=500)
+    assert mean_all.shape == (30, 30)
+    assert (tmp_path / "all" / "attention_map.png").is_file()
+
+
+def test_sample_windows_is_seeded_sorted_and_capped():
+    a = report.sample_windows(100, 20, seed=0)
+    assert a.shape == (20,) and np.all(np.diff(a) > 0)
+    np.testing.assert_array_equal(a, report.sample_windows(100, 20, seed=0))
+    assert not np.array_equal(a, report.sample_windows(100, 20, seed=1))
+    assert report.sample_windows(10, 50, seed=0).tolist() == list(range(10))
 
 
 def test_case_panel(tmp_path, viz_style):

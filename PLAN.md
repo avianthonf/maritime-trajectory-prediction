@@ -49,7 +49,7 @@ and records the result on the pull request. The workflow stays in place.
 | Local metric frame features | data-engineer | done | #3 |
 | Vessel and time split (no vessel in both train and test) | data-engineer | done | #3 |
 | Processed tensors (chunked, cached by config hash) | data-engineer | in progress (pilot built; main period downloaded, build running) | #11 |
-| Data card (`docs/data_card.md`) | writer | todo | — |
+| Data card (`docs/data_card.md`) | writer | done | #16 |
 | Unit tests on `data/sample/` | data-engineer | in progress | #4, #6, #11 |
 
 ## Phase 3: Models
@@ -59,8 +59,8 @@ and records the result on the pull request. The workflow stays in place.
 | Constant velocity baseline | modeler | done | #7 |
 | Constant turn rate baseline | modeler | done | #7 |
 | Kalman filter baseline | modeler | done | #7 |
-| GRU and LSTM seq2seq | modeler | done | #9 |
-| Transformer | modeler | done | #9 |
+| GRU and LSTM seq2seq | modeler | done (main training: 5 epochs) | #9 |
+| Transformer | modeler | done (main training: 4 epochs; training fix in ADR 0024) | #9, #21 |
 | Probabilistic head (bivariate Gaussian NLL) with split conformal calibration | modeler | done | #8, #10 |
 | Optional: MC dropout or ensemble | modeler | todo | — |
 | Shared train and eval framework driven by YAML configs | modeler | done | #10 |
@@ -69,14 +69,14 @@ and records the result on the pull request. The workflow stays in place.
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (baselines on pilot; models pending training) | #8, #14 |
+| Metrics per horizon (10, 20, 30 minutes) | evaluator | done (baselines on pilot; main test evaluation of 7 models) | #8, #14, #24 |
 | Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | todo | — |
 | Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
-| Ablations: history length | evaluator | todo | — |
-| Ablations: static features | evaluator | todo | — |
-| Ablations: loss | evaluator | todo | — |
-| Ablations: uncertainty method | evaluator | todo | — |
-| RESULTS.md generator (from results CSVs) | evaluator | done (generator merged; final RESULTS.md after training) | #14 |
+| Ablations: history length | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
+| Ablations: static features | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
+| Ablations: loss | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
+| Ablations: uncertainty method | evaluator | in progress (13 training runs done; test evaluation running; results not yet committed) | #22 |
+| RESULTS.md generator (from results CSVs) | evaluator | done (final `reports/RESULTS.md` from the main evaluation) | #14, #24 |
 
 ## Phase 5: Visualisations
 
@@ -84,15 +84,15 @@ and records the result on the pull request. The workflow stays in place.
 |---|---|---|---|
 | Interactive folium map (tracks and uncertainty bounds) | visualizer | in progress (viz library merged; no report map yet) | #13 |
 | Animated GIF of a voyage (under 1 MB) | visualizer | in progress (viz library merged; no report GIF yet) | #13 |
-| Static figures (colour-blind-safe matplotlib) | visualizer | in progress (viz library merged; no report figures yet) | #13 |
-| Streamlit demo app (`app/`, runs on sample data) | visualizer | todo | — |
+| Static figures (colour-blind-safe matplotlib) | visualizer | done (report figures, including the Transformer and the attention map) | #13, #23, #25 |
+| Streamlit demo app (`app/`, runs on sample data) | visualizer | done (ADR 0023) | #20 |
 
 ## Phase 6: Report and presentation
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| report.md and PDF (pandoc) | writer | todo | — |
-| README | writer | todo | — |
+| report.md and PDF (pandoc) | writer | in progress (draft on branch `docs/report-draft`; PDF not yet built) | — |
+| README | writer | in progress (branch `docs/readme`) | — |
 | Marp slides (`reports/slides.md`) | writer | todo | — |
 
 ## Compute
@@ -102,4 +102,4 @@ and records the result on the pull request. The workflow stays in place.
 | `docs/gpu.md`: GPU path, trigger at about 2 hours CPU wall-clock | writer | done | #12 |
 | Kaggle and Modal run scripts (`scripts/gpu/`); Lightning AI is a guide only in `docs/gpu.md`, no script (no paid service without user approval) | modeler | done | #12 |
 | Training-speed benchmark (per-epoch time, sets the run cut under ADR 0015) | modeler | in progress | — |
-| Trainer `device` key for GPU runs (see the trainer change in `docs/gpu.md`) | modeler | todo | — |
+| Trainer `device` key for GPU runs (see the trainer change in `docs/gpu.md`) | modeler | done | #17, #18 |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -75,6 +76,78 @@ def test_ship_groups_filter() -> None:
             {k: v for k, v in _synthetic_arrays().items() if k != "ship_group"},
             ship_groups=["tanker"],
         )
+
+
+def test_train_fraction_is_seeded_and_applied_after_ship_groups() -> None:
+    arrays = _synthetic_arrays()  # 32 cargo, 16 tanker, 16 fishing: 48 cargo+tanker
+    a = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=3)
+    b = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=3)
+    c = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=4)
+    assert len(a) == 24
+    assert torch.equal(a.x_seq, b.x_seq)
+    assert not torch.equal(a.x_seq, c.x_seq)
+    assert len(WindowDataset(arrays, train_fraction=1.0)) == 64
+    with pytest.raises(ValueError, match="train_fraction"):
+        WindowDataset(arrays, train_fraction=0.0)
+
+
+def test_train_fraction_is_hashed_only_once_set() -> None:
+    base = {"name": "a", "data_dir": "d", "model": {"name": "m"}}
+    unset = L.run_config_hash(L.resolve_config(base))
+    # An earlier config (no train_fraction key) keeps the hash it had before the key existed.
+    legacy = {
+        k: v for k, v in L.resolve_config(base).items() if k not in ("train_fraction", "init_from")
+    }
+    legacy_hash = hashlib.sha256(
+        json.dumps(
+            {k: v for k, v in legacy.items() if k not in L.RUN_CONTROL_KEYS}, sort_keys=True
+        ).encode()
+    ).hexdigest()[:12]
+    assert unset == legacy_hash
+    assert L.run_config_hash(L.resolve_config(dict(base, train_fraction=0.1))) != unset
+
+
+def test_init_from_starts_from_checkpoint_weights(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    pre = tmp_path / "runs" / "pre"
+    L.train(_cfg(data, name="pre", epochs=1), pre, build_fn=build_dummy)
+    pretrained = torch.load(pre / "best.pt", weights_only=False)["model"]
+    built: list[nn.Module] = []
+
+    def build(model_cfg):
+        model = build_dummy(model_cfg)
+        built.append(model)
+        return model
+
+    # lr 0 keeps the weights at their starting values, so the final weights show the start.
+    summary = L.train(
+        _cfg(data, name="ft", epochs=1, lr=0.0, init_from=str(pre / "best.pt")),
+        tmp_path / "runs" / "ft",
+        build_fn=build,
+    )
+    for key, value in built[0].state_dict().items():
+        assert torch.equal(value, pretrained[key]), key
+    assert summary["init_from"] == str(pre / "best.pt")
+
+
+def test_init_from_rejects_a_mismatched_architecture(tmp_path) -> None:
+    data = _write_splits(tmp_path / "data")
+    L.train(
+        _cfg(data, name="pre", model={"name": "dummy", "kwargs": {"hidden": 8}}),
+        tmp_path / "runs" / "pre",
+        build_fn=build_dummy,
+    )
+    with pytest.raises(RuntimeError, match="size mismatch"):
+        L.train(
+            _cfg(data, name="ft", init_from=str(tmp_path / "runs" / "pre" / "best.pt")),
+            tmp_path / "runs" / "ft",
+            build_fn=build_dummy,
+        )
+
+
+def test_init_from_is_hashed_only_once_set() -> None:
+    base = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    assert L.run_config_hash(dict(base, init_from="runs/a/best.pt")) != L.run_config_hash(base)
 
 
 def test_dataset_loads_from_npz(tmp_path) -> None:
@@ -392,6 +465,15 @@ def test_checkpoints_are_loaded_with_map_location_cpu(tmp_path, monkeypatch) -> 
     loaded = load_model(out, "last", build_fn=build_dummy)
     assert seen and all(m == "cpu" for m in seen)
     assert all(p.device.type == "cpu" for p in loaded.parameters())
+
+
+def test_mc_dropout_works_across_several_batches() -> None:
+    """Regression: the second and later MC batches used to be cast to float64 and crashed."""
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    pred, _ = predict(model, arrays, batch_size=7, mc_samples=3)
+    assert pred.mu.shape == (20, 30, 2)
+    assert np.isfinite(pred.cov).all()
 
 
 def test_predict_and_load_model_device_argument(tmp_path, monkeypatch) -> None:
