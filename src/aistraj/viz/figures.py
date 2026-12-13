@@ -1,0 +1,355 @@
+"""Report figures (matplotlib). Each function returns a ``matplotlib.figure.Figure``.
+
+Call ``apply_style()`` once before building figures, and pass the figure to ``savefig`` to
+write it. Figures do not save anything themselves, so tests and reports can use the same
+functions. Colours and line styles come from ``aistraj.viz.style`` so each model keeps the same
+look in every figure.
+
+Input formats:
+
+* ``df_summary``: the table from ``aistraj.eval.metrics.summarize`` (or several of them
+  concatenated). Needs ``model``, ``horizon`` (``"10"``, ``"20"``, ``"30"``, ...) and
+  ``mean_err_m``. The CI bands need two extra columns, named by ``ci``.
+* ``df_cov``: one row per (model, nominal level) with ``model``, ``nominal`` and
+  ``empirical`` (both in 0 to 1).
+* ``df_breakdown``: the output of ``aistraj.eval.metrics.breakdown``, optionally with a
+  ``model`` column added by the caller.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.colors import LogNorm
+
+from aistraj.viz import coastline
+from aistraj.viz.geometry import prediction_regions
+from aistraj.viz.style import (
+    MODEL_COLORS,
+    MODEL_LABELS,
+    MODEL_LINESTYLES,
+    MODEL_LINEWIDTHS,
+    OKABE_ITO,
+)
+
+HORIZONS_MIN: tuple[int, ...] = (10, 20, 30)
+
+__all__ = [
+    "attention_heatmap",
+    "case_panel",
+    "coverage_heatmap",
+    "coverage_vs_nominal",
+    "error_by_group",
+    "error_cdf",
+    "error_vs_horizon",
+    "training_curves",
+]
+
+
+def _label(key: str) -> str:
+    return MODEL_LABELS.get(key, key)
+
+
+def _style_line(key: str) -> dict:
+    return {
+        "color": MODEL_COLORS.get(key, "#444444"),
+        "linestyle": MODEL_LINESTYLES.get(key, "-"),
+        "linewidth": MODEL_LINEWIDTHS.get(key, 1.6),
+    }
+
+
+def _horizon_value(sub: pd.DataFrame, horizon: int, col: str) -> float:
+    hit = sub.loc[sub["horizon"].astype(str) == str(horizon), col]
+    if hit.empty:
+        raise ValueError(f"no row for horizon {horizon} in column {col!r}")
+    return float(hit.iloc[0])
+
+
+def error_vs_horizon(
+    df_summary: pd.DataFrame,
+    models: Sequence[str],
+    ci: tuple[str, str] | None = None,
+) -> mpl.figure.Figure:
+    """Mean displacement error (m) against horizon (+10, +20, +30 min), one line per model.
+
+    ``ci`` is an optional pair of column names (lower, upper) in metres. If given, the band
+    between them is shaded.
+    """
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    for key in models:
+        sub = df_summary[df_summary["model"] == key]
+        y = [_horizon_value(sub, h, "mean_err_m") for h in HORIZONS_MIN]
+        style = _style_line(key)
+        ax.plot(HORIZONS_MIN, y, marker="o", markersize=4, label=_label(key), **style)
+        if ci is not None:
+            lo = [_horizon_value(sub, h, ci[0]) for h in HORIZONS_MIN]
+            hi = [_horizon_value(sub, h, ci[1]) for h in HORIZONS_MIN]
+            ax.fill_between(HORIZONS_MIN, lo, hi, color=style["color"], alpha=0.15, linewidth=0)
+    ax.set_xlabel("Forecast horizon (min)")
+    ax.set_ylabel("Mean displacement error (m)")
+    ax.set_xticks(HORIZONS_MIN)
+    ax.set_xlim(8, 32)
+    ax.set_ylim(bottom=0)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    return fig
+
+
+def coverage_vs_nominal(df_cov: pd.DataFrame) -> mpl.figure.Figure:
+    """Reliability plot: empirical coverage against nominal level, with the diagonal.
+
+    Points on the diagonal mean the regions are calibrated. Points above it mean the regions
+    are too wide.
+    """
+    fig, ax = plt.subplots(figsize=(4.2, 4.0))
+    ax.plot([0, 1], [0, 1], color="#444444", linestyle="--", linewidth=1.0, label="ideal")
+    for key, sub in df_cov.groupby("model", sort=False):
+        sub = sub.sort_values("nominal")
+        ax.plot(
+            sub["nominal"],
+            sub["empirical"],
+            marker="o",
+            markersize=4,
+            label=_label(str(key)),
+            **_style_line(str(key)),
+        )
+    ax.set_xlabel("Nominal coverage")
+    ax.set_ylabel("Empirical coverage on test windows")
+    ax.set_xlim(0.0, 1.0)
+    ax.set_ylim(0.0, 1.0)
+    ax.set_aspect("equal", adjustable="box")
+    ax.legend(frameon=False, loc="lower right")
+    fig.tight_layout()
+    return fig
+
+
+def error_cdf(errors_by_model: Mapping[str, np.ndarray], step: int) -> mpl.figure.Figure:
+    """Empirical CDF of the displacement error at one horizon.
+
+    ``errors_by_model`` maps each model key to an error array of shape (N, T), or (N,) for a
+    single horizon. ``step`` is the horizon in minutes (10, 20 or 30); it picks column
+    ``step - 1`` of a 2-D array.
+    """
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    for key, err in errors_by_model.items():
+        e = np.asarray(err, dtype=np.float64)
+        e = e[:, step - 1] if e.ndim == 2 else e
+        x = np.sort(e[np.isfinite(e)])
+        y = np.arange(1, len(x) + 1) / len(x)
+        ax.plot(x, y, label=_label(key), **_style_line(key))
+    ax.set_xlabel(f"Displacement error at +{step} min (m)")
+    ax.set_ylabel("Fraction of windows")
+    ax.set_ylim(0.0, 1.0)
+    ax.set_xlim(left=0)
+    ax.legend(frameon=False, loc="lower right")
+    fig.tight_layout()
+    return fig
+
+
+def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mpl.figure.Figure:
+    """Grouped bars of mean error at one horizon, per group (``by``) and per model.
+
+    Without a ``model`` column the table is drawn as a single series. Group labels show the
+    number of windows (``count``), so small groups are visible.
+    """
+    col = f"mean_err_{horizon}_m"
+    if col not in df_breakdown.columns:
+        raise ValueError(f"df_breakdown has no column {col!r}")
+    has_models = "model" in df_breakdown.columns
+    models = list(dict.fromkeys(df_breakdown["model"])) if has_models else [None]
+    groups = list(dict.fromkeys(df_breakdown[by]))
+    width = 0.8 / len(models)
+    fig, ax = plt.subplots(figsize=(max(4.8, 1.2 * len(groups)), 3.4))
+    for i, mdl in enumerate(models):
+        sub = df_breakdown[df_breakdown["model"] == mdl] if has_models else df_breakdown
+        vals = []
+        for g in groups:
+            hit = sub.loc[sub[by] == g, col]
+            vals.append(float(hit.iloc[0]) if not hit.empty else np.nan)
+        pos = np.arange(len(groups)) - 0.4 + width * (i + 0.5)
+        color = MODEL_COLORS.get(mdl) if has_models else OKABE_ITO["blue"]
+        label = _label(mdl) if has_models else None
+        ax.bar(pos, vals, width=width, color=color, label=label)
+    tick_labels = []
+    for g in groups:
+        if "count" in df_breakdown.columns:
+            n = int(df_breakdown.loc[df_breakdown[by] == g, "count"].iloc[0])
+            tick_labels.append(f"{g}\n(n={n})")
+        else:
+            tick_labels.append(str(g))
+    ax.set_xticks(np.arange(len(groups)))
+    ax.set_xticklabels(tick_labels)
+    ax.set_xlabel(by.replace("_", " "))
+    ax.set_ylabel(f"Mean error at +{horizon} min (m)")
+    if has_models:
+        ax.legend(frameon=False)
+    fig.tight_layout()
+    return fig
+
+
+def training_curves(metrics_csv_paths: Sequence[str | Path]) -> mpl.figure.Figure:
+    """Train and validation loss against epoch, one pair of lines per run.
+
+    Each CSV is a ``metrics.csv`` from ``aistraj.train.loop`` with an ``epoch`` column, a
+    ``train_loss`` column and a validation column (``val_nll`` for the probabilistic losses,
+    ``val_mse`` otherwise). The run label is the name of the directory that holds the CSV.
+    Training is drawn dashed and validation solid, in the run's colour.
+    """
+    fig, ax = plt.subplots(figsize=(4.8, 3.4))
+    fallback = [OKABE_ITO[k] for k in ("orange", "sky", "green", "blue", "vermilion", "purple")]
+    for i, path in enumerate(metrics_csv_paths):
+        p = Path(path)
+        df = pd.read_csv(p)
+        df = df[pd.to_numeric(df["train_loss"], errors="coerce").notna()]
+        val_col = next((c for c in ("val_nll", "val_mse") if c in df.columns), None)
+        if val_col is None:
+            raise ValueError(f"{p} has neither val_nll nor val_mse")
+        label = p.parent.name or p.stem
+        # A run named after a model key keeps that model's colour; others take the next colour.
+        color = MODEL_COLORS.get(label, fallback[i % len(fallback)])
+        epochs = pd.to_numeric(df["epoch"])
+        ax.plot(
+            epochs,
+            pd.to_numeric(df["train_loss"]),
+            color=color,
+            linestyle="--",
+            label=f"{label} train",
+        )
+        ax.plot(
+            epochs, pd.to_numeric(df[val_col]), color=color, linestyle="-", label=f"{label} val"
+        )
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Loss (NLL in nats, or MSE in m^2)")
+    ax.legend(frameon=False, fontsize=7)
+    fig.tight_layout()
+    return fig
+
+
+def coverage_heatmap(lat, lon, bins: int = 200) -> mpl.figure.Figure:
+    """2-D histogram of window anchor positions on a log colour scale, over the coastline.
+
+    ``lat`` and ``lon`` are anchor positions in degrees. Cells outside the study box are
+    dropped. Shows where the data sits, so readers can judge where the metrics are reliable.
+    """
+    lon_min, lon_max, lat_min, lat_max = coastline.BBOX_LON_LAT
+    counts, xedges, yedges = np.histogram2d(
+        np.asarray(lon, dtype=np.float64),
+        np.asarray(lat, dtype=np.float64),
+        bins=bins,
+        range=[[lon_min, lon_max], [lat_min, lat_max]],
+    )
+    fig, ax = plt.subplots(figsize=(5.2, 4.2))
+    masked = np.ma.masked_where(counts.T <= 0, counts.T)
+    mesh = ax.pcolormesh(
+        xedges,
+        yedges,
+        masked,
+        cmap="cividis",
+        norm=LogNorm(vmin=1, vmax=max(float(counts.max()), 2.0)),
+        shading="auto",
+        zorder=2,
+    )
+    coastline.plot_coastline(ax, zorder=3)
+    ax.set_xlim(lon_min, lon_max)
+    ax.set_ylim(lat_min, lat_max)
+    ax.set_xlabel("Longitude (deg E)")
+    ax.set_ylabel("Latitude (deg N)")
+    cb = fig.colorbar(mesh, ax=ax, shrink=0.85)
+    cb.set_label("Windows per cell (log scale)")
+    fig.tight_layout()
+    return fig
+
+
+def attention_heatmap(attn, history_min: int = 30, horizon_min: int = 30) -> mpl.figure.Figure:
+    """Attention weights as a heat map, rows = forecast step, columns = history step.
+
+    ``attn`` has shape (T, H). Row k is the attention of the forecast at +(k+1) min. Column j is
+    the history point j, labelled in minutes before the anchor. Each row is normalised to sum
+    to one, so the colours compare the relative focus of each step.
+    """
+    a = np.asarray(attn, dtype=np.float64)
+    if a.ndim != 2:
+        raise ValueError("attn must have shape (T, H)")
+    rows = a / np.maximum(a.sum(axis=1, keepdims=True), 1e-12)
+    fig, ax = plt.subplots(figsize=(5.2, 3.6))
+    im = ax.imshow(rows, aspect="auto", cmap="cividis", origin="upper", interpolation="nearest")
+    H = a.shape[1]
+    ax.set_xticks(np.linspace(0, H - 1, 5))
+    ax.set_xticklabels([f"-{int(round(v))}" for v in np.linspace(history_min, 0, 5)])
+    ax.set_yticks(np.linspace(0, a.shape[0] - 1, min(horizon_min, 6)))
+    ax.set_yticklabels(
+        [f"+{int(round(v))}" for v in np.linspace(1, horizon_min, min(horizon_min, 6))]
+    )
+    ax.set_xlabel("History point (min before anchor)")
+    ax.set_ylabel("Forecast step (min after anchor)")
+    ax.grid(False)
+    cb = fig.colorbar(im, ax=ax)
+    cb.set_label("Attention weight (row-normalised)")
+    fig.tight_layout()
+    return fig
+
+
+def case_panel(case: Mapping, models: Sequence[str]) -> mpl.figure.Figure:
+    """Static map of one case: history, truth, predictions and 90 % regions, over the coastline.
+
+    ``case`` uses the format documented in ``aistraj.viz.maps``. Regions are drawn for the 90 %
+    level at +10, +20 and +30 min. Each model keeps its colour and line style.
+    """
+    fig, ax = plt.subplots(figsize=(5.4, 4.6))
+    coastline.plot_coastline(ax)
+    ax.plot(
+        case["hist_lon"],
+        case["hist_lat"],
+        color=MODEL_COLORS["stay_still"],
+        linewidth=3,
+        label="History",
+    )
+    ax.plot(
+        case["truth_lon"],
+        case["truth_lat"],
+        color=MODEL_COLORS["truth"],
+        linewidth=2.2,
+        label="Truth",
+    )
+    lons = [np.asarray(case["hist_lon"]), np.asarray(case["truth_lon"])]
+    lats = [np.asarray(case["hist_lat"]), np.asarray(case["truth_lat"])]
+    for key in models:
+        pred = case["predictions"].get(key)
+        if pred is None:
+            continue
+        style = _style_line(key)
+        ax.plot(pred["lon"], pred["lat"], label=_label(key), **style)
+        regions = prediction_regions(
+            pred["lat"],
+            pred["lon"],
+            pred.get("cov"),
+            {0.9: pred["thresholds"][0.9]},
+            float(case["cog0"]),
+            steps=(9, 19, 29),
+            n=72,
+        )[0.9]
+        for poly in regions.values():
+            if poly is None:
+                continue
+            ax.fill(poly[:, 1], poly[:, 0], color=style["color"], alpha=0.12, linewidth=0)
+            ax.plot(poly[:, 1], poly[:, 0], color=style["color"], linewidth=0.8, alpha=0.8)
+            lons.append(poly[:, 1])
+            lats.append(poly[:, 0])
+        lons.append(np.asarray(pred["lon"]))
+        lats.append(np.asarray(pred["lat"]))
+    all_lon = np.concatenate(lons)
+    all_lat = np.concatenate(lats)
+    pad = 0.15 * max(np.ptp(all_lon), np.ptp(all_lat) * 0.6, 1e-3)
+    ax.set_xlim(all_lon.min() - pad, all_lon.max() + pad)
+    ax.set_ylim(all_lat.min() - pad * 0.6, all_lat.max() + pad * 0.6)
+    ax.set_xlabel("Longitude (deg E)")
+    ax.set_ylabel("Latitude (deg N)")
+    ax.set_title(str(case.get("name", "")))
+    ax.legend(frameon=False, fontsize=7, loc="best")
+    fig.tight_layout()
+    return fig
