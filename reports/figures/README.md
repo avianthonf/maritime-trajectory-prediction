@@ -25,11 +25,11 @@ Inputs: `runs/eval_main/` (evaluation outputs), `runs/main_*/metrics.csv` (train
 | `error_by_manoeuvre.png` | 39 | Mean error at +30 min by manoeuvre, per model, with window counts |  |
 | `val_ade_curves.png` | 51 | Validation ADE per epoch for each finished main run (dot = selected checkpoint) | runs: main_gru, main_lstm |
 | `coverage_heatmap_test.png` | 84 | Density of the test-window anchor positions over the study area, with coastline |  |
-| `case_straight.png` | 94 | Case panel, straight: history, truth, forecasts, 50 % and 90 % regions | window 11648 (course change < 2 deg, speed change < 5 %, closest to median error); value 1.2; best-model +30 min error 706 m (50 percentile) |
-| `case_turn.png` | 209 | Case panel, turn: history, truth, forecasts, 50 % and 90 % regions | window 13858 (largest course change over the history); value -119.5; best-model +30 min error 687 m (49 percentile) |
-| `case_slowdown.png` | 148 | Case panel, slowdown: history, truth, forecasts, 50 % and 90 % regions | window 22262 (speed at least halved over the history, still moving (value: last/first speed ratio)); value 0.1; best-model +30 min error 73 m (3 percentile) |
-| `case_failure.png` | 120 | Case panel, failure: history, truth, forecasts, 50 % and 90 % regions | window 22311 (largest 30-min error of the best model); value 23669.3; best-model +30 min error 23669 m (100 percentile) |
-| `case_voyage.gif` | 267 | Voyage with the most test windows, one frame per anchor | 24 anchors of voyage 2024-03-23/220099000_0, every model in the case panels |
+| `case_straight.png` | 71 | Case panel, straight: history, truth, forecasts, 50 % and 90 % regions | window 11648 (course change < 2 deg, speed change < 5 %, closest to median error); value 1.2; best-model +30 min error 706 m (50 percentile) |
+| `case_turn.png` | 111 | Case panel, turn: history, truth, forecasts, 50 % and 90 % regions | window 13276 (largest course change of 45 to 120 deg at 8 kn or more, not turning on the spot); value 116.5; best-model +30 min error 7653 m (97 percentile) |
+| `case_slowdown.png` | 105 | Case panel, slowdown: history, truth, forecasts, 50 % and 90 % regions | window 22262 (speed at least halved over the history, still moving (value: last/first speed ratio)); value 0.1; best-model +30 min error 73 m (3 percentile) |
+| `case_failure.png` | 94 | Case panel, failure: history, truth, forecasts, 50 % and 90 % regions | window 22311 (largest 30-min error of the best model); value 23669.3; best-model +30 min error 23669 m (100 percentile) |
+| `case_voyage.gif` | 269 | Voyage with the most test windows, one frame per anchor | 24 anchors of voyage 2024-03-23/220099000_0, every model in the case panels |
 
 ## Case windows
 
@@ -38,7 +38,7 @@ Ranked by the 30-min error of the best model at +30 min (`lstm`). The indices ar
 | Case | Window index | Rule | Value | Error at +30 min (m) | Error percentile |
 |---|---:|---|---:|---:|---:|
 | straight | 11648 | course change < 2 deg, speed change < 5 %, closest to median error | 1.24 | 706 | 50 |
-| turn | 13858 | largest course change over the history | -119.50 | 687 | 49 |
+| turn | 13276 | largest course change of 45 to 120 deg at 8 kn or more, not turning on the spot | 116.50 | 7653 | 97 |
 | slowdown | 22262 | speed at least halved over the history, still moving (value: last/first speed ratio) | 0.13 | 73 | 3 |
 | failure | 22311 | largest 30-min error of the best model | 23669.27 | 23669 | 100 |
 
