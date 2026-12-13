@@ -181,3 +181,59 @@ def test_gaussian_nll_is_minimal_at_the_mean() -> None:
     at_mean = b.gaussian_nll(mu, cov, mu)
     off_mean = b.gaussian_nll(mu, cov, mu + 2.0)
     assert off_mean > at_mean
+
+
+def _noisy_copy(X: np.ndarray, sigma_m: float, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    out = X.copy()
+    out[..., 0:2] += (rng.normal(scale=sigma_m, size=out[..., 0:2].shape) / 1000.0).astype(
+        np.float32
+    )
+    return out
+
+
+def _random_windows(n: int, seed: int) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    sog = rng.uniform(6.0, 14.0, size=n)
+    omega = rng.normal(scale=0.5, size=n)
+    return _synthetic(sog, omega)
+
+
+def test_kalman_predict_shapes_and_straight_track_error() -> None:
+    d = _synthetic(np.array([10.0, 14.0]), np.zeros(2))
+    kf = b.KalmanCV()
+    pred = kf.predict(d["X_seq"], T=T)
+    assert pred.mu.shape == (2, T, 2)
+    assert pred.cov.shape == (2, T, 2, 2)
+    assert np.max(_err_m(pred.mu, d["Y"])) < 5.0
+
+
+def test_kalman_covariance_is_pd_and_trace_grows_with_horizon() -> None:
+    d = _random_windows(50, seed=1)
+    pred = b.KalmanCV(q=1e-2, r=100.0).predict(_noisy_copy(d["X_seq"], 30.0, seed=2), T=T)
+    eig_min = np.linalg.eigvalsh(pred.cov).min()
+    assert eig_min > 0.0
+    trace = np.trace(pred.cov, axis1=-2, axis2=-1)  # (N, T)
+    assert np.all(np.diff(trace, axis=1) >= -1e-6)
+    assert np.all(trace[:, -1] > trace[:, 0])
+
+
+def test_kalman_fit_prefers_smaller_r_on_clean_than_noisy_data() -> None:
+    d = _random_windows(300, seed=3)
+    q_grid = np.logspace(-4, 0, 5)
+    r_grid = np.logspace(0, 4, 9)
+    clean = b.KalmanCV().fit(d["X_seq"], d["Y"], q_grid, r_grid)
+    noisy = b.KalmanCV().fit(_noisy_copy(d["X_seq"], 30.0, seed=4), d["Y"], q_grid, r_grid)
+    assert clean.r < noisy.r
+    assert np.isfinite(clean.nll_) and np.isfinite(noisy.nll_)
+
+
+def test_kalman_params_round_trip_through_dict() -> None:
+    kf = b.KalmanCV(q=0.03, r=250.0)
+    kf.nll_ = 1.5
+    restored = b.KalmanCV.from_dict(kf.to_dict())
+    assert (restored.q, restored.r, restored.dt) == (0.03, 250.0, 60.0)
+    d = _synthetic(np.array([12.0]), np.array([1.0]))
+    np.testing.assert_allclose(
+        restored.predict(d["X_seq"]).mu, kf.predict(d["X_seq"]).mu, rtol=1e-12
+    )

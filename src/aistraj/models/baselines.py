@@ -145,3 +145,145 @@ def gaussian_nll(mu: np.ndarray, cov: np.ndarray, y: np.ndarray) -> float:
     logdet = 2.0 * np.sum(np.log(np.diagonal(chol, axis1=-2, axis2=-1)), axis=-1)
     nll = 0.5 * (quad + logdet + 2.0 * np.log(2.0 * np.pi))
     return float(np.mean(nll))
+
+
+class KalmanCV:
+    """Constant-velocity Kalman filter in the heading frame, vectorised over windows.
+
+    State ``[x, y, vx, vy]`` in metres and m/s, one filter per window. Dynamics are
+    constant velocity over ``dt`` = 60 s. The process noise is the white-noise-acceleration
+    model with spectral density ``q`` (m^2/s^3), so per axis
+    Q = q [[dt^3/3, dt^2/2], [dt^2/2, dt]] acting on (position, velocity). Measurements
+    are the positions with isotropic noise variance ``r`` (m^2).
+
+    Initialisation uses the oldest history point: its position, and its velocity from the
+    SOG and relative COG. The covariance is large (``init_pos_var``, ``init_vel_var``).
+    The filter then runs predict-update over the remaining history points, and forecasts
+    by predicting forward without updates.
+
+    ``fit`` grid-searches ``q`` and ``r`` for the highest mean Gaussian likelihood of the
+    training targets over every forecast step (ADR 0009).
+    """
+
+    def __init__(
+        self,
+        q: float = 1e-2,
+        r: float = 100.0,
+        dt: float = STEP_S,
+        init_pos_var: float = 1e6,
+        init_vel_var: float = 100.0,
+    ) -> None:
+        if q <= 0 or r <= 0:
+            raise ValueError("q and r must be positive")
+        self.q = float(q)
+        self.r = float(r)
+        self.dt = float(dt)
+        self.init_pos_var = float(init_pos_var)
+        self.init_vel_var = float(init_vel_var)
+        self.nll_: float | None = None
+        self.grid_results_: list[tuple[float, float, float]] = []
+
+    # Model matrices (4 states). Index order is [x, y, vx, vy].
+    def _transition(self) -> np.ndarray:
+        dt = self.dt
+        return np.array(
+            [[1.0, 0.0, dt, 0.0], [0.0, 1.0, 0.0, dt], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+        )
+
+    def _process_noise(self) -> np.ndarray:
+        dt = self.dt
+        block = self.q * np.array([[dt**3 / 3.0, dt**2 / 2.0], [dt**2 / 2.0, dt]])
+        Q = np.zeros((4, 4))
+        Q[np.ix_([0, 2], [0, 2])] = block  # x with vx
+        Q[np.ix_([1, 3], [1, 3])] = block  # y with vy
+        return Q
+
+    def _initial_state(self, X_seq: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        first = X_seq[:, 0, :]
+        speed = first[:, 2] * 10.0 * KN_TO_MS
+        delta = np.arctan2(first[:, 3], first[:, 4])
+        n = X_seq.shape[0]
+        x = np.empty((n, 4))
+        x[:, 0] = first[:, 0] * 1000.0
+        x[:, 1] = first[:, 1] * 1000.0
+        x[:, 2] = speed * np.cos(delta)
+        x[:, 3] = -speed * np.sin(delta)
+        P = np.zeros((n, 4, 4))
+        P[:, [0, 1], [0, 1]] = self.init_pos_var
+        P[:, [2, 3], [2, 3]] = self.init_vel_var
+        return x, P
+
+    def predict(self, X_seq: np.ndarray, T: int = 30) -> Prediction:
+        """Filter the history of each window, then forecast ``T`` minutes ahead."""
+        X = np.asarray(X_seq, dtype=np.float64)
+        F = self._transition()
+        Q = self._process_noise()
+        R = self.r * np.eye(2)
+        x, P = self._initial_state(X)
+
+        def predict_step(x: np.ndarray, P: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            x = x @ F.T
+            P = F @ P @ F.T + Q
+            return x, P
+
+        for i in range(1, X.shape[1]):
+            x, P = predict_step(x, P)
+            z = X[:, i, 0:2] * 1000.0
+            S = P[:, :2, :2] + R  # (N, 2, 2) innovation covariance
+            K = P[:, :, :2] @ np.linalg.inv(S)  # (N, 4, 2) Kalman gain
+            x = x + (K @ (z - x[:, :2])[..., None])[..., 0]
+            P = P - K @ P[:, :2, :]
+            P = 0.5 * (P + np.swapaxes(P, -1, -2))
+
+        n = X.shape[0]
+        mu = np.empty((n, T, 2))
+        cov = np.empty((n, T, 2, 2))
+        for k in range(T):
+            x, P = predict_step(x, P)
+            mu[:, k] = x[:, :2]
+            cov[:, k] = P[:, :2, :2]
+        return Prediction(mu=mu, cov=cov)
+
+    def fit(
+        self, X_seq: np.ndarray, Y: np.ndarray, q_grid: np.ndarray, r_grid: np.ndarray
+    ) -> KalmanCV:
+        """Set ``q`` and ``r`` to the grid point with the lowest mean NLL on ``Y``."""
+        Y = np.asarray(Y, dtype=np.float64)
+        T = Y.shape[1]
+        results: list[tuple[float, float, float]] = []
+        for q in np.asarray(q_grid, dtype=np.float64):
+            for r in np.asarray(r_grid, dtype=np.float64):
+                model = KalmanCV(
+                    q=q,
+                    r=r,
+                    dt=self.dt,
+                    init_pos_var=self.init_pos_var,
+                    init_vel_var=self.init_vel_var,
+                )
+                pred = model.predict(X_seq, T=T)
+                results.append((float(q), float(r), gaussian_nll(pred.mu, pred.cov, Y)))
+        q_best, r_best, nll_best = min(results, key=lambda item: item[2])
+        self.q, self.r, self.nll_ = q_best, r_best, nll_best
+        self.grid_results_ = results
+        return self
+
+    def to_dict(self) -> dict[str, float | str]:
+        return {
+            "model": "kalman_cv",
+            "q": self.q,
+            "r": self.r,
+            "dt_s": self.dt,
+            "init_pos_var": self.init_pos_var,
+            "init_vel_var": self.init_vel_var,
+            "nll": self.nll_ if self.nll_ is not None else float("nan"),
+        }
+
+    @classmethod
+    def from_dict(cls, params: dict[str, float | str]) -> KalmanCV:
+        return cls(
+            q=float(params["q"]),
+            r=float(params["r"]),
+            dt=float(params.get("dt_s", STEP_S)),
+            init_pos_var=float(params.get("init_pos_var", 1e6)),
+            init_vel_var=float(params.get("init_vel_var", 100.0)),
+        )
