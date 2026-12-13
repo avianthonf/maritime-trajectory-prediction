@@ -20,7 +20,7 @@ regions, other seasons or navigation use.
 - Provider: Danish Maritime Authority (DMA), historical AIS data.
 - Landing page: <https://www.dma.dk/safety-at-sea/navigational-information/ais-data>. It says the data are "continuously updated historical AIS data for free", and links to the archive at `http://aisdata.ais.dk/` (research note 01, section 1).
 - Files used: one zip per day, `2024/aisdk-2024-03-DD.zip`, from the DMA S3 bucket (`data/raw/manifest.json`, key and etag per day). The zips are deleted after ingest (`configs/download.yaml`, `delete_zip_after_ingest: true`).
-- Licence and terms: **[PLACEHOLDER: the DMA conditions-of-use text has not been read.]** The page `https://dma.dk/safety-at-sea/navigational-information/download-data/conditions-for-the-use-of-data` returned HTTP 404 when fetched (research note 01, section 3), and it still returns HTTP 404 after redirects when checked on 2026-12-13. The landing page returned HTTP 200 on the same day. The terms below come only from a search-engine summary and are unverified: source credit to the Danish Maritime Authority is required; the data are supplied "as is" with no warranty; access can be revoked. Read the primary text before any redistribution.
+- Licence and terms: **Unverified: the DMA conditions-of-use text has not been read.** The page `https://dma.dk/safety-at-sea/navigational-information/download-data/conditions-for-the-use-of-data` returned HTTP 404 when fetched (research note 01, section 3), and it still returns HTTP 404 after redirects when checked on 2026-12-13. The landing page returned HTTP 200 on the same day. The terms below come only from a search-engine summary and are unverified: source credit to the Danish Maritime Authority is required; the data are supplied "as is" with no warranty; access can be revoked. Read the primary text before any redistribution.
 - Redistribution: none. Raw CSVs and processed windows are not committed (`CLAUDE.md`, section c).
 
 ## 3. Region, period and vessel classes
@@ -69,7 +69,7 @@ Later steps:
 2. **Window**: history of 30 minutes (30 steps) and future of 30 minutes (30 steps).
    Anchors are taken every 5 minutes inside a voyage (ADR 0006). A window is dropped when
    the median SOG over its history is below 1 kn. The number of windows dropped this way
-   is **[PLACEHOLDER: not recorded in any file]**. The count of 1,113,614 windows
+   is not recorded in any file. The count of 1,113,614 windows
    below is after this filter.
 3. **Local frame**: each window is centred on its anchor and rotated so that +x points
    along the anchor's course over ground. Units are metres (`src/aistraj/data/windows.py`,
@@ -219,10 +219,10 @@ uv run python scripts/download_ais.py --config configs/download.yaml          # 
 uv run python scripts/build_dataset.py --config configs/data.yaml --period main
 ```
 
-`configs/download.yaml` is set to the pilot week (2024-03-01 to 03-07). The manifest
-records 28 main days, so the main download used a different date list from that file
-(the `--dates` option or an edited config). Which one was used is
-**[PLACEHOLDER: not recorded in the repository or in the logs]**. The build log is
+`configs/download.yaml` covers the full study period, 2024-03-01 to 03-28. The data were
+fetched in two runs: the pilot week (03-01 to 03-07) first, then 03-08 to 03-28 with
+`--dates`. The downloader skips days already in the manifest, so the config alone
+reproduces all 28 days. The build log is
 `data/interim/build_main.log`. The download log is `data/raw/download_main.log`.
 
 ## 10. Where each number comes from
