@@ -247,6 +247,25 @@ def test_resolve_config_rejects_unknown_keys_and_bad_loss() -> None:
         L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "loss": "huber"})
 
 
+def test_select_metric_defaults_to_val_ade_and_rejects_unknown() -> None:
+    cfg = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    assert cfg["select_metric"] == "val_ade"
+    with pytest.raises(ValueError):
+        L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "select_metric": "val_mse"})
+
+
+def test_best_epoch_follows_select_metric(tmp_path) -> None:
+    # With the NLL loss the default selection is val_ade, so the best epoch is the one with
+    # the lowest ADE in metrics.csv, not the lowest NLL.
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "select"
+    summary = L.train(_cfg(data, epochs=3), out, build_fn=build_dummy)
+    assert summary["best_metric_name"] == "val_ade"
+    ades = [float(r["val_ade"]) for r in _rows(out / "metrics.csv")]
+    assert summary["best_metric"] == pytest.approx(min(ades))
+    assert summary["best_epoch"] == ades.index(min(ades))
+
+
 def test_schedules() -> None:
     assert L.lr_at(0, 100, 10, 1.0) == pytest.approx(0.1)
     assert L.lr_at(9, 100, 10, 1.0) == pytest.approx(1.0)

@@ -17,9 +17,10 @@ so an interrupted epoch never leaves duplicate rows.
 
 Loss schedule. The first ``warmup_mse_epochs`` epochs train on MSE of the mean. After
 that the configured loss is used: ``nll``, ``beta_nll`` or ``mse``. Validation always reports
-the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping watches
-``val_nll`` for the probabilistic losses and ``val_ade`` for ``mse``. For the probabilistic
-losses it only starts after the warm-up, since the variance head is untrained before then.
+the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping and the
+choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
+``val_nll``. For the probabilistic losses tracking only starts after the warm-up, since the
+variance head is untrained before then.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from aistraj.models import heads
 from aistraj.train.data import WindowDataset, make_loader, split_path
 
 LOSSES = ("nll", "beta_nll", "mse")
+SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads"})
 EVAL_HORIZONS_MIN = (10, 20, 30)
 
@@ -66,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "epochs": 30,
     "patience": 5,
     "loss": "nll",
+    "select_metric": "val_ade",
     "beta": 0.5,
     "warmup_mse_epochs": 2,
     "tf_start": 0.5,
@@ -97,6 +100,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("config needs data_dir (the directory with <split>.npz files)")
     if out["loss"] not in LOSSES:
         raise ValueError(f"loss must be one of {LOSSES}, got {out['loss']!r}")
+    if out["select_metric"] not in SELECT_METRICS:
+        raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
     if out["patience"] < 1 or out["batch_size"] < 1:
         raise ValueError("patience and batch_size must be at least 1")
     return out
@@ -300,7 +305,7 @@ def train(
     steps_per_epoch = len(train_loader)
     total_steps = cfg["epochs"] * steps_per_epoch
     warmup_steps = cfg["lr_warmup_epochs"] * steps_per_epoch
-    metric_name = "val_ade" if cfg["loss"] == "mse" else "val_nll"
+    metric_name = cfg["select_metric"]
 
     state: dict[str, Any] = {
         "epoch": 0,
