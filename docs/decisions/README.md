@@ -56,3 +56,18 @@ What becomes easier, what becomes harder, and what must be checked later.
 |---|---|---|
 | 0001 | [Orchestration and git workflow](0001-orchestration-and-git-workflow.md) | Accepted |
 | 0002 | [Python tooling](0002-python-tooling.md) | Accepted |
+| 0003 | [Data range and region](0003-data-range-and-region.md) | Accepted |
+| 0004 | [Cleaning thresholds](0004-cleaning-thresholds.md) | Accepted |
+| 0005 | [Resampling interval](0005-resampling-interval.md) | Accepted |
+| 0006 | [Windowing and history](0006-windowing-and-history.md) | Accepted |
+| 0007 | [Coordinate frame and features](0007-coordinate-frame-and-features.md) | Accepted |
+| 0008 | [Train, validation and test splits](0008-train-val-test-splits.md) | Accepted |
+| 0009 | [Baselines](0009-baselines.md) | Accepted |
+| 0010 | [Deep models](0010-deep-models.md) | Accepted |
+| 0011 | [Loss and probabilistic head](0011-loss-and-probabilistic-head.md) | Accepted |
+| 0012 | [Conformal calibration](0012-conformal-calibration.md) | Accepted |
+| 0013 | [Metrics and significance](0013-metrics-and-significance.md) | Accepted |
+| 0014 | [Libraries](0014-libraries.md) | Accepted |
+| 0015 | [Compute plan](0015-compute-plan.md) | Accepted |
+| 0016 | [Transfer learning experiment](0016-transfer-learning-experiment.md) | Accepted |
+| 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Accepted |

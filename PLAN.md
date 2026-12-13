@@ -13,36 +13,41 @@ Owners are subagent roles from `.claude/agents/`. `orchestrator` means the main 
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| environment.md (measured compute, sizing budgets) | writer | in progress | — |
-| CLAUDE.md (operating rules) | writer | in progress | — |
-| Agent definitions (`.claude/agents/`, model haiku) | writer | in progress | — |
-| Python scaffold: uv, ruff, pytest, pre-commit | data-engineer | in progress | — |
-| CI on tiny sample (GitHub Actions, under 5 min) | data-engineer | in progress | — |
-| ADR folder: README, template, ADR 0001-0002 | writer | in progress | — |
-| PLAN.md | writer | in progress | — |
+| environment.md (measured compute, sizing budgets) | writer | done | #2 |
+| CLAUDE.md (operating rules) | writer | done | #2 |
+| Agent definitions (`.claude/agents/`, model haiku) | writer | done | #2 |
+| Python scaffold: uv, ruff, pytest, pre-commit | data-engineer | done | #1 |
+| CI on tiny sample (GitHub Actions, under 5 min) | data-engineer | done | #1 |
+| ADR folder: README, template, ADR 0001-0002 | writer | done | #2 |
+| PLAN.md | writer | done | #2 |
+
+Note: CI runs locally until GitHub billing is fixed (ADR 0017). GitHub Actions jobs on this
+private repository are not starting, so the orchestrator runs the same commands
+(`uv sync --frozen`, ruff check, ruff format check, `pytest -m "not slow"`) before every merge
+and records the result on the pull request. The workflow stays in place.
 
 ## Phase 1: Research
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Research note: dataset (DMA AIS, format, licence, sizes) | researcher | in progress | — |
-| Research note: prior work on vessel trajectory prediction | researcher | in progress | — |
-| Research note: reusable code | researcher | in progress | — |
-| Research note: uncertainty methods (NLL head, conformal, MC dropout, ensembles) | researcher | in progress | — |
-| Research note: visualisation | researcher | in progress | — |
-| SUMMARY.md (synthesis of the five notes, decisions to take) | orchestrator | todo | — |
+| Research note: dataset (DMA AIS, format, licence, sizes) | researcher | done | — |
+| Research note: prior work on vessel trajectory prediction | researcher | done | — |
+| Research note: reusable code | researcher | done | — |
+| Research note: uncertainty methods (NLL head, conformal, MC dropout, ensembles) | researcher | done | — |
+| Research note: visualisation | researcher | done | — |
+| SUMMARY.md (synthesis of the five notes, decisions to take) | orchestrator | in progress (this PR) | — |
 
 ## Phase 2: Data pipeline
 
 | Task | Owner | Status | PR |
 |---|---|---|---|
-| Scripted resumable download with checksums | data-engineer | todo | — |
-| Cleaning (invalid positions, speeds, duplicates) | data-engineer | todo | — |
-| Voyage splitting | data-engineer | todo | — |
-| Resampling | data-engineer | todo | — |
-| Windowing (history and 30-minute target horizon) | data-engineer | todo | — |
-| Local metric frame features | data-engineer | todo | — |
-| Vessel and time split (no vessel in both train and test) | data-engineer | todo | — |
+| Scripted resumable download with checksums | data-engineer | in progress | — |
+| Cleaning (invalid positions, speeds, duplicates) | data-engineer | in progress | — |
+| Voyage splitting | data-engineer | in progress | — |
+| Resampling | data-engineer | in progress | — |
+| Windowing (history and 30-minute target horizon) | data-engineer | in progress | — |
+| Local metric frame features | data-engineer | in progress | — |
+| Vessel and time split (no vessel in both train and test) | data-engineer | in progress | — |
 | Processed tensors (chunked, cached by config hash) | data-engineer | todo | — |
 | Data card (`docs/data_card.md`) | writer | todo | — |
 | Unit tests on `data/sample/` | data-engineer | todo | — |
