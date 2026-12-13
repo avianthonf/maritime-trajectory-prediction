@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -75,6 +76,33 @@ def test_ship_groups_filter() -> None:
             {k: v for k, v in _synthetic_arrays().items() if k != "ship_group"},
             ship_groups=["tanker"],
         )
+
+
+def test_train_fraction_is_seeded_and_applied_after_ship_groups() -> None:
+    arrays = _synthetic_arrays()  # 32 cargo, 16 tanker, 16 fishing: 48 cargo+tanker
+    a = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=3)
+    b = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=3)
+    c = WindowDataset(arrays, ship_groups=["cargo", "tanker"], train_fraction=0.5, seed=4)
+    assert len(a) == 24
+    assert torch.equal(a.x_seq, b.x_seq)
+    assert not torch.equal(a.x_seq, c.x_seq)
+    assert len(WindowDataset(arrays, train_fraction=1.0)) == 64
+    with pytest.raises(ValueError, match="train_fraction"):
+        WindowDataset(arrays, train_fraction=0.0)
+
+
+def test_train_fraction_is_hashed_only_once_set() -> None:
+    base = {"name": "a", "data_dir": "d", "model": {"name": "m"}}
+    unset = L.run_config_hash(L.resolve_config(base))
+    # An earlier config (no train_fraction key) keeps the hash it had before the key existed.
+    legacy = {k: v for k, v in L.resolve_config(base).items() if k != "train_fraction"}
+    legacy_hash = hashlib.sha256(
+        json.dumps(
+            {k: v for k, v in legacy.items() if k not in L.RUN_CONTROL_KEYS}, sort_keys=True
+        ).encode()
+    ).hexdigest()[:12]
+    assert unset == legacy_hash
+    assert L.run_config_hash(L.resolve_config(dict(base, train_fraction=0.1))) != unset
 
 
 def test_dataset_loads_from_npz(tmp_path) -> None:

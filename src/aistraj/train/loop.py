@@ -56,6 +56,9 @@ LOSSES = ("nll", "beta_nll", "mse", "ade", "huber")
 ROBUST_LOSSES = ("ade", "huber")
 SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
+# Keys added after runs existed. They leave the hash when unset, so the hash of every
+# earlier config stays the same. Once set, they are hashed like any other key.
+HASH_OPTIONAL_UNSET = frozenset({"train_fraction"})
 _DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
 EVAL_HORIZONS_MIN = (10, 20, 30)
 
@@ -70,6 +73,7 @@ DEFAULTS: dict[str, Any] = {
     "history_min": None,
     "max_windows": None,
     "ship_groups": None,
+    "train_fraction": None,  # seeded subsample of the filtered train windows (ADR 0016)
     "model": {"name": None, "kwargs": {}},
     "batch_size": 256,
     "lr": 1e-3,
@@ -116,6 +120,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"loss must be one of {LOSSES}, got {out['loss']!r}")
     if out["select_metric"] not in SELECT_METRICS:
         raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
+    if out["train_fraction"] is not None and not 0.0 < float(out["train_fraction"]) <= 1.0:
+        raise ValueError("train_fraction must be in (0, 1] or null")
     if out["patience"] < 1 or out["batch_size"] < 1:
         raise ValueError("patience and batch_size must be at least 1")
     if not isinstance(out["device"], str) or not _DEVICE_SPEC.fullmatch(out["device"]):
@@ -144,7 +150,11 @@ def resolve_device(spec: str | torch.device) -> torch.device:
 
 def run_config_hash(cfg: Mapping[str, Any]) -> str:
     """12-character sha256 of the config without the run control fields."""
-    key = {k: v for k, v in cfg.items() if k not in RUN_CONTROL_KEYS}
+    key = {
+        k: v
+        for k, v in cfg.items()
+        if k not in RUN_CONTROL_KEYS and not (k in HASH_OPTIONAL_UNSET and v is None)
+    }
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -353,6 +363,7 @@ def train(
         max_windows=cfg["max_windows"],
         seed=cfg["seed"],
         ship_groups=cfg["ship_groups"],
+        train_fraction=cfg["train_fraction"],
     )
     val_ds = WindowDataset(
         split_path(data_dir, cfg["val_split"]),
