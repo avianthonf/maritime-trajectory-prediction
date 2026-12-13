@@ -154,3 +154,108 @@ def test_plot_coastline_sets_latitude_aspect():
     coastline.plot_coastline(ax)
     assert ax.get_aspect() == pytest.approx(1.0 / np.cos(np.radians(56.5)))
     plt.close(fig)
+
+
+# --- synthetic forecasts shared by the map, figure and animation tests -------------------
+
+from aistraj.data.windows import windows_to_latlon  # noqa: E402
+from aistraj.eval.conformal import ConformalCalibrator  # noqa: E402
+from aistraj.viz.style import MODEL_KEYS  # noqa: E402
+
+T_STEPS = 30
+H_STEPS = 30
+
+
+def _synthetic_forecasts(seed: int = 0, n_cal: int = 300):
+    """Return (calibrator, models) where models maps keys to (mu, cov) in heading frame.
+
+    The truth is a straight course at 4 m/s. Each model is the truth plus a bias and noise,
+    with a covariance that grows with the horizon. The calibrator is fitted on separate
+    synthetic windows, so the thresholds are finite.
+    """
+    rng = np.random.default_rng(seed)
+    steps = np.arange(1, T_STEPS + 1, dtype=np.float64)
+    truth_xy = np.stack([4.0 * 60.0 * steps, np.zeros_like(steps)], axis=-1)  # (T, 2)
+
+    def cov_for(scale: float) -> np.ndarray:
+        var = (scale * np.sqrt(steps)) ** 2  # grows with the horizon
+        return np.stack([np.diag([v, v / 4.0]) for v in var])  # (T, 2, 2)
+
+    cov_cal = np.broadcast_to(cov_for(30.0), (n_cal, T_STEPS, 2, 2)).copy()
+    L = np.linalg.cholesky(cov_cal[0])  # identical covariance per step, shape (T,2,2)
+    z = rng.standard_normal((n_cal, T_STEPS, 2))
+    noise = np.einsum("tij,ntj->nti", L, z)
+    mu_cal = np.zeros((n_cal, T_STEPS, 2))
+    Y_cal = mu_cal + noise
+    cal = ConformalCalibrator(levels=(0.5, 0.9)).fit(mu_cal, cov_cal, Y_cal)
+
+    models = {}
+    for k, key in enumerate(MODEL_KEYS):
+        if key in ("observed", "truth"):
+            continue
+        bias = np.array([0.0, 20.0 * k])
+        mu = truth_xy + bias + rng.standard_normal((T_STEPS, 2)) * 5.0 * (1 + k % 3)
+        models[key] = (mu, cov_for(30.0 + 5.0 * k))
+    return cal, models, truth_xy
+
+
+def _synthetic_case(name: str, models: list[str], seed: int = 0, cog0: float = 45.0):
+    """A case dict in the format documented in ``aistraj.viz.maps``."""
+    cal, fitted, truth_xy = _synthetic_forecasts(seed)
+    lat0, lon0 = 56.0, 10.5
+    lat_t, lon_t = windows_to_latlon(
+        truth_xy[None], np.array([lat0]), np.array([lon0]), np.array([cog0])
+    )
+    hist_s = np.arange(-H_STEPS + 1, 1, dtype=np.float64)
+    hist_xy = np.stack([4.0 * 60.0 * hist_s, np.zeros_like(hist_s)], axis=-1)
+    lat_h, lon_h = windows_to_latlon(
+        hist_xy[None], np.array([lat0]), np.array([lon0]), np.array([cog0])
+    )
+    predictions = {}
+    for key in models:
+        mu, cov = fitted[key]
+        lat_p, lon_p = windows_to_latlon(
+            mu[None], np.array([lat0]), np.array([lon0]), np.array([cog0])
+        )
+        predictions[key] = {
+            "lat": lat_p[0],
+            "lon": lon_p[0],
+            "cov": cov,
+            "thresholds": cal.regions(mu[None], cov[None]),
+        }
+    return {
+        "name": name,
+        "hist_lat": lat_h[0],
+        "hist_lon": lon_h[0],
+        "truth_lat": lat_t[0],
+        "truth_lon": lon_t[0],
+        "cog0": cog0,
+        "predictions": predictions,
+    }
+
+
+# --- forecast map ------------------------------------------------------------------------
+
+
+def test_forecast_map_writes_self_contained_html(tmp_path):
+    from aistraj.viz import maps
+
+    keys = ["stay_still", "cv", "gru", "transformer"]
+    cases = [_synthetic_case("case-a", keys, seed=1), _synthetic_case("case-b", keys, seed=2)]
+    out = maps.forecast_map(cases, keys, tmp_path / "map.html")
+    html = out.read_text()
+    for label in ("Stay still", "Constant velocity", "GRU seq2seq", "Transformer"):
+        assert label in html
+    assert "control.layers" in html  # folium LayerControl JavaScript
+    assert "+10 min" in html and "+30 min" in html
+    assert "km2" in html
+    assert out.stat().st_size < 1_000_000
+
+
+def test_forecast_map_stays_under_1mb_for_six_cases(tmp_path):
+    from aistraj.viz import maps
+
+    keys = ["cv", "ctrv", "kalman", "gru", "lstm", "transformer", "ensemble", "stay_still"]
+    cases = [_synthetic_case(f"c{i}", keys, seed=i, cog0=30.0 * i) for i in range(6)]
+    out = maps.forecast_map(cases, keys, tmp_path / "six.html")
+    assert out.stat().st_size < 1_000_000

@@ -21,6 +21,7 @@ __all__ = [
     "cone_polygon",
     "ellipse_latlon",
     "polygon_area_km2",
+    "prediction_regions",
     "region_for",
 ]
 
@@ -152,3 +153,37 @@ def cone_polygon(polygons) -> np.ndarray:
         xy = np.asarray(hull.coords)
     lat, lon = local_to_latlon(xy[:, 0], xy[:, 1], lat0, lon0)
     return np.column_stack([np.atleast_1d(lat), np.atleast_1d(lon)])
+
+
+def prediction_regions(
+    lat,
+    lon,
+    cov,
+    thresholds: dict[float, object],
+    cog0_deg: float,
+    steps: tuple[int, ...] = (9, 19, 29),
+    n: int = 72,
+) -> dict[float, dict[int, np.ndarray | None]]:
+    """Region polygons for one forecast, per level and per step index.
+
+    ``lat`` and ``lon`` have shape (T,) and are the predicted track. ``cov`` is (T, 2, 2) in
+    heading-frame m^2, or None for a point forecaster (circles). ``thresholds`` maps each level
+    to a (T,) array, as returned by ``ConformalCalibrator.regions``. ``steps`` are zero-based
+    step indices: step k is the position at +(k+1) minutes, so the default (9, 19, 29) gives
+    +10, +20 and +30 minutes. A region whose threshold is infinite is returned as None.
+    """
+    kind = "euclidean" if cov is None else "mahalanobis"
+    out: dict[float, dict[int, np.ndarray | None]] = {}
+    for level, thr in thresholds.items():
+        thr_arr = np.asarray(thr, dtype=np.float64)
+        per_step: dict[int, np.ndarray | None] = {}
+        for s in steps:
+            cov_s = None if cov is None else np.asarray(cov, dtype=np.float64)[s]
+            try:
+                per_step[s] = region_for(
+                    (lat[s], lon[s]), cov_s, thr_arr[s], kind, cog0_deg=cog0_deg, n=n
+                )
+            except ValueError:
+                per_step[s] = None
+        out[float(level)] = per_step
+    return out
