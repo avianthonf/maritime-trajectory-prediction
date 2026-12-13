@@ -1,0 +1,58 @@
+# Architecture and process decisions (ADRs)
+
+Every non-trivial choice in this project gets an Architecture Decision Record (ADR).
+An ADR records the context, the options that were considered, the decision, why it was
+made, and what follows from it. ADRs are short and are never rewritten to hide an earlier
+decision: a changed decision gets a new ADR that marks the old one as "Superseded by NNNN".
+
+## File naming
+
+`docs/decisions/NNNN-short-title.md`, where `NNNN` is the next four-digit number and the
+title is lower-case with hyphens. Numbers are never reused.
+
+## Status values
+
+- **Proposed**: written, not yet in force.
+- **Accepted**: in force.
+- **Superseded by NNNN**: replaced by a later ADR. Keep the file.
+
+## Template
+
+Copy this block into a new file and fill it in:
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed
+- Date: YYYY-MM-DD
+
+## Context
+
+What situation or constraint forces a choice? Link the measured numbers or documents that
+matter, for example `docs/environment.md`.
+
+## Options considered
+
+1. **Option A**: one-line description. Link: <https://...>
+2. **Option B**: one-line description. Link: <https://...>
+3. **Option C**: one-line description. Link: <https://...>
+
+## Decision
+
+The option chosen, stated in one or two sentences.
+
+## Why
+
+The reasons, tied to the context. Say what was traded away.
+
+## Consequences
+
+What becomes easier, what becomes harder, and what must be checked later.
+```
+
+## Index
+
+| Number | Title | Status |
+|---|---|---|
+| 0001 | [Orchestration and git workflow](0001-orchestration-and-git-workflow.md) | Accepted |
+| 0002 | [Python tooling](0002-python-tooling.md) | Accepted |
