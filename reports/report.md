@@ -3,7 +3,7 @@ title: "Short-horizon vessel trajectory prediction from AIS data, with calibrate
 subtitle: "PAAML506 Deep Learning, VIT MSc AI/ML, problem P02"
 author: "avianthonf"
 date: "13 December 2026"
-status: "DRAFT. Results sections are pending model training and evaluation."
+status: "Final."
 ---
 
 # 1. Abstract
@@ -334,7 +334,7 @@ The checks are from `CLAUDE.md`, section (h). They are reported as in `reports/R
 | 3. Conformal coverage within 5 points of nominal | Largest deviation 6.00 points (CV). CTRV 5.36, Kalman 5.48, stay still 3.90, LSTM 3.46, GRU 3.14, Transformer 2.40 | Fail |
 | 4. No vessel shared between splits | 0 shared MMSI across train, calibration, test and validation (early stopping) | Pass |
 
-Check 3 fails for the baselines and for stay still, and the deep models are within 3.5 points. The conformal guarantee is marginal and assumes that calibration and test windows are exchangeable. The likely cause is that the calibration days (2024-03-19 to 03-22) are easier than the test days (2024-03-23 to 03-28). The CV mean error at +10 minutes is about 283 m on calibration against 418 m on test. [UNSOURCED: the 283 m figure is not in `reports/RESULTS.md` or the results CSVs. Add its source before release.]
+Check 3 fails for the baselines and for stay still, and the deep models are within 3.5 points. The conformal guarantee is marginal and assumes that calibration and test windows are exchangeable. The likely cause is that the calibration days (2024-03-19 to 03-22) are easier than the test days (2024-03-23 to 03-28). The CV mean error at +10 minutes is 283.3 m on calibration against 418.9 m on test, from the per-split table in `docs/data_card.md`, section 6.2. That table uses the data card's own CV distance, so it differs slightly from the 418 m haversine value in `reports/RESULTS.md`.
 
 # 8. Ablations
 
@@ -368,7 +368,7 @@ Mean test error in metres on the full test set. The last column is the arm minus
 
 ## 8.3 Transfer
 
-The transfer arms are evaluated on the passenger test windows: 3,797 windows from 8 vessels. [CHECK: the drafting brief describes this subset as passenger plus HSC. These counts equal the passenger row of the ship-group breakdown in `reports/RESULTS.md`, and Section 4.6 says the test split has no HSC windows. Confirm the subset before release.] The pretrained model is trained on cargo and tanker vessels. The fine-tuned model starts from it and is trained on 10% of the target data. The scratch model is trained on the same 10% without pretraining.
+The test split has passenger vessels only: no HSC vessel is in test (Section 4.6). The transfer arms are therefore evaluated on 3,797 passenger test windows from 8 vessels. With so few vessels the intervals are wide, and the comparison is fragile, so the transfer results are exploratory. The pretrained model is trained on cargo and tanker vessels. The fine-tuned model starts from it and is trained on 10% of the target data. The scratch model is trained on the same 10% without pretraining.
 
 | Model | +10 min | +20 min | +30 min | 50% conformal coverage at +10 / +20 / +30 min (%) |
 |---|---:|---:|---:|---|
@@ -381,7 +381,7 @@ The transfer arms are evaluated on the passenger test windows: 3,797 windows fro
 
 Fine-tuning helps at +30 minutes: 2,886 m against 3,231 m from scratch, which is 10.7% lower. At +20 minutes it is 2.5% lower (1,591 m against 1,631 m). At +10 minutes it is 0.8% higher (688 m against 683 m). Fine-tuned models are 17.5%, 37.2% and 36.1% below CV at +10, +20 and +30 minutes. The pretrained model without fine-tuning is worse than the scratch model at +30 minutes (4,354 m against 3,231 m) and close to CV at that horizon (4,515 m).
 
-The 50% level is missed for this subset. The transfer arms are 15.6 to 26.6 points below the nominal 50% coverage. CV is 23.9 to 26.9 points below, and CTRV is 21.2 to 24.3 points below. Stay still is 11.8 to 11.9 points above nominal. At the 90% level, the transfer arms are within 5.7 points of nominal (`reports/results/transfer/coverage.csv`). This is consistent with a group shift between the calibration split and the passenger windows, which the conformal guarantee does not cover.
+The 50% level is missed for this subset (`reports/results/transfer/coverage.csv`). The transfer arms are 15.6 to 26.6 points below the nominal 50% coverage. CV is 23.9 to 26.9 points below, and CTRV is 21.2 to 24.3 points below. Stay still is 11.8 to 11.9 points above nominal. At the 90% level, the transfer arms are within 5.7 points of nominal (`reports/results/transfer/coverage.csv`). This is consistent with a group shift between the calibration split and the passenger windows, which the conformal guarantee does not cover.
 
 ## 8.4 Summary
 
@@ -395,13 +395,13 @@ The gains are in the mean, and the median changes less. At +10 minutes the mean 
 
 ## 9.2 Large errors and data quality
 
-The windows with the largest errors need to be read individually. Window 22311 has the largest 30-minute error of the best model, at 23,669 m. Window 25397 is a case of reported SOG below 1 kn at the anchor while the last five minutes moved above 5 kn. The best model's +30-minute error there is 6,151 m, at the 95th error percentile. Window 13276 is a turn at 8 kn or more with the reported SOG matching the track. Its best-model +30-minute error is 7,653 m, at the 97th percentile (`reports/figures/README.md`).
+The windows with the largest errors need to be read individually. Window 22311 has the largest 30-minute error of the best model, at 23,669 m. Window 25397 is a case of reported SOG below 1 kn at the anchor while the last five minutes moved above 5 kn. The best model's +30-minute error there is 6,151 m, at the 95th error percentile. Window 13276 is a vessel that stops at the anchor, with reported SOG of 0.48 kn matching the track, and then leaves at about 9 to 10 kn. Its best-model +30-minute error is 7,653 m, at the 97th percentile (`reports/figures/README.md`).
 
 The SOG mismatch is rare: 148 of 37,099 test windows (0.40%) have it. The models take the reported SOG as an input, so an incorrect SOG value moves the forecast. The cleaning rules in Section 4.3 do not test reported SOG against the track.
 
 ## 9.3 Baselines
 
-The Kalman filter is worse than CV at every horizon (+26, +37 and +44 m). Its fitted measurement noise, r = 1.78, is an interior point of the grid stored with the run (0.01 to 10,000, nine log-spaced values, in `runs/kalman_main/kalman.json`), so the grid edge does not limit this fit. The grid in `scripts/fit_kalman.py` is different (1 to 10,000, eight values). [CHECK: confirm which grid produced the reported fit, and make the script and the run agree.] The raw Gaussian of the Kalman filter covers 79.7 to 82.9% at the nominal 50% level, so its raw regions are too wide, and calibration shrinks them. CTRV is also worse than CV, by 101 to 462 m. We did not tune the baselines further.
+The Kalman filter is worse than CV at every horizon (+26, +37 and +44 m). Its fitted process noise, q = 0.0052, and measurement noise, r = 1.78, are interior points of the grid stored with the run (q from 0.0001 to 1 and r from 0.01 to 10,000, in `runs/kalman_main/kalman.json`). The reported fit used that stored grid. The r grid in `scripts/fit_kalman.py` is different (eight values from 1 to 10,000), so the script and the stored run do not agree on r. The raw Gaussian of the Kalman filter covers 79.7 to 82.9% at the nominal 50% level, so its raw regions are too wide, and calibration shrinks them. CTRV is also worse than CV, by 101 to 462 m. We did not tune the baselines further.
 
 ## 9.4 Transformer and recurrent models
 
@@ -496,7 +496,7 @@ OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_main
 
 The config hash `b8df54efb1b3` and the build commit are recorded in `docs/data_card.md`. The data card's section 10 gives a read-only command for each number. Use the same commit to reproduce a result.
 
-The main evaluation writes to `runs/eval_main_v2`, but `make_results_md.py` reads `reports/results`. [CHECK: copy the main outputs into `reports/results` before the last command, or confirm the path used for the committed `reports/RESULTS.md`. The drafting brief does not state this step.]
+The main evaluation writes to `runs/eval_main_v2`. Its small tables were copied to `reports/results/` (PR #24), and `make_results_md.py` reads that folder. The ablation and transfer tables are in `reports/results/ablations/` and `reports/results/transfer/`.
 
 GPU runs use `docs/gpu.md`. They are not part of this reproduction.
 
