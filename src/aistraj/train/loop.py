@@ -24,8 +24,8 @@ Loss schedule. The first ``warmup_mse_epochs`` epochs train on MSE of the mean. 
 that the configured loss is used: ``nll``, ``beta_nll``, ``mse``, ``ade`` or ``huber``. The
 last two are robust mean losses (ADR 0021): the mean follows a Euclidean-distance or Huber loss
 and sigma and rho follow the NLL of the detached mean, weighted by ``sigma_weight``. Validation
-always reports the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping and the
-choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
+always reports the exact NLL, and ``val_ade`` (mean Euclidean error in metres). Early stopping
+and the choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
 ``val_nll``. For the probabilistic losses tracking only starts after the warm-up, since the
 variance head is untrained before then.
 """
