@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+import pytest  # noqa: E402
 
 from aistraj.viz import style  # noqa: E402
 
@@ -41,3 +42,85 @@ def test_savefig_writes_small_png(tmp_path):
     plt.close(fig)
     assert out.exists()
     assert out.stat().st_size < style.MAX_FIGURE_BYTES
+
+
+# --- geometry -------------------------------------------------------------------------
+
+import numpy as np  # noqa: E402
+
+from aistraj import geo  # noqa: E402
+from aistraj.geo import haversine_m  # noqa: E402
+from aistraj.viz import geometry  # noqa: E402
+
+MU_LAT, MU_LON = 56.0, 10.5
+
+
+def test_ellipse_area_matches_closed_form():
+    cov = np.array([[400.0**2, 0.0], [0.0, 100.0**2]])
+    scale = 1.7
+    poly = geometry.ellipse_latlon(MU_LAT, MU_LON, cov, cog0_deg=30.0, scale=scale, n=72)
+    expected = np.pi * scale**2 * np.sqrt(np.linalg.det(cov)) / 1e6
+    assert geometry.polygon_area_km2(poly) == pytest.approx(expected, rel=0.01)
+
+
+def test_ellipse_area_matches_for_correlated_covariance():
+    cov = np.array([[250.0**2, 90.0**2], [90.0**2, 180.0**2]])
+    poly = geometry.ellipse_latlon(MU_LAT, MU_LON, cov, cog0_deg=200.0, scale=2.1, n=96)
+    expected = np.pi * 2.1**2 * np.sqrt(np.linalg.det(cov)) / 1e6
+    assert geometry.polygon_area_km2(poly) == pytest.approx(expected, rel=0.01)
+
+
+def test_ellipse_long_axis_follows_course():
+    cov = np.diag([400.0**2, 100.0**2])
+    poly = geometry.ellipse_latlon(MU_LAT, MU_LON, cov, cog0_deg=90.0, scale=1.0, n=72)
+    east, north = geometry.latlon_to_local(poly[:, 0], poly[:, 1], MU_LAT, MU_LON)
+    east_extent = np.ptp(east)
+    north_extent = np.ptp(north)
+    # Course 90 (east): the long semi-axis (400 m) is east-west, the short one north-south.
+    assert east_extent > 3.0 * north_extent
+    assert east_extent == pytest.approx(800.0, rel=0.01)
+    assert north_extent == pytest.approx(200.0, rel=0.01)
+
+
+def test_circle_radius_matches_haversine():
+    radius = 350.0
+    ring = geometry.circle_latlon(MU_LAT, MU_LON, radius, n=36)
+    # The sphere (haversine) and the WGS84 ellipsoid differ by about 0.3 % at this latitude,
+    # so the spherical check has a looser tolerance than the ellipsoidal one.
+    d_sphere = haversine_m(MU_LAT, MU_LON, ring[:, 0], ring[:, 1])
+    assert np.allclose(d_sphere, radius, rtol=5e-3)
+    d_wgs84 = geo.geodesic_m(MU_LAT, MU_LON, ring[:, 0], ring[:, 1])
+    assert np.allclose(d_wgs84, radius, rtol=5e-4)
+
+
+def test_cone_contains_every_input_polygon():
+    polys = [
+        geometry.circle_latlon(MU_LAT + 0.001 * k, MU_LON + 0.002 * k, 200.0 + 100.0 * k)
+        for k in range(3)
+    ]
+    hull = geometry.cone_polygon(polys)
+    from shapely.geometry import Polygon
+
+    envelope = Polygon(hull[:, ::-1]).buffer(1e-9)  # shapely uses (lon, lat)
+    for p in polys:
+        for lat, lon in p:
+            assert envelope.contains(_point(lat, lon))
+
+
+def _point(lat, lon):
+    from shapely.geometry import Point
+
+    return Point(lon, lat)
+
+
+def test_region_for_kinds():
+    mu = (MU_LAT, MU_LON)
+    cov = np.diag([300.0**2, 120.0**2])
+    ell = geometry.region_for(mu, cov, 2.146, "mahalanobis", cog0_deg=0.0)
+    assert ell.shape == (72, 2)
+    circ = geometry.region_for(mu, None, 500.0, "euclidean")
+    assert geometry.polygon_area_km2(circ) == pytest.approx(np.pi * 0.25, rel=0.01)
+    with pytest.raises(ValueError):
+        geometry.region_for(mu, None, np.inf, "euclidean")
+    with pytest.raises(ValueError):
+        geometry.region_for(mu, None, 1.0, "mahalanobis")
