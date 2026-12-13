@@ -216,6 +216,9 @@ def test_select_cases_picks_each_rule_and_never_repeats():
         "speed_last_kn": np.array([10.0, 10.0, 10.0, 10.0, 4.0, 9.8, 10.0, 10.0]),
         "mean_speed_kn": np.full(n, 10.0),
         "max_step_m_min": np.full(n, 200.0),
+        "mean_speed_full_kn": np.full(n, 10.0),
+        "net_disp_full_m": np.full(n, 900.0),
+        "path_full_m": np.full(n, 1000.0),
     }
     kin["speed_last_kn"][6] = 10.2
     err = np.array([100.0, 400.0, 500.0, 300.0, 900.0, 200.0, 50.0, 800.0])
@@ -239,6 +242,9 @@ def test_select_cases_reports_none_when_no_window_fits():
         "speed_last_kn": np.full(n, 2.0),
         "mean_speed_kn": np.full(n, 2.0),
         "max_step_m_min": np.full(n, 50.0),
+        "mean_speed_full_kn": np.full(n, 2.0),
+        "net_disp_full_m": np.full(n, 100.0),
+        "path_full_m": np.full(n, 120.0),
     }
     chosen = report.select_cases(kin, np.array([1.0, 2.0, 3.0]))
     assert chosen["straight"] is None and chosen["turn"] is None
@@ -369,3 +375,19 @@ def test_unfinished_run_is_reported_and_not_plotted(synthetic, tmp_path):
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "main_transformer has no summary.json" in proc.stdout
     assert "no Transformer run model loaded" in proc.stdout
+
+
+def test_turn_rule_skips_a_vessel_turning_on_the_spot():
+    n = 3
+    kin = {
+        "turn_deg": np.array([80.0, 60.0, 0.0]),
+        "speed_first_kn": np.full(n, 10.0),
+        "speed_last_kn": np.full(n, 10.0),
+        "mean_speed_kn": np.full(n, 10.0),
+        "mean_speed_full_kn": np.full(n, 10.0),
+        "max_step_m_min": np.full(n, 200.0),
+        "net_disp_full_m": np.array([10.0, 900.0, 900.0]),
+        "path_full_m": np.array([5000.0, 1000.0, 1000.0]),
+    }
+    chosen = report.select_cases(kin, np.array([1.0, 2.0, 3.0]))
+    assert chosen["turn"].index == 1  # window 0 turns in place: large course change, no progress

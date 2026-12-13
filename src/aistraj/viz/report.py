@@ -193,6 +193,9 @@ def window_kinematics(data: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
         "speed_first_kn": step[:, :9].mean(axis=1) * to_kn,
         "speed_last_kn": step[:, -9:].mean(axis=1) * to_kn,
         "mean_speed_kn": step.mean(axis=1) * to_kn,
+        "mean_speed_full_kn": step_all.mean(axis=1) * to_kn,
+        "net_disp_full_m": np.hypot(x_all[:, -1] - x_all[:, 0], y_all[:, -1] - y_all[:, 0]),
+        "path_full_m": step_all.sum(axis=1),
         "max_step_m_min": step_all.max(axis=1),
     }
 
@@ -218,9 +221,10 @@ def select_cases(
     * ``straight``: mean speed at least 8 kn, course change under 2 deg and speed change under
       5 % between the first and last 10 history minutes. Of these, the one whose 30-min error is
       closest to the median, so it is a typical case rather than a lucky one.
-    * ``turn``: mean speed at least 8 kn and a course change of 30 to 120 deg over the history.
-      The largest such change. Larger changes (near 180 deg) are reversals or data errors, so
-      they are not used as turns.
+    * ``turn``: mean speed at least 8 kn over the history and over the truth, a course change of
+      45 to 120 deg over the history, and a straight-line displacement over the 60 minutes of at
+      least half the path length. The last condition excludes a vessel turning on the spot,
+      which has a large course change but no net progress. Of these, the largest course change.
     * ``slowdown``: speed in the first 10 minutes at least 8 kn, and the last 10 minutes at most
       half of it but still at least 2 kn (so it is slowing, not stopped). The largest drop.
     * ``failure``: mean speed at least 3 kn (not moored). The largest 30-min error of the best
@@ -270,7 +274,15 @@ def select_cases(
         "course change < 2 deg, speed change < 5 %, closest to median error",
         kin["turn_deg"],
     )
-    turning = fast & (np.abs(kin["turn_deg"]) >= 30.0) & (np.abs(kin["turn_deg"]) <= 120.0)
+    straight_line = kin["net_disp_full_m"] >= 0.5 * np.maximum(kin["path_full_m"], 1e-9)
+    turning = (
+        plausible
+        & (kin["mean_speed_kn"] >= 8.0)
+        & (kin["mean_speed_full_kn"] >= 8.0)
+        & (np.abs(kin["turn_deg"]) >= 45.0)
+        & (np.abs(kin["turn_deg"]) <= 120.0)
+        & straight_line
+    )
     record(
         "turn",
         turning,
