@@ -1,0 +1,30 @@
+# Evaluation of the transfer ablation (ADR 0016, ADR 0025) on the passenger and HSC subset of
+# the calibration and test splits. Read by scripts/evaluate.py after the three transfer runs
+# (abl_transfer_pretrain, abl_transfer_finetune, abl_transfer_scratch) have finished.
+#
+#   uv run python scripts/evaluate.py --config configs/eval_transfer.yaml \
+#       --set data_dir=data/processed/<hash>/main
+#
+# The pretrained model is also scored here without fine-tuning (transfer_pretrain), which
+# shows how much the cargo and tanker model already does on the target classes.
+# Kalman is not included: its noise terms are fitted on the whole train split, not the subset.
+
+data_dir: data/processed/main
+out_dir: reports/results/transfer
+ship_groups: [passenger, hsc]
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: transfer_scratch, kind: run, run_dir: runs/abl_transfer_scratch}
+  - {name: transfer_finetune, kind: run, run_dir: runs/abl_transfer_finetune}
+  - {name: transfer_pretrain, kind: run, run_dir: runs/abl_transfer_pretrain}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv
+max_test_windows: null
+energy_samples: 100
+threads: 2
