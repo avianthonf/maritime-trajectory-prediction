@@ -26,3 +26,6 @@ dist/
 .env.*
 *.pem
 .claude/settings.local.json
+
+# agent worktrees (temporary)
+.claude/worktrees/
