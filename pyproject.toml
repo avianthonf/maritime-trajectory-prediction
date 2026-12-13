@@ -16,6 +16,7 @@ dependencies = [
     "torch",
     "pyproj>=3.7.2",
     "geographiclib>=2.1",
+    "scoringrules>=0.10.0",
 ]
 
 [build-system]

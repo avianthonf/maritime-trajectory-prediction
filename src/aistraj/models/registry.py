@@ -1,0 +1,33 @@
+"""Name-to-model lookup, so configs can pick an architecture by string."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
+
+from torch import nn
+
+from aistraj.models.seq2seq import RNNSeq2Seq
+from aistraj.models.transformer import TransformerForecaster
+
+_FACTORIES: dict[str, Callable[..., nn.Module]] = {
+    "gru_seq2seq": partial(RNNSeq2Seq, cell="gru"),
+    "lstm_seq2seq": partial(RNNSeq2Seq, cell="lstm"),
+    "transformer": TransformerForecaster,
+}
+
+MODEL_NAMES: tuple[str, ...] = tuple(_FACTORIES)
+
+
+def build_model(name: str, **kwargs) -> nn.Module:
+    """Build the model registered under ``name`` with the given constructor kwargs."""
+    try:
+        factory = _FACTORIES[name]
+    except KeyError:
+        raise ValueError(f"unknown model {name!r}; expected one of {MODEL_NAMES}") from None
+    return factory(**kwargs)
+
+
+def count_parameters(model: nn.Module) -> int:
+    """Number of trainable parameters."""
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
