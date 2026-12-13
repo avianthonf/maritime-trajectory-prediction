@@ -16,7 +16,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from aistraj.data.windows import WindowConfig
+from aistraj.config import WindowConfig
 
 DEFAULT_SALT = "aistraj"
 DEFAULT_FRACS = (0.70, 0.15, 0.15)
@@ -72,22 +72,23 @@ def assign_split(
     cfg: WindowConfig | None = None,
     salt: str = DEFAULT_SALT,
     fracs=DEFAULT_FRACS,
+    interval_s: int = 60,
 ) -> np.ndarray:
     """Label windows by split: "train", "val_es", "calib", "test" or "none".
 
     ``t0_ns`` (UTC epoch nanoseconds of each anchor) and ``mmsi`` broadcast together.
     ``day_ranges`` maps "train", "val" and/or "test" to inclusive ISO date pairs (UTC).
     The span checked is the window's history start through its future end, derived
-    from ``cfg``.
+    from ``cfg`` and the grid step ``interval_s``.
     """
     cfg = cfg or WindowConfig()
     t0, m = np.broadcast_arrays(
         np.atleast_1d(np.asarray(t0_ns, dtype=np.int64)),
         np.atleast_1d(np.asarray(mmsi, dtype=np.int64)),
     )
-    history_steps = cfg.history_min * 60 // cfg.interval_s
-    horizon_steps = cfg.horizon_min * 60 // cfg.interval_s
-    step_ns = cfg.interval_s * _NS_PER_S
+    history_steps = cfg.history_min * 60 // interval_s
+    horizon_steps = cfg.horizon_min * 60 // interval_s
+    step_ns = interval_s * _NS_PER_S
     span_start = t0 - (history_steps - 1) * step_ns
     span_end = t0 + horizon_steps * step_ns
     start_day = np.floor_divide(span_start, _NS_PER_DAY) + _EPOCH_ORDINAL
