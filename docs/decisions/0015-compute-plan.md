@@ -34,8 +34,8 @@ services, such as paid Kaggle tiers, Modal or cloud GPUs, without the user's app
   subsample, and the cut is recorded in the run's config and in the report.
 - A run estimated above **2 h** on CPU is not run here. It moves to the GPU path in
   `docs/gpu.md`, and that move needs its own ADR.
-- The GPU path is prepared in `docs/gpu.md` with a larger data slice: Jan-Mar 2024 monthly
-  archives and the full TrAISformer box. It is not run without approval.
+- The GPU path is prepared in `docs/gpu.md` with a larger data slice: Jan-Mar 2024 daily
+  archives (`aisdk-YYYY-MM-DD.zip`) and the full TrAISformer box. It is not run without approval.
 
 ## Why
 
