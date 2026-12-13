@@ -257,7 +257,7 @@ def predict_model(
         pred = _predict_baseline(entry, split, kalman)
         return pred, 1000.0 * (time.perf_counter() - t0) / max(n, 1)
     run_dir = _resolve(entry["run_dir"])
-    model = load_model(run_dir, which="best")
+    model = load_model(run_dir, which="best", device="auto")
     # MC dropout draws from the global torch RNG, so seed it for a repeatable result.
     torch.manual_seed(0)
     dataset = WindowDataset(dict(split), history_min=_run_history_min(run_dir))

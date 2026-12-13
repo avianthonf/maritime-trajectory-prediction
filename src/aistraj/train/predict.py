@@ -23,7 +23,7 @@ from torch import Tensor, nn
 from aistraj.models import heads
 from aistraj.models.baselines import Prediction
 from aistraj.train.data import WindowDataset
-from aistraj.train.loop import load_model
+from aistraj.train.loop import load_model, resolve_device
 
 __all__ = ["load_model", "predict"]
 
@@ -46,8 +46,13 @@ def predict(
     data: WindowDataset | Mapping[str, Any],
     batch_size: int = 1024,
     mc_samples: int = 0,
+    device: str | torch.device | None = None,
 ) -> tuple[Prediction, float]:
     """Forecast every window. Returns ``(Prediction, ms_per_window)``.
+
+    ``device`` moves the model before predicting (``auto``, ``cpu``, ``cuda``, ...). Left as
+    ``None``, the batches go to the device the model already lives on. The returned arrays
+    are always NumPy on the CPU.
 
     The model is left in eval mode. With ``mc_samples > 0`` the model is put in train mode,
     which only changes dropout here: the architectures use LayerNorm, not BatchNorm. The
@@ -58,6 +63,9 @@ def predict(
         raise ValueError("mc_samples must be 0 or positive")
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
+    if device is not None:
+        model.to(resolve_device(device))
+    dev = next(model.parameters()).device
     x_seq, x_static, y_cv = _tensors(data)
     n = x_seq.shape[0]
     horizon = y_cv.shape[1]
@@ -72,16 +80,15 @@ def predict(
     with torch.no_grad():
         for start in range(0, n, batch_size):
             sl = slice(start, start + batch_size)
+            xs, xst, ycv = x_seq[sl].to(dev), x_static[sl].to(dev), y_cv[sl].to(dev)
             if mc_samples == 0:
-                mu, sigma, rho = heads.gaussian_from_raw(model(x_seq[sl], x_static[sl]), y_cv[sl])
+                mu, sigma, rho = heads.gaussian_from_raw(model(xs, xst), ycv)
                 mu_b = mu.double()
                 cov_b = heads.cov_from(sigma, rho).double()
             else:
                 mus, covs = [], []
                 for _ in range(mc_samples):
-                    mu, sigma, rho = heads.gaussian_from_raw(
-                        model(x_seq[sl], x_static[sl]), y_cv[sl]
-                    )
+                    mu, sigma, rho = heads.gaussian_from_raw(model(xs, xst), ycv)
                     mus.append(mu.double())
                     covs.append(heads.cov_from(sigma, rho).double())
                 mu_stack = torch.stack(mus)  # (S, B, T, 2)
@@ -89,8 +96,8 @@ def predict(
                 dev = mu_stack - mu_b
                 spread = (dev.unsqueeze(-1) * dev.unsqueeze(-2)).mean(dim=0)
                 cov_b = torch.stack(covs).mean(dim=0) + spread
-            mu_out.append(mu_b.numpy())
-            cov_out.append(cov_b.numpy())
+            mu_out.append(mu_b.cpu().numpy())
+            cov_out.append(cov_b.cpu().numpy())
     elapsed = time.perf_counter() - t0
     model.eval()
 

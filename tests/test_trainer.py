@@ -259,6 +259,96 @@ def test_schedules() -> None:
     assert [L.loss_kind_for_epoch(cfg, e) for e in range(3)] == ["mse", "mse", "nll"]
 
 
+# --- device ---------------------------------------------------------------------------------
+
+
+def _no_cuda(monkeypatch) -> None:
+    """Pretend CUDA is absent, so ``auto`` resolves to CPU on any host."""
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+
+def test_resolve_device_maps_specs(monkeypatch) -> None:
+    _no_cuda(monkeypatch)
+    assert L.resolve_device("auto") == torch.device("cpu")
+    assert L.resolve_device("cpu") == torch.device("cpu")
+    with pytest.raises(RuntimeError, match="cuda"):
+        L.resolve_device("cuda")
+    with pytest.raises(RuntimeError, match="cuda"):
+        L.resolve_device("cuda:0")
+    with pytest.raises(ValueError):
+        L.resolve_device("mps")
+
+
+def test_resolve_config_validates_device_spelling() -> None:
+    base = {"data_dir": "d", "model": {"name": "m"}}
+    assert L.resolve_config(base)["device"] == "auto"
+    assert L.resolve_config(base | {"device": "cuda:1"})["device"] == "cuda:1"
+    with pytest.raises(ValueError, match="device"):
+        L.resolve_config(base | {"device": "gpu"})
+
+
+def test_device_is_not_part_of_the_config_hash() -> None:
+    base = L.resolve_config({"data_dir": "d", "model": {"name": "m"}})
+    on_gpu = L.resolve_config({"data_dir": "d", "model": {"name": "m"}, "device": "cuda"})
+    assert L.run_config_hash(base) == L.run_config_hash(on_gpu)
+
+
+def test_cuda_request_fails_loudly_without_cuda(tmp_path, monkeypatch) -> None:
+    _no_cuda(monkeypatch)
+    data = _write_splits(tmp_path / "data")
+    with pytest.raises(RuntimeError, match="cuda"):
+        L.train(_cfg(data, device="cuda"), tmp_path / "runs" / "nocuda", build_fn=build_dummy)
+
+
+def test_cpu_and_auto_train_to_the_same_loss(tmp_path, monkeypatch) -> None:
+    _no_cuda(monkeypatch)
+    data = _write_splits(tmp_path / "data", n=64)
+    runs = {}
+    for spec in ("cpu", "auto"):
+        out = tmp_path / "runs" / spec
+        summary = L.train(_cfg(data, device=spec, epochs=1), out, build_fn=build_dummy)
+        assert summary["device"] == "cpu"
+        runs[spec] = _rows(out / "metrics.csv")[0]
+    for column in ("train_loss", "val_nll", "val_mse", "val_ade"):
+        assert runs["cpu"][column] == runs["auto"][column], column
+
+
+def test_checkpoints_are_loaded_with_map_location_cpu(tmp_path, monkeypatch) -> None:
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    seen: list[object] = []
+    real_load = torch.load
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("map_location"))
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(torch, "load", spy)
+    L.train(_cfg(data, epochs=2), out, build_fn=build_dummy)  # resumes from last.pt
+    loaded = load_model(out, "last", build_fn=build_dummy)
+    assert seen and all(m == "cpu" for m in seen)
+    assert all(p.device.type == "cpu" for p in loaded.parameters())
+
+
+def test_predict_and_load_model_device_argument(tmp_path, monkeypatch) -> None:
+    _no_cuda(monkeypatch)
+    arrays = _synthetic_arrays(n=20)
+    model = _dummy_model(dropout=0.3)
+    default, _ = predict(model, arrays)
+    on_auto, _ = predict(model, arrays, batch_size=7, device="auto")
+    assert np.array_equal(default.mu, on_auto.mu)
+    assert np.array_equal(default.cov, on_auto.cov)
+    with pytest.raises(RuntimeError, match="cuda"):
+        predict(model, arrays, device="cuda")
+
+    data = _write_splits(tmp_path / "data")
+    out = tmp_path / "runs" / "tiny"
+    L.train(_cfg(data, epochs=1), out, build_fn=build_dummy)
+    loaded = load_model(out, "best", build_fn=build_dummy, device="auto")
+    assert all(p.device.type == "cpu" for p in loaded.parameters())
+
+
 # --- prediction ----------------------------------------------------------------------------
 
 

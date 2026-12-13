@@ -4,6 +4,7 @@ name: gru_seq2seq
 data_dir: data/processed/main
 seed: 0
 threads: null           # null: os.cpu_count() (ADR 0010, nproc)
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
 history_min: null       # null: full 30-minute history
 max_windows: null       # seeded subsample of train windows (ADR 0015); null = all
 ship_groups: null
