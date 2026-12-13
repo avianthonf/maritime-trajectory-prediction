@@ -253,20 +253,24 @@ For a Gaussian, the marginal PIT per coordinate is $u_{i,k}=\Phi\big((y_{i,k}-\m
 ```python
 import numpy as np
 
+
 def conformal_radius(mu_cal, Sig_cal, y_cal, alpha):
     # mu_cal (n,2), Sig_cal (n,2,2), y_cal (n,2): calibration predictions and truths
     d = y_cal - mu_cal
-    s = np.sqrt(np.einsum('ni,nij,nj->n', d, np.linalg.inv(Sig_cal), d))  # Mahalanobis scores
+    s = np.sqrt(np.einsum("ni,nij,nj->n", d, np.linalg.inv(Sig_cal), d))  # Mahalanobis scores
     n = len(s)
-    k = int(np.ceil((n + 1) * (1 - alpha)))           # finite-sample rank
-    return np.inf if k > n else np.sort(s)[k - 1]     # q_hat
+    k = int(np.ceil((n + 1) * (1 - alpha)))  # finite-sample rank
+    return np.inf if k > n else np.sort(s)[k - 1]  # q_hat
 
-def region_area(Sig, r):                               # Sig: (2,2) for one forecast
+
+def region_area(Sig, r):  # Sig: (2,2) for one forecast
     return np.pi * r**2 * np.sqrt(np.linalg.det(Sig))
 
-def covered(mu, Sig, y, r):                            # mu,y (n,2); Sig (n,2,2)
+
+def covered(mu, Sig, y, r):  # mu,y (n,2); Sig (n,2,2)
     d = y - mu
-    return np.einsum('ni,nij,nj->n', d, np.linalg.inv(Sig), d) <= r**2
+    return np.einsum("ni,nij,nj->n", d, np.linalg.inv(Sig), d) <= r**2
+
 
 # usage, per horizon h and level p in {0.5, 0.9}; alpha = 1 - p
 # r = conformal_radius(mu_cal[h], Sig_cal[h], y_cal[h], alpha=0.5)

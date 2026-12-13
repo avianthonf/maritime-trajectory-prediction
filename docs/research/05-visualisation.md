@@ -74,14 +74,24 @@ Ellipse helper (`ellipse_latlon`) is in section 2. The compact example below run
 ```python
 import folium
 from ellipse import ellipse_latlon  # helper from section 2
-track = [(55.680, 12.560), (55.690, 12.575), (55.698, 12.590), (55.705, 12.603)]  # observed (lat, lon)
-pred = (55.713, 12.617)                                                           # predicted +10 min
+
+track = [
+    (55.680, 12.560),
+    (55.690, 12.575),
+    (55.698, 12.590),
+    (55.705, 12.603),
+]  # observed (lat, lon)
+pred = (55.713, 12.617)  # predicted +10 min
 m = folium.Map(location=track[-1], zoom_start=13, tiles="OpenStreetMap")
 folium.PolyLine(track, color="#000000", weight=4, tooltip="observed").add_to(m)
 cv = folium.FeatureGroup(name="constant velocity +10 min").add_to(m)
 folium.PolyLine([track[-1], pred], color="#56B4E9", dash_array="6,6").add_to(cv)
-folium.Polygon(ellipse_latlon(*pred, 300, 120, 60), color="#56B4E9", fill_opacity=0.25,
-               tooltip="1-sigma ellipse").add_to(cv)
+folium.Polygon(
+    ellipse_latlon(*pred, 300, 120, 60),
+    color="#56B4E9",
+    fill_opacity=0.25,
+    tooltip="1-sigma ellipse",
+).add_to(cv)
 folium.LayerControl(collapsed=False).add_to(m)
 m.save("folium_min.html")
 ```
@@ -101,6 +111,7 @@ Principle: build the ellipse in a local metric frame, then convert vertices back
 import math
 from pyproj import Transformer, CRS
 
+
 def ellipse_latlon(lat0, lon0, sx_m, sy_m, heading_deg=0.0, n=64):
     """(lat, lon) vertices of an ellipse centred on (lat0, lon0).
     sx_m: semi-axis along heading (m); sy_m: semi-axis across heading (m).
@@ -112,8 +123,8 @@ def ellipse_latlon(lat0, lon0, sx_m, sy_m, heading_deg=0.0, n=64):
     for k in range(n):
         t = 2 * math.pi * k / n
         u, v = sx_m * math.cos(t), sy_m * math.sin(t)
-        x = u * math.sin(th) + v * math.cos(th)   # east
-        y = u * math.cos(th) - v * math.sin(th)   # north
+        x = u * math.sin(th) + v * math.cos(th)  # east
+        y = u * math.cos(th) - v * math.sin(th)  # north
         lon, lat = to_ll.transform(x, y)
         pts.append((lat, lon))
     return pts
@@ -131,7 +142,9 @@ A cone across horizons is the convex hull of all ellipse vertices from +10, +20 
 
 ```python
 from shapely.geometry import MultiPoint
-def cone(ellipses_latlon):              # list of per-horizon vertex lists
+
+
+def cone(ellipses_latlon):  # list of per-horizon vertex lists
     pts = [p for e in ellipses_latlon for p in e]
     return MultiPoint([(lon, lat) for lat, lon in pts]).convex_hull
 ```
@@ -173,6 +186,7 @@ Animation code pattern (from the tested `anim_test.py`):
 
 ```python
 from matplotlib.animation import FuncAnimation, PillowWriter, FFMpegWriter
+
 anim = FuncAnimation(fig, update, frames=n_frames, interval=80)
 anim.save("vessels.gif", writer=PillowWriter(fps=12))
 anim.save("vessels.mp4", writer=FFMpegWriter(fps=12))
@@ -211,22 +225,57 @@ Note: the constant-velocity and Transformer lines both use dashes, so use a diff
 ```python
 import matplotlib.pyplot as plt
 
-OKABE_ITO = {"black": "#000000", "orange": "#E69F00", "sky": "#56B4E9", "green": "#009E73",
-             "yellow": "#F0E442", "blue": "#0072B2", "vermilion": "#D55E00", "purple": "#CC79A7"}
-MODEL_COLOURS = {"observed": "#000000", "stay_still": "#999999", "constant_velocity": "#56B4E9",
-                 "ctrv_kalman": "#009E73", "gru_seq2seq": "#E69F00", "transformer": "#CC79A7",
-                 "ensemble": "#D55E00"}
-MODEL_STYLES = {"observed": "-", "stay_still": ":", "constant_velocity": "--", "ctrv_kalman": "-.",
-                "gru_seq2seq": "-", "transformer": "--", "ensemble": "-"}
-plt.rcParams.update({
-    "figure.dpi": 100, "savefig.dpi": 300, "savefig.bbox": "tight",
-    "font.family": "sans-serif", "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
-    "legend.fontsize": 8, "xtick.labelsize": 8, "ytick.labelsize": 8,
-    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True,
-    "grid.alpha": 0.3, "grid.linewidth": 0.5, "lines.linewidth": 1.6,
-    "pdf.fonttype": 42, "ps.fonttype": 42,              # embed TrueType fonts in PDF/PS
-    "axes.prop_cycle": plt.cycler(color=list(OKABE_ITO.values())),
-})
+OKABE_ITO = {
+    "black": "#000000",
+    "orange": "#E69F00",
+    "sky": "#56B4E9",
+    "green": "#009E73",
+    "yellow": "#F0E442",
+    "blue": "#0072B2",
+    "vermilion": "#D55E00",
+    "purple": "#CC79A7",
+}
+MODEL_COLOURS = {
+    "observed": "#000000",
+    "stay_still": "#999999",
+    "constant_velocity": "#56B4E9",
+    "ctrv_kalman": "#009E73",
+    "gru_seq2seq": "#E69F00",
+    "transformer": "#CC79A7",
+    "ensemble": "#D55E00",
+}
+MODEL_STYLES = {
+    "observed": "-",
+    "stay_still": ":",
+    "constant_velocity": "--",
+    "ctrv_kalman": "-.",
+    "gru_seq2seq": "-",
+    "transformer": "--",
+    "ensemble": "-",
+}
+plt.rcParams.update(
+    {
+        "figure.dpi": 100,
+        "savefig.dpi": 300,
+        "savefig.bbox": "tight",
+        "font.family": "sans-serif",
+        "font.size": 9,
+        "axes.titlesize": 10,
+        "axes.labelsize": 9,
+        "legend.fontsize": 8,
+        "xtick.labelsize": 8,
+        "ytick.labelsize": 8,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.alpha": 0.3,
+        "grid.linewidth": 0.5,
+        "lines.linewidth": 1.6,
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,  # embed TrueType fonts in PDF/PS
+        "axes.prop_cycle": plt.cycler(color=list(OKABE_ITO.values())),
+    }
+)
 ```
 
 `pdf.fonttype 42` keeps text editable and searchable in PDFs. `figure.figsize` is left to each figure (3.5 in for single-column, 7 in for double-column is a common journal convention, not verified here).
