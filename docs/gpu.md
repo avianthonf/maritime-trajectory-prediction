@@ -55,36 +55,35 @@ that run replaces these numbers.
 - Three models plus data build for a quarter: plan for one full session of about 12 h (estimate),
   split into several sessions because each run resumes from `last.pt`.
 
-## Trainer change needed before any GPU run
+## Trainer device key (merged in PR #17)
 
-The trainer has no `device` key yet. Checked in `src/aistraj/train/loop.py` on this branch:
+The trainer takes a `device` key. PR #17 is merged, so the CPU runs and the GPU runs use the same
+code path. Behaviour, from `src/aistraj/train/loop.py` (`resolve_device`, `train`, `evaluate`,
+`load_model`) and `src/aistraj/train/predict.py`:
 
-- `resolve_config` rejects unknown keys, so `--set device=cuda` fails with
-  `unknown config keys: ['device']` today.
-- The model is never moved to a device (`model = ...` with no `.to(device)`), and the batches
-  are never moved.
-- `evaluate` calls `.numpy()` on a tensor that would live on the GPU, which fails on CUDA.
+- **Values.** `auto` (the default), `cpu`, `cuda` or `cuda:N`. Any other value fails config
+  validation. The model configs in `configs/models/` list `device: auto`, so a reader can see
+  where to change it.
+- **`auto`** uses CUDA when `torch.cuda.is_available()` is true and the CPU otherwise. The model
+  and the five batch tensors are moved to that device.
+- **`cuda` or `cuda:N` with no visible GPU** raises `RuntimeError`. It does not fall back to the
+  CPU, so a GPU run that did not get a GPU stops at the start instead of running slowly.
+- **Run control key.** `device` is in `RUN_CONTROL_KEYS`, with `name`, `epochs`, `max_minutes`
+  and `threads`. It is left out of `run_config_hash`, so a checkpoint written on the CPU resumes
+  on a GPU, and the other way round. Existing checkpoints still resume.
+- **Checkpoints** are always loaded with `map_location="cpu"`; `load_state_dict` then copies the
+  weights to the model's device.
+- **`load_model` and `predict`** take an optional `device`. `load_model` leaves the model on the
+  CPU unless a device is given. `predict` with no device uses the device the model is on.
+- **Evaluation** of run models (`src/aistraj/eval/run.py`, `predict_model`) loads them with
+  `device="auto"`.
+- **`summary.json`** records the device that was used (`"device"`).
 
-Exact change, to be made as its own `feat` commit with a CPU test:
-
-1. Add `"device": "cpu"` to `DEFAULTS`. Accept `cpu`, `cuda` or `auto` in `resolve_config`, and
-   raise if `cuda` is asked for and `torch.cuda.is_available()` is false.
-2. Add `"device"` to `RUN_CONTROL_KEYS`. Without this, adding a default key changes
-   `run_config_hash` for every config and existing checkpoints would refuse to resume.
-3. In `train()`: resolve `auto` to `cuda` when CUDA is available and to `cpu` otherwise, then
-   `model = (build_fn or build_model_from_cfg)(cfg["model"]).to(device)` before the optimiser
-   is created.
-4. In the training loop and in `evaluate()`, move the five batch tensors to the device:
-   `x_seq, x_static, y, y_cv, tr = (t.to(device) for t in batch)`.
-5. In `evaluate()`, call `.cpu()` before `.numpy()` on the horizon error.
-6. `torch.load(..., map_location="cpu")` for `last.pt` stays as it is; `load_state_dict` copies
-   to the model's device.
-7. Tests: a CPU test that `device=cpu` gives the same result as the default; a test that
-   `device=cuda` raises when CUDA is unavailable; a GPU test marked `slow` that runs skip-if
-   no CUDA.
-
-Until this lands, every command below that uses `--set device=cuda` will fail at config
-validation. Nothing runs on the GPU silently on the CPU, because `device` is not accepted at all.
+What was checked: on the CPU, the results are identical to the code before the change, and the
+tests in `tests/test_trainer.py` cover the device spellings, the hash, the `cuda` failure without
+CUDA (by patching `torch.cuda.is_available`), and the CPU `map_location`. **Not tested on a real
+GPU.** No test in the repository runs a training step on CUDA. The first GPU run is the first
+real test of the CUDA path, so the smoke run below is required.
 
 ## The data build
 
@@ -255,7 +254,8 @@ request.
 ## Checks before a GPU run
 
 - `make lint` and `make test` pass on the branch.
-- The trainer device change (above) has merged, and `device=cuda` is accepted.
+- PR #17 (the `device` key) is on `main`. `--set device=cuda` is accepted, and on a host with
+  no GPU it stops with `RuntimeError` before any training starts.
 - A one-epoch smoke run on the GPU (`configs/models/smoke.yaml`) completes.
 - The user has approved the platform and the spend.
 - The data slice and the disk budget (above) fit the platform.
