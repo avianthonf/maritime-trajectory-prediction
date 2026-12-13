@@ -1,0 +1,715 @@
+"""Build the static report figures from the evaluation outputs.
+
+``build_report`` reads the files that ``scripts/evaluate.py`` writes (``summary.csv``,
+``coverage_curve.csv``, ``breakdown_*.csv``, ``bootstrap.csv``, ``per_window_errors.npz``,
+``meta.json`` and ``calibrators/``), the training logs of the run directories, and, for the case
+maps, the ``test.npz`` set. It writes one PNG per figure, one GIF, the folium map and a README
+that lists each figure and the command that made it.
+
+Nothing here trains a model. The case maps and the attention map run inference on a few dozen
+windows only. Models are taken from whatever is in ``summary.csv`` and the run directories, so
+the Transformer and the ablations appear once their results exist.
+
+Case selection is deterministic and recorded. See ``select_cases`` for the four rules.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from aistraj.eval.conformal import ConformalCalibrator
+from aistraj.models.baselines import KalmanCV
+from aistraj.viz import animate, figures, maps, style
+from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
+
+KN_TO_MS = 0.514444
+MAX_COMMITTED_BYTES = 1_000_000
+CASE_NAMES: tuple[str, ...] = ("straight", "turn", "slowdown", "failure")
+GIF_FRAMES = 24
+ATTENTION_WINDOWS = 256
+PLOT_HORIZON_MIN = 30
+
+Log = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class FigureRecord:
+    """One output: its file name relative to the output directory, what it shows, and a note."""
+
+    file: str
+    title: str
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class CaseChoice:
+    """A window picked for a case panel, with the value that made it qualify."""
+
+    name: str
+    index: int
+    rule: str
+    value: float
+    error_30_m: float
+    error_pct: float
+
+
+@dataclass
+class EvalOutputs:
+    """Everything read from the results directory. Missing optional files are None or empty."""
+
+    summary: pd.DataFrame
+    coverage_curve: pd.DataFrame
+    breakdowns: dict[str, pd.DataFrame]
+    bootstrap: pd.DataFrame | None
+    errors: dict[str, np.ndarray] = field(default_factory=dict)
+    mmsi: np.ndarray | None = None
+    meta: dict = field(default_factory=dict)
+    calibrators: dict[str, ConformalCalibrator] = field(default_factory=dict)
+
+    @property
+    def models(self) -> list[str]:
+        return list(dict.fromkeys(self.summary["model"].astype(str)))
+
+
+# -- reading inputs --------------------------------------------------------------------
+
+
+def _require(path: Path) -> Path:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} is missing: run scripts/evaluate.py first")
+    return path
+
+
+def load_eval_outputs(results: Path) -> EvalOutputs:
+    """Read the evaluation outputs in ``results``. Raises if the core CSV files are missing."""
+    summary = pd.read_csv(_require(results / "summary.csv"))
+    summary["horizon"] = summary["horizon"].astype(str)
+    curve = pd.read_csv(_require(results / "coverage_curve.csv"))
+    breakdowns = {}
+    for key in ("ship_group", "speed_band", "manoeuvre"):
+        path = results / f"breakdown_{key}.csv"
+        if path.is_file():
+            breakdowns[key] = pd.read_csv(path)
+    boot_path = results / "bootstrap.csv"
+    bootstrap = None
+    if boot_path.is_file():
+        bootstrap = pd.read_csv(boot_path)
+        bootstrap["horizon"] = bootstrap["horizon"].astype(str)
+    out = EvalOutputs(
+        summary=summary,
+        coverage_curve=curve,
+        breakdowns=breakdowns,
+        bootstrap=bootstrap,
+    )
+    npz_path = results / "per_window_errors.npz"
+    if npz_path.is_file():
+        with np.load(npz_path, allow_pickle=False) as npz:
+            out.mmsi = npz["mmsi"]
+            out.errors = {k: np.asarray(npz[k], dtype=np.float64) for k in npz.files if k != "mmsi"}
+    meta_path = results / "meta.json"
+    if meta_path.is_file():
+        out.meta = json.loads(meta_path.read_text())
+    cal_dir = results / "calibrators"
+    if cal_dir.is_dir():
+        for path in sorted(cal_dir.glob("*.json")):
+            out.calibrators[path.stem] = ConformalCalibrator.from_dict(json.loads(path.read_text()))
+    return out
+
+
+def coverage_table(curve: pd.DataFrame) -> pd.DataFrame:
+    """Conformal coverage per (model, nominal level), averaged over the horizons.
+
+    Returns columns ``model``, ``nominal`` and ``empirical``, the input format of
+    ``figures.coverage_vs_nominal``.
+    """
+    grouped = curve.groupby(["model", "level"], as_index=False)["conformal_cov"].mean()
+    return grouped.rename(columns={"level": "nominal", "conformal_cov": "empirical"})
+
+
+def with_bootstrap_ci(summary: pd.DataFrame, bootstrap: pd.DataFrame | None) -> pd.DataFrame:
+    """Add ``ci_lo_m`` and ``ci_hi_m`` (95 % percentile bootstrap bounds of the mean error)."""
+    out = summary.copy()
+    out["ci_lo_m"] = np.nan
+    out["ci_hi_m"] = np.nan
+    if bootstrap is None or not {"lo", "hi"}.issubset(bootstrap.columns):
+        return out
+    bounds = bootstrap[["model", "horizon", "lo", "hi"]].rename(
+        columns={"lo": "ci_lo_m", "hi": "ci_hi_m"}
+    )
+    merged = out.drop(columns=["ci_lo_m", "ci_hi_m"]).merge(
+        bounds, on=["model", "horizon"], how="left"
+    )
+    return merged
+
+
+# -- window kinematics and case selection ------------------------------------------------
+
+
+def _wrap_deg(a: np.ndarray) -> np.ndarray:
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def window_kinematics(data: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Per-window motion from the 30-minute history: turn, speed and step length.
+
+    ``turn_deg`` is the change of course between the first and last 10 history minutes
+    (wrapped to +-180). ``speed_first_kn`` and ``speed_last_kn`` are the mean speeds over those
+    two 10-minute blocks, and ``mean_speed_kn`` over the whole history. ``max_step_m_min`` is the
+    longest 1-minute displacement over the history and the true future together, used to drop
+    position jumps (a vessel cannot move 600 m in a minute). Positions are one per minute, oldest
+    first, so the history's last column is the anchor.
+    """
+    lat = np.asarray(data["hist_lat"], dtype=np.float64)
+    lon = np.asarray(data["hist_lon"], dtype=np.float64)
+    if "future_lat" in data:
+        lat_all = np.concatenate([lat, np.asarray(data["future_lat"], dtype=np.float64)], axis=1)
+        lon_all = np.concatenate([lon, np.asarray(data["future_lon"], dtype=np.float64)], axis=1)
+    else:
+        lat_all, lon_all = lat, lon
+    lat0 = np.asarray(data["lat0"], dtype=np.float64)
+    lon0 = np.asarray(data["lon0"], dtype=np.float64)
+    kx = np.cos(np.radians(lat0))[:, None]
+    x = (lon - lon0[:, None]) * kx * 111_320.0
+    y = (lat - lat0[:, None]) * 110_574.0
+    x_all = (lon_all - lon0[:, None]) * kx * 111_320.0
+    y_all = (lat_all - lat0[:, None]) * 110_574.0
+    step = np.hypot(np.diff(x, axis=1), np.diff(y, axis=1))  # metres per minute, (N, H-1)
+    step_all = np.hypot(np.diff(x_all, axis=1), np.diff(y_all, axis=1))
+
+    def heading(a: int, b: int) -> np.ndarray:
+        return np.degrees(np.arctan2(x[:, b] - x[:, a], y[:, b] - y[:, a]))
+
+    turn = _wrap_deg(heading(19, 29) - heading(0, 10))
+    to_kn = 1.0 / (60.0 * KN_TO_MS)
+    return {
+        "turn_deg": turn,
+        "speed_first_kn": step[:, :9].mean(axis=1) * to_kn,
+        "speed_last_kn": step[:, -9:].mean(axis=1) * to_kn,
+        "mean_speed_kn": step.mean(axis=1) * to_kn,
+        "max_step_m_min": step_all.max(axis=1),
+    }
+
+
+def best_model_at_30(summary: pd.DataFrame) -> str | None:
+    """The model with the lowest mean error at +30 min, excluding the stay-still baseline."""
+    rows = summary[(summary["horizon"] == "30") & (summary["model"] != "stay_still")]
+    if rows.empty:
+        return None
+    return str(rows.loc[rows["mean_err_m"].idxmin(), "model"])
+
+
+def select_cases(
+    kin: Mapping[str, np.ndarray], error_30_m: np.ndarray
+) -> dict[str, CaseChoice | None]:
+    """Choose one window for each of the four case panels, by rule. Returns None if no window fits.
+
+    Windows must be plausible: finite values and a longest 1-minute step under 600 m (about
+    58 kn) over history and truth, so GPS jumps are excluded. The rules, applied in this order,
+    skip windows already chosen. ``value`` is the quantity the rule looks at: the course change
+    for ``straight`` and ``turn``, the speed ratio for ``slowdown``, the error for ``failure``.
+
+    * ``straight``: mean speed at least 8 kn, course change under 2 deg and speed change under
+      5 % between the first and last 10 history minutes. Of these, the one whose 30-min error is
+      closest to the median, so it is a typical case rather than a lucky one.
+    * ``turn``: mean speed at least 8 kn and a course change of 30 to 120 deg over the history.
+      The largest such change. Larger changes (near 180 deg) are reversals or data errors, so
+      they are not used as turns.
+    * ``slowdown``: speed in the first 10 minutes at least 8 kn, and the last 10 minutes at most
+      half of it but still at least 2 kn (so it is slowing, not stopped). The largest drop.
+    * ``failure``: mean speed at least 3 kn (not moored). The largest 30-min error of the best
+      model, not already chosen.
+
+    ``error_30_m`` is the 30-min error of the best model per window, aligned with ``kin``.
+    """
+    n = len(error_30_m)
+    finite = np.isfinite(error_30_m)
+    for arr in kin.values():
+        finite &= np.isfinite(arr)
+    plausible = finite & (kin["max_step_m_min"] < 600.0)
+    rank = np.full(n, np.nan)
+    if finite.any():
+        order = np.argsort(error_30_m[finite])
+        ranks = np.empty(order.size)
+        ranks[order] = np.arange(order.size)
+        rank[finite] = 100.0 * ranks / max(order.size - 1, 1)
+
+    chosen: dict[str, CaseChoice | None] = {}
+    taken = np.zeros(n, dtype=bool)
+    speed_ratio = kin["speed_last_kn"] / np.maximum(kin["speed_first_kn"], 1e-9)
+    speed_change = np.abs(speed_ratio - 1.0)
+
+    def record(name: str, mask: np.ndarray, score: np.ndarray, rule: str, value: np.ndarray):
+        cand = np.flatnonzero(mask & ~taken)
+        if cand.size == 0:
+            chosen[name] = None
+            return
+        pick = int(cand[np.argmin(score[cand])])
+        taken[pick] = True
+        chosen[name] = CaseChoice(
+            name=name,
+            index=pick,
+            rule=rule,
+            value=float(value[pick]),
+            error_30_m=float(error_30_m[pick]),
+            error_pct=float(rank[pick]),
+        )
+
+    fast = plausible & (kin["mean_speed_kn"] >= 8.0)
+    steady = fast & (np.abs(kin["turn_deg"]) < 2.0) & (speed_change < 0.05)
+    record(
+        "straight",
+        steady,
+        np.abs(rank - 50.0),
+        "course change < 2 deg, speed change < 5 %, closest to median error",
+        kin["turn_deg"],
+    )
+    turning = fast & (np.abs(kin["turn_deg"]) >= 30.0) & (np.abs(kin["turn_deg"]) <= 120.0)
+    record(
+        "turn",
+        turning,
+        -np.abs(kin["turn_deg"]),
+        "largest course change over the history",
+        kin["turn_deg"],
+    )
+    slowed = (
+        plausible
+        & (kin["speed_first_kn"] >= 8.0)
+        & (speed_ratio <= 0.5)
+        & (kin["speed_last_kn"] >= 2.0)
+    )
+    record(
+        "slowdown",
+        slowed,
+        speed_ratio,
+        "speed at least halved over the history, still moving (value: last/first speed ratio)",
+        speed_ratio,
+    )
+    record(
+        "failure",
+        plausible & (kin["mean_speed_kn"] >= 3.0),
+        -error_30_m,
+        "largest 30-min error of the best model",
+        error_30_m,
+    )
+    return chosen
+
+
+def pick_voyage(data: Mapping[str, np.ndarray], n_frames: int = GIF_FRAMES) -> np.ndarray:
+    """Windows of the voyage with the most windows, in time order, at most ``n_frames``."""
+    vid = np.asarray(data["voyage_id"]).astype(str)
+    names, counts = np.unique(vid, return_counts=True)
+    best = names[int(np.argmax(counts))]
+    idx = np.flatnonzero(vid == best)
+    idx = idx[np.argsort(np.asarray(data["t0"])[idx], kind="stable")]
+    if idx.size > n_frames:
+        idx = idx[np.unique(np.linspace(0, idx.size - 1, n_frames).round().astype(int))]
+    return idx
+
+
+# -- forecasts for the chosen windows ----------------------------------------------------
+
+
+def _one(batch: BatchForecast, i: int) -> BatchForecast:
+    return BatchForecast(
+        mu=batch.mu[[i]],
+        cov=None if batch.cov is None else batch.cov[[i]],
+        ms_per_window=batch.ms_per_window,
+    )
+
+
+def predict_cases(
+    data: Mapping[str, np.ndarray],
+    indices: Sequence[int],
+    forecasters: Forecasters,
+    calibrators: Mapping[str, ConformalCalibrator],
+) -> list[dict]:
+    """One case dict per index, with every forecaster's prediction and its conformal regions."""
+    idx = np.asarray(indices, dtype=np.intp)
+    sub = {key: np.asarray(value)[idx] for key, value in data.items()}
+    batches = {key: forecasters.predict(key, sub) for key in forecasters.keys}
+    cases = []
+    for i in range(len(idx)):
+        single = {key: _one(batch, i) for key, batch in batches.items()}
+        cases.append(build_case(sub, i, single, dict(calibrators)))
+    return cases
+
+
+def transformer_attention(model, data: Mapping[str, np.ndarray], n: int = ATTENTION_WINDOWS):
+    """Mean row-normalised attention (T, H) of a Transformer over the first ``n`` windows.
+
+    Returns None if the model does not return attention weights.
+    """
+    import torch
+
+    rows = slice(0, min(n, len(np.asarray(data["X_seq"]))))
+    x_seq = torch.as_tensor(np.asarray(data["X_seq"][rows], dtype=np.float32))
+    x_static = torch.as_tensor(np.asarray(data["X_static"][rows], dtype=np.float32))
+    model.eval()
+    with torch.no_grad():
+        out = model(x_seq, x_static, return_attention=True)
+    if not (isinstance(out, tuple) and len(out) == 2 and out[1] is not None):
+        return None
+    weights = out[1].detach().cpu().numpy()
+    return weights.mean(axis=0)
+
+
+# -- the report ---------------------------------------------------------------------------
+
+
+def _save(fig, out: Path, name: str) -> Path:
+    path = style.savefig(fig, out / name)
+    plt.close(fig)
+    return path
+
+
+def _model_order(models: Sequence[str]) -> list[str]:
+    order = {k: i for i, k in enumerate(style.MODEL_KEYS)}
+    return sorted(models, key=lambda k: order.get(k, len(order)))
+
+
+def build_report(
+    results: Path,
+    runs: Path,
+    data_dir: Path | None,
+    out: Path,
+    map_out: Path | None,
+    command: str,
+    log: Log = print,
+) -> list[FigureRecord]:
+    """Write every report figure to ``out`` and return one record per output.
+
+    Figures that need an input that is absent (the per-window errors, the run directories, the
+    data directory, a Transformer run) are skipped with a message, never silently.
+    """
+    style.apply_style()
+    out.mkdir(parents=True, exist_ok=True)
+    ev = load_eval_outputs(results)
+    records: list[FigureRecord] = []
+    models = _model_order(ev.models)
+    log(f"models in summary: {', '.join(models)}")
+
+    summary = with_bootstrap_ci(ev.summary, ev.bootstrap)
+    has_ci = summary["ci_lo_m"].notna().any()
+    fig = figures.error_vs_horizon(summary, models, ci=("ci_lo_m", "ci_hi_m") if has_ci else None)
+    _save(fig, out, "error_vs_horizon.png")
+    records.append(
+        FigureRecord(
+            "error_vs_horizon.png",
+            "Mean displacement error at +10, +20, +30 min, all models, 95 % bootstrap bands",
+        )
+    )
+
+    fig = figures.coverage_vs_nominal(coverage_table(ev.coverage_curve))
+    _save(fig, out, "coverage_vs_nominal.png")
+    records.append(
+        FigureRecord(
+            "coverage_vs_nominal.png",
+            "Conformal coverage on the test windows against nominal level, averaged over horizons",
+        )
+    )
+
+    if ev.errors:
+        for j, horizon in enumerate((10, 20, 30)):
+            series = {k: v[:, j] for k, v in ev.errors.items() if v.ndim == 2}
+            fig = figures.error_cdf({k: series[k] for k in _model_order(series)}, step=horizon)
+            name = f"error_cdf_{horizon}min.png"
+            _save(fig, out, name)
+            records.append(
+                FigureRecord(name, f"Empirical CDF of the per-window error at +{horizon} min")
+            )
+    else:
+        log("per_window_errors.npz missing: error CDFs skipped")
+
+    for key, title in (
+        ("ship_group", "ship group"),
+        ("speed_band", "speed band (kn)"),
+        ("manoeuvre", "manoeuvre"),
+    ):
+        if key not in ev.breakdowns:
+            log(f"breakdown_{key}.csv missing: skipped")
+            continue
+        df = ev.breakdowns[key]
+        fig = figures.error_by_group(df, by=key, horizon=PLOT_HORIZON_MIN)
+        name = f"error_by_{key}.png"
+        _save(fig, out, name)
+        records.append(
+            FigureRecord(name, f"Mean error at +30 min by {title}, per model, with window counts")
+        )
+
+    # Only finished runs (with summary.json) count: a run still training has a checkpoint that
+    # changes under the script, and its curve is incomplete.
+    run_dirs = finished_runs(Path(runs), log)
+    if run_dirs:
+        fig = figures.val_ade_curves([d / "metrics.csv" for d in run_dirs])
+        _save(fig, out, "val_ade_curves.png")
+        records.append(
+            FigureRecord(
+                "val_ade_curves.png",
+                "Validation ADE per epoch for each finished main run (dot = selected checkpoint)",
+                "runs: " + ", ".join(d.name for d in run_dirs),
+            )
+        )
+    else:
+        log("no runs/main_*/metrics.csv found: training curves skipped")
+
+    if data_dir is None or not (Path(data_dir) / "test.npz").is_file():
+        log("test.npz not found: data coverage, case panels, GIF and map skipped")
+        write_readme(out, records, [], "", None, command)
+        return records
+
+    data = {k: v for k, v in np.load(Path(data_dir) / "test.npz", allow_pickle=False).items()}
+    fig = figures.coverage_heatmap(data["lat0"], data["lon0"])
+    _save(fig, out, "coverage_heatmap_test.png")
+    records.append(
+        FigureRecord(
+            "coverage_heatmap_test.png",
+            "Density of the test-window anchor positions over the study area, with coastline",
+        )
+    )
+
+    # Per-window errors and the case panels need the same window order as test.npz.
+    chosen: list[CaseChoice] = []
+    best = best_model_at_30(ev.summary)
+    if ev.errors and best in ev.errors:
+        if ev.mmsi is not None and not np.array_equal(ev.mmsi, data["mmsi"]):
+            raise ValueError("per_window_errors.npz and test.npz are not in the same window order")
+        kin = window_kinematics(data)
+        choices = select_cases(kin, ev.errors[best][:, 2])
+        for name in CASE_NAMES:
+            if choices.get(name) is not None:
+                chosen.append(choices[name])
+            else:
+                log(f"no window fits the {name} rule: panel skipped")
+        log(f"case reference model (best at +30 min): {best}")
+    else:
+        log("per-window errors or best model missing: case panels skipped")
+
+    forecasters, calibrators = _forecasters(ev, run_dirs, log)
+    plot_models = [k for k in forecasters.keys if k != "stay_still"]
+    case_cases = []
+    if chosen:
+        cases = predict_cases(data, [c.index for c in chosen], forecasters, ev.calibrators)
+        case_cases = cases
+        for choice, case in zip(chosen, cases, strict=True):
+            keys = [k for k in plot_models if k in case["predictions"]]
+            fig = figures.case_panel(case, keys)
+            name = f"case_{choice.name}.png"
+            _save(fig, out, name)
+            records.append(
+                FigureRecord(
+                    name,
+                    f"Case panel, {choice.name}: history, truth, forecasts, 50 % and 90 % regions",
+                    f"window {choice.index} ({choice.rule}); value {choice.value:.1f}; "
+                    f"best-model +30 min error {choice.error_30_m:.0f} m "
+                    f"({choice.error_pct:.0f} percentile)",
+                )
+            )
+        gif_name = _voyage_gif(data, forecasters, ev.calibrators, out, plot_models, log)
+        if gif_name:
+            records.append(
+                FigureRecord(
+                    gif_name[0],
+                    "Voyage with the most test windows, one frame per anchor",
+                    gif_name[1],
+                )
+            )
+        if map_out is not None:
+            _write_map(case_cases, _drawable(case_cases, plot_models), map_out, log)
+
+    if "transformer" in forecasters.run_models:
+        attn = transformer_attention(forecasters.run_models["transformer"], data)
+        if attn is None:
+            log("transformer does not return attention: attention map skipped")
+        else:
+            fig = figures.attention_heatmap(attn, history_min=30, horizon_min=30)
+            _save(fig, out, "attention_transformer.png")
+            records.append(
+                FigureRecord(
+                    "attention_transformer.png",
+                    "Transformer cross-attention over the history, mean of the first windows",
+                    f"first {ATTENTION_WINDOWS} test windows",
+                )
+            )
+    else:
+        log("no Transformer run model loaded: attention map skipped")
+
+    write_readme(out, records, chosen, best or "", map_out, command)
+    return records
+
+
+def finished_runs(runs: Path, log: Log = print) -> list[Path]:
+    """The ``main_*`` run directories that have a metrics.csv and a summary.json."""
+    done: list[Path] = []
+    for d in sorted(Path(runs).glob("main_*")):
+        if not (d / "metrics.csv").is_file():
+            continue
+        if (d / "summary.json").is_file():
+            done.append(d)
+        else:
+            log(f"{d.name} has no summary.json (still training?): not used")
+    return done
+
+
+def _forecasters(
+    ev: EvalOutputs, run_dirs: Sequence[Path], log: Log
+) -> tuple[Forecasters, dict[str, ConformalCalibrator]]:
+    report = load_run_dirs(run_dirs)
+    for message in report.messages:
+        log(message)
+    # The Kalman parameters that the evaluation fitted (meta.json) are the ones to use.
+    kalman = KalmanCV.from_dict(ev.meta["kalman"]) if "kalman" in ev.meta else report.kalman
+    forecasters = Forecasters(run_models=report.run_models, kalman=kalman, horizon=30)
+    if not ev.calibrators:
+        log("no calibrators/ in the results: case regions skipped")
+    return forecasters, ev.calibrators
+
+
+def _voyage_gif(
+    data: Mapping[str, np.ndarray],
+    forecasters: Forecasters,
+    calibrators: Mapping[str, ConformalCalibrator],
+    out: Path,
+    models: Sequence[str],
+    log: Log,
+) -> tuple[str, str] | None:
+    idx = pick_voyage(data)
+    cases = predict_cases(data, idx, forecasters, calibrators)
+    models = _drawable(cases, models)
+    if not models:
+        log("no model has regions for the voyage: GIF skipped")
+        return None
+    name = "case_voyage.gif"
+    frames = len(cases)
+    path = out / name
+    for _ in range(4):
+        animate.animate_cases(cases, path, fps=4, max_frames=frames, models=models)
+        if path.stat().st_size < MAX_COMMITTED_BYTES:
+            break
+        frames = max(4, frames // 2)
+        cases = cases[:: max(1, len(cases) // frames)][:frames]
+        log(f"{name} above 1 MB, rebuilding with {len(cases)} frames")
+    size = path.stat().st_size
+    if size >= MAX_COMMITTED_BYTES:
+        log(f"{name} is {size} bytes, above 1 MB: not committed")
+        return None
+    voyage = str(np.asarray(data["voyage_id"])[idx[0]])
+    return name, f"{len(cases)} anchors of voyage {voyage}, every model in the case panels"
+
+
+def _drawable(cases: Sequence[Mapping], models: Sequence[str]) -> list[str]:
+    """The models that have a prediction and regions at 50 % and 90 % in every case.
+
+    The animation and the folium map index the regions directly, so a model without a
+    calibrator (for example Kalman in a results directory that has none) is left out.
+    """
+    return [
+        key
+        for key in models
+        if all(
+            key in case["predictions"] and {0.5, 0.9} <= set(case["predictions"][key]["thresholds"])
+            for case in cases
+        )
+    ]
+
+
+def _write_map(cases: Sequence[dict], models: Sequence[str], map_out: Path, log: Log) -> None:
+    if not cases:
+        return
+    maps.forecast_map(cases, list(models), map_out)
+    size = map_out.stat().st_size
+    if size >= MAX_COMMITTED_BYTES:
+        map_out.unlink()
+        log(f"{map_out.name} is {size} bytes, above 1 MB: not written, not committed")
+    else:
+        log(f"{map_out} is {size} bytes")
+
+
+def _table(records: Sequence[FigureRecord], out: Path) -> str:
+    lines = ["| File | Size (KB) | What it shows | Notes |", "|---|---:|---|---|"]
+    for rec in records:
+        path = out / rec.file
+        size = f"{path.stat().st_size / 1000:.0f}" if path.exists() else "not written"
+        lines.append(f"| `{rec.file}` | {size} | {rec.title} | {rec.note} |")
+    return "\n".join(lines)
+
+
+def write_readme(
+    out: Path,
+    records: Sequence[FigureRecord],
+    chosen: Sequence[CaseChoice],
+    best: str,
+    map_out: Path | None,
+    command: str,
+) -> Path:
+    """Write ``README.md`` in ``out``: the figure list, the case choices and the command."""
+    parts = [
+        "# Report figures",
+        "",
+        "Generated by `scripts/make_figures.py`. Do not edit by hand: rerun the command below.",
+        "",
+        "## Command",
+        "",
+        "```bash",
+        command,
+        "```",
+        "",
+        "Inputs: `runs/eval_main/` (evaluation outputs), `runs/main_*/metrics.csv` (training),",
+        "`data/processed/b8df54efb1b3/main/test.npz` (case maps only, git-ignored).",
+        "",
+        "## Figures",
+        "",
+        _table(records, out),
+        "",
+    ]
+    if chosen:
+        parts += [
+            "## Case windows",
+            "",
+            f"Ranked by the 30-min error of the best model at +30 min (`{best}`). The indices "
+            "are rows of `test.npz`.",
+            "",
+            "| Case | Window index | Rule | Value | Error at +30 min (m) | Error percentile |",
+            "|---|---:|---|---:|---:|---:|",
+        ]
+        for c in chosen:
+            parts.append(
+                f"| {c.name} | {c.index} | {c.rule} | {c.value:.2f} | {c.error_30_m:.0f} | "
+                f"{c.error_pct:.0f} |"
+            )
+        parts.append("")
+    if map_out is not None:
+        parts += [
+            "## Interactive map",
+            "",
+            f"`{map_out}` is written only if it is under 1 MB. If it is missing from the "
+            "repository, it was too large and was not committed.",
+            "",
+        ]
+    path = out / "README.md"
+    path.write_text("\n".join(parts))
+    return path
+
+
+__all__ = [
+    "CASE_NAMES",
+    "CaseChoice",
+    "EvalOutputs",
+    "FigureRecord",
+    "best_model_at_30",
+    "build_report",
+    "coverage_table",
+    "load_eval_outputs",
+    "pick_voyage",
+    "predict_cases",
+    "select_cases",
+    "window_kinematics",
+    "with_bootstrap_ci",
+    "write_readme",
+]
