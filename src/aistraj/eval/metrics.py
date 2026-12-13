@@ -354,6 +354,8 @@ def summarize(
     Y = np.asarray(windows["Y"], dtype=np.float64)
     cov_arr = None if cov is None else _as_cov(cov)
     err = displacement_errors(mu, windows)
+    if err.shape[1] < max(HORIZON_STEPS.values()) + 1:
+        raise ValueError("summarize needs windows with at least 30 future steps")
     ac = along_cross_track(mu, Y)
     n_windows = len(err)
     n_vessels = int(len(np.unique(np.asarray(windows["mmsi"]))))
