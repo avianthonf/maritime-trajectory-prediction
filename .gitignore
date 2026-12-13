@@ -1,0 +1,28 @@
+# data, models, outputs
+data/
+!data/sample/
+checkpoints/
+runs/
+*.ckpt
+*.pt
+*.pth
+*.zip
+*.log
+logs/
+.cache/
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+# notebooks
+.ipynb_checkpoints/
+# secrets
+.env
+.env.*
+*.pem
+.claude/settings.local.json
