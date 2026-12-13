@@ -1,0 +1,106 @@
+{
+  "checks": [
+    {
+      "id": 1,
+      "name": "baselines beat stay_still",
+      "status": "PASS",
+      "detail": "all 3 baselines beat stay_still at 10/20/30",
+      "numbers": {
+        "stay_still": {
+          "10": 2647.9670490447993,
+          "20": 5153.4302097309055,
+          "30": 7522.027260732097
+        },
+        "cv": {
+          "10": 417.8011563822493,
+          "20": 1252.3287675729127,
+          "30": 2261.664442174695
+        },
+        "ctrv": {
+          "10": 518.7866049955574,
+          "20": 1562.2831899104883,
+          "30": 2723.1934611221795
+        },
+        "kalman": {
+          "10": 444.2364097741345,
+          "20": 1289.210741310439,
+          "30": 2305.213090176614
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "error grows with horizon (10 < 20 < 30)",
+      "status": "PASS",
+      "detail": "holds for all 7 models",
+      "numbers": {
+        "ctrv": [
+          518.7866049955574,
+          1562.2831899104883,
+          2723.1934611221795
+        ],
+        "cv": [
+          417.8011563822493,
+          1252.3287675729127,
+          2261.664442174695
+        ],
+        "gru": [
+          350.3446553817527,
+          932.4864630305154,
+          1602.0841437345107
+        ],
+        "kalman": [
+          444.2364097741345,
+          1289.210741310439,
+          2305.213090176614
+        ],
+        "lstm": [
+          345.2724358139313,
+          930.9914746709677,
+          1589.0228799104048
+        ],
+        "stay_still": [
+          2647.9670490447993,
+          5153.4302097309055,
+          7522.027260732097
+        ],
+        "transformer": [
+          353.70701579104843,
+          945.7756921394359,
+          1615.473104629559
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "conformal coverage within 5 points of nominal",
+      "status": "FAIL",
+      "detail": "max deviation 6.00 points (cv); per model ctrv 5.36, cv 6.00, gru 3.14, kalman 5.48, lstm 3.46, stay_still 3.90, transformer 2.40",
+      "numbers": {
+        "ctrv": 5.356209062238881,
+        "cv": 5.995040297582143,
+        "gru": 3.1415941130488676,
+        "kalman": 5.480201622685255,
+        "lstm": 3.4623574759427456,
+        "stay_still": 3.8974096336828468,
+        "transformer": 2.3976387503706285
+      }
+    },
+    {
+      "id": 4,
+      "name": "no vessel shared between splits",
+      "status": "PASS",
+      "detail": "0 shared MMSI across train, calib, test, val_es",
+      "numbers": {
+        "train&calib": 0,
+        "train&test": 0,
+        "train&val_es": 0,
+        "calib&test": 0,
+        "calib&val_es": 0,
+        "test&val_es": 0
+      }
+    }
+  ],
+  "all_pass": false,
+  "notes": []
+}

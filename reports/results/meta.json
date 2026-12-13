@@ -1,0 +1,121 @@
+{
+  "created_utc": "2026-12-13T13:29:58+00:00",
+  "git_commit": "19a93f5f02b9b1fe41da4515a124f30b2bd73143",
+  "git_dirty": false,
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main",
+  "data_hash": "9833a8b56777",
+  "period": "main",
+  "config_hash": "b8df54efb1b3",
+  "n_calib_windows": 15558,
+  "n_calib_vessels": 78,
+  "n_test_windows": 37099,
+  "n_test_vessels": 175,
+  "max_test_windows": null,
+  "ship_groups": null,
+  "models": [
+    "stay_still",
+    "cv",
+    "ctrv",
+    "kalman",
+    "gru",
+    "lstm",
+    "transformer"
+  ],
+  "reference_model": "cv",
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "coverage_curve_levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "energy_samples": 100,
+  "kalman": {
+    "model": "kalman_cv",
+    "q": 0.005179474679231213,
+    "r": 1.7782794100389228,
+    "dt_s": 60.0,
+    "init_pos_var": 1000000.0,
+    "init_vel_var": 100.0,
+    "nll": 16.1209186636289,
+    "n_windows_used": 20000,
+    "n_windows_total": 475991,
+    "seed": 0,
+    "q_grid": [
+      0.0001,
+      0.0003727593720314938,
+      0.0013894954943731374,
+      0.005179474679231213,
+      0.019306977288832496,
+      0.07196856730011514,
+      0.2682695795279725,
+      1.0
+    ],
+    "r_grid": [
+      0.01,
+      0.056234132519034905,
+      0.31622776601683794,
+      1.7782794100389228,
+      10.0,
+      56.23413251903491,
+      316.2277660168379,
+      1778.2794100389228,
+      10000.0
+    ],
+    "fit_seconds": 40.787,
+    "train_path": "/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main/train.npz"
+  },
+  "timings": {
+    "stay_still": {
+      "predict_s": 0.0,
+      "summarise_s": 0.578,
+      "ms_per_window": 0.0
+    },
+    "cv": {
+      "predict_s": 0.005,
+      "summarise_s": 0.712,
+      "ms_per_window": 0.0001
+    },
+    "ctrv": {
+      "predict_s": 0.134,
+      "summarise_s": 0.686,
+      "ms_per_window": 0.0027
+    },
+    "kalman": {
+      "predict_s": 1.472,
+      "summarise_s": 418.154,
+      "ms_per_window": 0.03
+    },
+    "gru": {
+      "predict_s": 10.307,
+      "summarise_s": 413.619,
+      "ms_per_window": 0.1918
+    },
+    "lstm": {
+      "predict_s": 10.067,
+      "summarise_s": 410.821,
+      "ms_per_window": 0.1896
+    },
+    "transformer": {
+      "predict_s": 9.61,
+      "summarise_s": 406.479,
+      "ms_per_window": 0.1849
+    }
+  },
+  "bootstrap_s": 8.851,
+  "elapsed_s": 1692.186,
+  "sanity_all_pass": false
+}
