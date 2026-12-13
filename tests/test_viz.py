@@ -8,6 +8,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 
 from aistraj.viz import style  # noqa: E402
@@ -259,3 +260,117 @@ def test_forecast_map_stays_under_1mb_for_six_cases(tmp_path):
     cases = [_synthetic_case(f"c{i}", keys, seed=i, cog0=30.0 * i) for i in range(6)]
     out = maps.forecast_map(cases, keys, tmp_path / "six.html")
     assert out.stat().st_size < 1_000_000
+
+
+# --- report figures ----------------------------------------------------------------------
+
+from aistraj.viz import figures  # noqa: E402
+
+
+def _summary_frame(models, seed=0):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for key in models:
+        for h in ("10", "20", "30", "ADE", "FDE"):
+            base = {"10": 60.0, "20": 130.0, "30": 210.0}.get(h, 150.0)
+            mean = base * (1 + 0.1 * rng.random())
+            rows.append(
+                {
+                    "model": key,
+                    "horizon": h,
+                    "mean_err_m": mean,
+                    "ci_low_m": mean * 0.9,
+                    "ci_high_m": mean * 1.1,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _save_and_check(fig, path):
+    out = style.savefig(fig, path)
+    plt.close(fig)
+    assert out.exists() and out.stat().st_size < style.MAX_FIGURE_BYTES
+    return out
+
+
+@pytest.fixture
+def viz_style():
+    style.apply_style()
+    yield
+    plt.close("all")
+
+
+def test_error_vs_horizon_with_ci(tmp_path, viz_style):
+    models = ["stay_still", "cv", "gru"]
+    df = _summary_frame(models)
+    fig = figures.error_vs_horizon(df, models, ci=("ci_low_m", "ci_high_m"))
+    out = _save_and_check(fig, tmp_path / "evh.png")
+    assert out.stat().st_size > 1000
+
+
+def test_coverage_vs_nominal(tmp_path, viz_style):
+    rows = []
+    for key in ("cv", "gru"):
+        for nom in (0.5, 0.9):
+            rows.append({"model": key, "nominal": nom, "empirical": nom + 0.02})
+    fig = figures.coverage_vs_nominal(pd.DataFrame(rows))
+    _save_and_check(fig, tmp_path / "cov.png")
+
+
+def test_error_cdf(tmp_path, viz_style):
+    rng = np.random.default_rng(1)
+    errs = {"cv": rng.gamma(2.0, 50.0, size=(200, 30)), "gru": rng.gamma(2.0, 40.0, (200, 30))}
+    fig = figures.error_cdf(errs, step=20)
+    _save_and_check(fig, tmp_path / "cdf.png")
+
+
+def test_error_by_group_with_and_without_models(tmp_path, viz_style):
+    base = pd.DataFrame(
+        {
+            "ship_group": ["cargo", "tanker", "fishing"],
+            "count": [120, 80, 40],
+            "vessels": [10, 8, 5],
+            "mean_err_10_m": [50.0, 60.0, 70.0],
+            "mean_err_20_m": [110.0, 120.0, 150.0],
+            "mean_err_30_m": [180.0, 200.0, 240.0],
+        }
+    )
+    _save_and_check(figures.error_by_group(base, "ship_group"), tmp_path / "grp.png")
+    multi = pd.concat([base.assign(model=m) for m in ("cv", "gru")], ignore_index=True)
+    multi["mean_err_30_m"] *= 1.1
+    _save_and_check(figures.error_by_group(multi, "ship_group"), tmp_path / "grp2.png")
+
+
+def test_training_curves(tmp_path, viz_style):
+    paths = []
+    for name in ("gru", "transformer"):
+        d = tmp_path / name
+        d.mkdir()
+        rows = [
+            {"epoch": e, "train_loss": 3.0 / (e + 1), "val_nll": 3.2 / (e + 1)} for e in range(6)
+        ]
+        p = d / "metrics.csv"
+        pd.DataFrame(rows).to_csv(p, index=False)
+        paths.append(p)
+    _save_and_check(figures.training_curves(paths), tmp_path / "train.png")
+
+
+def test_coverage_heatmap(tmp_path, viz_style):
+    rng = np.random.default_rng(2)
+    lat = rng.uniform(54.6, 58.4, 5000)
+    lon = rng.uniform(9.1, 13.9, 5000)
+    _save_and_check(figures.coverage_heatmap(lat, lon, bins=60), tmp_path / "heat.png")
+
+
+def test_attention_heatmap(tmp_path, viz_style):
+    attn = np.random.default_rng(3).random((30, 30))
+    _save_and_check(figures.attention_heatmap(attn), tmp_path / "attn.png")
+    with pytest.raises(ValueError):
+        figures.attention_heatmap(np.zeros(30))
+
+
+def test_case_panel(tmp_path, viz_style):
+    keys = ["stay_still", "cv", "gru", "ensemble"]
+    case = _synthetic_case("panel", keys, seed=4)
+    fig = figures.case_panel(case, keys)
+    _save_and_check(fig, tmp_path / "panel.png")
