@@ -1,0 +1,14 @@
+# Converged training, seeds 1 and 2, all five deep models on the vessel-only build (ADR 0026 split, ADR 0032 recipe).
+# Run: uv run modal run scripts/modal_train.py --config configs/models/gru.yaml \
+#        --data-subdir vessel_773ce47f2150 --jobs configs/sweeps/main_seeds12.yaml
+# Re-running resumes each job from last.pt on the Modal volume.
+- {config: configs/models/gru.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_gru_s1, seed=1, patience=8]}
+- {config: configs/models/lstm.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_lstm_s1, seed=1, patience=8]}
+- {config: configs/models/transformer.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_transformer_s1, seed=1, patience=8]}
+- {config: configs/models/tcn.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_tcn_s1, seed=1, patience=8]}
+- {config: configs/models/gru_mdn.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_gru_mdn_s1, seed=1, patience=8]}
+- {config: configs/models/gru.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_gru_s2, seed=2, patience=8]}
+- {config: configs/models/lstm.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_lstm_s2, seed=2, patience=8]}
+- {config: configs/models/transformer.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_transformer_s2, seed=2, patience=8]}
+- {config: configs/models/tcn.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_tcn_s2, seed=2, patience=8]}
+- {config: configs/models/gru_mdn.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 150, sets: [name=v_gru_mdn_s2, seed=2, patience=8]}
