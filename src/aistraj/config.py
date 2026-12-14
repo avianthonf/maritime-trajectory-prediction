@@ -17,6 +17,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_CONFIG = REPO_ROOT / "configs" / "data.yaml"
+SPLIT_MODES: tuple[str, ...] = ("vessel_date", "vessel")
 
 
 @dataclass(frozen=True)
@@ -85,9 +86,32 @@ class DateRanges:
 
 
 @dataclass(frozen=True)
-class SplitConfig:
-    """Vessel-level split: vessels are assigned to splits, never windows."""
+class VesselShares:
+    """Share of vessels per window split when ``SplitConfig.mode == "vessel"``. Sums to 1."""
 
+    train: float = 0.70
+    val_es: float = 0.05
+    calib: float = 0.10
+    test: float = 0.15
+
+    def __post_init__(self) -> None:
+        total = self.train + self.val_es + self.calib + self.test
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"vessel_shares must sum to 1, got {total}")
+
+
+@dataclass(frozen=True)
+class SplitConfig:
+    """Vessel-level split: vessels are assigned to splits, never windows.
+
+    ``mode`` selects how windows get a split (ADR 0026). ``"vessel_date"`` (ADR 0008) keeps a
+    window only when its vessel's group matches the window's date block, and labels the rest
+    "none". ``"vessel"`` labels every window by its vessel alone, using ``vessel_shares``; the
+    date ranges are then not used for the labels.
+    """
+
+    mode: str = "vessel_date"
+    vessel_shares: VesselShares = field(default_factory=VesselShares)
     vessel_frac: SplitFractions = field(default_factory=SplitFractions)
     days: DateRanges = field(default_factory=DateRanges)
     pilot_days: DateRanges = field(
@@ -98,6 +122,10 @@ class SplitConfig:
         )
     )
     hash_salt: str = "aistraj"
+
+    def __post_init__(self) -> None:
+        if self.mode not in SPLIT_MODES:
+            raise ValueError(f"split.mode must be one of {SPLIT_MODES}, got {self.mode!r}")
 
 
 @dataclass(frozen=True)
@@ -143,6 +171,9 @@ def load_data_config(path: str | Path = DEFAULT_DATA_CONFIG) -> DataConfig:
     split_kw = _strict(SplitConfig, split_raw, "split")
     split_kw["vessel_frac"] = SplitFractions(
         **_strict(SplitFractions, split_raw["vessel_frac"], "split.vessel_frac")
+    )
+    split_kw["vessel_shares"] = VesselShares(
+        **_strict(VesselShares, split_raw.get("vessel_shares", {}), "split.vessel_shares")
     )
     split_kw["days"] = _date_ranges(split_raw["days"], "split.days")
     split_kw["pilot_days"] = _date_ranges(split_raw["pilot_days"], "split.pilot_days")

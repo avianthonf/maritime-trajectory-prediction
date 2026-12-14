@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from aistraj.config import DataConfig, DateRanges, SplitConfig, load_data_config
+from aistraj.config import DataConfig, DateRanges, SplitConfig, config_hash, load_data_config
 from aistraj.data import pipeline as pl
 from aistraj.data.splits import WINDOW_SPLITS, vessel_group
 from aistraj.data.windows import load_windows_npz, save_windows_npz
@@ -296,3 +296,56 @@ def test_empty_day_gives_empty_windows(tmp_path: Path, cfg: DataConfig, sample_c
     assert status.labels["pilot"] == {s: 0 for s in WINDOW_SPLITS}
     with np.load(tmp_path / "cache" / "2024-03-06.npz", allow_pickle=False) as z:
         assert z["X_seq"].shape == (0, 30, 6)
+
+
+def _vessel_cfg(cfg: DataConfig) -> DataConfig:
+    return dataclasses.replace(cfg, split=dataclasses.replace(cfg.split, mode="vessel"))
+
+
+def test_vessel_mode_labels_every_window_and_is_leak_free(
+    tmp_path: Path, cfg: DataConfig, daily_dir: Path
+) -> None:
+    vcfg = _vessel_cfg(cfg)
+    cache = tmp_path / "cache"
+    for day in SAMPLE_DAYS:
+        pl.build_day(day, daily_dir / f"{day}.parquet", vcfg, cache)
+    days = list(SAMPLE_DAYS)
+    out = tmp_path / "out"
+    meta = pl.write_period(cache, days, vcfg, "main", out)
+
+    total = 0
+    for split in WINDOW_SPLITS:
+        with np.load(out / f"{split}.npz", allow_pickle=False) as z:
+            total += len(z["mmsi"])
+    assert meta["windows_total"] == total > 0
+    assert meta["leakage_check"] == "passed"
+    # vessel mode never produces "none": every window of the sample is in a split
+    with np.load(cache / f"{days[0]}.npz", allow_pickle=False) as z:
+        labels = z["split__main"]
+    assert set(labels.tolist()) <= set(WINDOW_SPLITS)
+
+
+def test_vessel_mode_ignores_date_ranges(tmp_path: Path, cfg: DataConfig, daily_dir: Path) -> None:
+    # Move every date range to 2000: vessel mode must give the same labels as before.
+    vcfg = _vessel_cfg(cfg)
+    far = DateRanges(
+        train=("2000-01-01", "2000-01-02"),
+        val=("2000-01-03", "2000-01-03"),
+        test=("2000-01-04", "2000-01-04"),
+    )
+    moved = dataclasses.replace(
+        vcfg, split=dataclasses.replace(vcfg.split, days=far, pilot_days=far)
+    )
+    day = SAMPLE_DAYS[0]
+    a = pl.build_day(day, daily_dir / f"{day}.parquet", vcfg, tmp_path / "a")
+    b = pl.build_day(day, daily_dir / f"{day}.parquet", moved, tmp_path / "b")
+    with np.load(tmp_path / "a" / f"{day}.npz") as za, np.load(tmp_path / "b" / f"{day}.npz") as zb:
+        assert za["split__main"].tolist() == zb["split__main"].tolist()
+    assert a.windows == b.windows > 0
+
+
+def test_default_mode_is_vessel_date_and_main_config_uses_vessel() -> None:
+    assert load_data_config().split.mode == "vessel_date"
+    main = load_data_config(Path(pl.REPO_ROOT / "configs" / "data_vessel.yaml"))
+    assert main.split.mode == "vessel"
+    assert config_hash(main) != config_hash(load_data_config())
