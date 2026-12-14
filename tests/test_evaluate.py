@@ -321,3 +321,63 @@ def test_combine_ensemble_is_moment_matched_mixture() -> None:
     # Mean member covariance 4 I plus the spread of the means: variance 1 along x, 0 along y.
     assert np.allclose(out.cov, [[[[5.0, 0.0], [0.0, 4.0]]]])
     assert np.allclose(run.combine_ensemble([a]).cov, a.cov)
+
+
+@pytest.fixture(scope="module")
+def evaluated_by_group(tmp_path_factory) -> dict:
+    """The same synthetic run with ``coverage_by_group`` on (ADR 0029)."""
+    root = tmp_path_factory.mktemp("eval_groups")
+    data = _write_splits(root)
+    cfg = _config(root, data)
+    cfg["coverage_by_group"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_coverage_by_group_is_written_only_when_enabled(evaluated, evaluated_by_group) -> None:
+    assert not (evaluated["out"] / "coverage_by_group.csv").exists()
+    assert (evaluated_by_group["out"] / "coverage_by_group.csv").exists()
+
+
+def test_coverage_by_group_columns_and_interval_order(evaluated_by_group) -> None:
+    frame = pd.read_csv(evaluated_by_group["out"] / "coverage_by_group.csv")
+    assert list(frame.columns) == [
+        "model",
+        "level",
+        "horizon",
+        "group_kind",
+        "group",
+        "n_windows",
+        "n_vessels",
+        "coverage",
+        "coverage_lo",
+        "coverage_hi",
+        "area_median_km2",
+    ]
+    assert set(frame["group_kind"]) == {"ship_group", "speed_band", "manoeuvre"}
+    assert set(frame["model"]) == {m["name"] for m in BASELINE_MODELS}
+    assert (
+        (frame["coverage_lo"] <= frame["coverage"]) & (frame["coverage"] <= frame["coverage_hi"])
+    ).all()
+    assert (frame["n_vessels"] <= frame["n_windows"]).all()
+    assert (frame["area_median_km2"] > 0).all()
+
+
+def test_group_sums_match_overall_coverage(evaluated, evaluated_by_group) -> None:
+    """Windows in each group kind add up to the test set, and their weighted coverage
+    reproduces the overall conformal coverage in coverage.csv."""
+    groups = pd.read_csv(evaluated_by_group["out"] / "coverage_by_group.csv")
+    overall = pd.read_csv(evaluated["out"] / "coverage.csv")
+    n_test = evaluated_by_group["meta"]["n_test_windows"]
+    for kind in ("ship_group", "manoeuvre"):
+        # Every window has a label for these two kinds, so the groups must cover the test set.
+        part = groups[groups["group_kind"] == kind]
+        for (model, level, horizon), block in part.groupby(["model", "level", "horizon"]):
+            assert block["n_windows"].sum() == n_test
+            weighted = (block["n_windows"] * block["coverage"]).sum() / block["n_windows"].sum()
+            row = overall[
+                (overall["model"] == model)
+                & (overall["level"] == level)
+                & (overall["horizon"] == horizon)
+            ]
+            assert weighted == pytest.approx(float(row["conformal_cov"].iloc[0]), abs=1e-9)
