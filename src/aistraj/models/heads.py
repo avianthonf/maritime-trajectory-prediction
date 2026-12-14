@@ -15,6 +15,7 @@ positive definite. All losses are computed in float32.
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -22,6 +23,13 @@ from torch import Tensor
 
 RESID_SCALE_M = 100.0
 RHO_BOUND = 0.99
+GAUSSIAN_OUT_DIM = 5
+HEADS = ("gaussian", "mdn")
+MDN_COMPONENTS = 3
+# Initial spread of the component means, in units of 100 m: component k starts at
+# MDN_SPREAD * (k - (K - 1) / 2) from constant velocity. Those offsets sum to zero, so the
+# untrained mixture mean is still constant velocity, while the components can separate.
+MDN_SPREAD = 0.5
 _LOG_2PI = math.log(2.0 * math.pi)
 
 
@@ -127,3 +135,173 @@ def huber_loss(mu: Tensor, y: Tensor, delta_m: float = 500.0) -> Tensor:
     """
     diff = (mu.to(torch.float32) - y.to(torch.float32)) / RESID_SCALE_M
     return F.huber_loss(diff, torch.zeros_like(diff), delta=delta_m / RESID_SCALE_M)
+
+
+# ---------------------------------------------------------------------------------------
+# Mixture density head (ADR 0028)
+#
+# With ``head: mdn`` a model returns raw of shape (B, T, 6K) per window, for K components.
+# Per forecast minute the layout is ``[logits (K) | means (2K) | sigma pre (2K) | rho pre
+# (K)]``, with the means and sigma pre-activations stored component-major, so component k
+# owns ``means[2k:2k+2]`` and ``sigma_pre[2k:2k+2]``. Each component is the bivariate
+# Gaussian of the single-head case, with the same residual-over-CV mean, sigma floor and rho
+# bound. The mixture weights are the softmax of the logits.
+# ---------------------------------------------------------------------------------------
+
+
+class Mixture(NamedTuple):
+    """Mixture parameters per window and minute: weights as logits, and K Gaussians."""
+
+    logits: Tensor  # (..., K)
+    mu: Tensor  # (..., K, 2) in metres
+    sigma: Tensor  # (..., K, 2) in metres, floored
+    rho: Tensor  # (..., K)
+
+
+def mdn_out_dim(components: int) -> int:
+    """Raw outputs per forecast minute for a K-component mixture."""
+    if components < 1:
+        raise ValueError(f"mdn components must be at least 1, got {components}")
+    return 6 * components
+
+
+def mdn_mean_rows(components: int) -> slice:
+    """Output rows of the component means within one forecast minute."""
+    return slice(components, 3 * components)
+
+
+def mdn_untrained_rows(components: int) -> slice:
+    """Output rows zeroed at initialisation: the logits and the means.
+
+    Zero logits give uniform weights and zero means give the symmetric offsets of
+    ``mdn_mean_bias``, so the untrained mixture mean is exactly constant velocity.
+    """
+    return slice(0, 3 * components)
+
+
+def mdn_mean_bias(components: int) -> Tensor:
+    """Initial bias of the 2K mean rows: the symmetric component offsets (see MDN_SPREAD)."""
+    k = torch.arange(components, dtype=torch.float32)
+    spread = MDN_SPREAD * (k - (components - 1) / 2.0)
+    return spread.repeat_interleave(2)
+
+
+def mdn_from_raw(
+    raw: Tensor,
+    y_cv: Tensor,
+    components: int,
+    sigma_floor_m: float = 1.0,
+    sigma_scale_m: float = 100.0,
+) -> Mixture:
+    """Map mixture raw outputs (..., 6K) and ``y_cv`` (..., 2) to ``Mixture`` parameters."""
+    k = components
+    if raw.shape[-1] != mdn_out_dim(k):
+        raise ValueError(f"mixture raw output must have {mdn_out_dim(k)} rows, got {raw.shape[-1]}")
+    raw = raw.to(torch.float32)
+    y_cv = torch.as_tensor(y_cv, dtype=torch.float32, device=raw.device)
+    logits = raw[..., 0:k]
+    means = raw[..., k : 3 * k].reshape(*raw.shape[:-1], k, 2)
+    sig_pre = raw[..., 3 * k : 5 * k].reshape(*raw.shape[:-1], k, 2)
+    rho_pre = raw[..., 5 * k : 6 * k]
+    mu = y_cv.unsqueeze(-2) + RESID_SCALE_M * means
+    sigma = sigma_floor_m + sigma_scale_m * F.softplus(sig_pre)
+    rho = RHO_BOUND * torch.tanh(rho_pre)
+    return Mixture(logits, mu, sigma, rho)
+
+
+def mdn_mean_residual(raw: Tensor, components: int) -> Tensor:
+    """Mixture mean of the residual over CV, in units of 100 m, shape (..., 2).
+
+    The seq2seq decoder feeds this back as its previous step, in place of the single-head
+    mean residual ``raw[..., 0:2]``.
+    """
+    k = components
+    weights = torch.softmax(raw[..., 0:k].to(torch.float32), dim=-1)
+    means = raw[..., k : 3 * k].to(torch.float32).reshape(*raw.shape[:-1], k, 2)
+    return (weights.unsqueeze(-1) * means).sum(dim=-2)
+
+
+def _component_nll(params: Mixture, y: Tensor) -> Tensor:
+    """Per-component bivariate NLL of ``y`` (..., 2), shape (..., K)."""
+    return _nll_elements(params.mu, params.sigma, params.rho, y.unsqueeze(-2))
+
+
+def mixture_nll_elements(params: Mixture, y: Tensor) -> Tensor:
+    """Per-minute mixture NLL, -log sum_k w_k N_k(y), shape (B, T)."""
+    log_w = F.log_softmax(params.logits, dim=-1)
+    return -torch.logsumexp(log_w - _component_nll(params, y), dim=-1)
+
+
+def mixture_nll_loss(params: Mixture, y: Tensor) -> Tensor:
+    """Mean mixture NLL over all windows and horizons (metres), the MDN training term."""
+    y = y.to(torch.float32)
+    return mixture_nll_elements(params, y).mean()
+
+
+def mixture_weights(params: Mixture) -> Tensor:
+    """Mixture weights, softmax of the logits, shape (..., K). They sum to one."""
+    return torch.softmax(params.logits, dim=-1)
+
+
+def mixture_mean(params: Mixture) -> Tensor:
+    """Mean of the mixture, sum_k w_k mu_k, shape (..., 2). This is the MDN point forecast."""
+    w = mixture_weights(params)
+    return (w.unsqueeze(-1) * params.mu).sum(dim=-2)
+
+
+def mixture_mode(params: Mixture) -> Tensor:
+    """Mean of the most likely component (largest weight), shape (..., 2)."""
+    idx = params.logits.argmax(dim=-1)
+    index = idx[..., None, None].expand(*idx.shape, 1, 2)
+    return params.mu.gather(-2, index).squeeze(-2)
+
+
+def point_forecast(params: Mixture, kind: str = "mean") -> Tensor:
+    """Point forecast of the mixture: ``mean`` (default) or ``mode``."""
+    if kind == "mean":
+        return mixture_mean(params)
+    if kind == "mode":
+        return mixture_mode(params)
+    raise ValueError(f"point forecast must be 'mean' or 'mode', got {kind!r}")
+
+
+def mixture_moments(params: Mixture) -> tuple[Tensor, Tensor]:
+    """Moment-matched single Gaussian: ``(mu, cov)`` of shapes (..., 2) and (..., 2, 2).
+
+    The mean is the mixture mean. The covariance is sum_k w_k (Sigma_k + d_k d_k^T) with
+    d_k = mu_k - mean, so it includes the spread between components. Each Sigma_k is
+    positive definite and the weights are positive, so the sum is positive definite. The
+    result feeds the Mahalanobis conformal score unchanged.
+    """
+    w = mixture_weights(params)
+    mean = mixture_mean(params)
+    sigma_k = cov_from(params.sigma, params.rho)  # (..., K, 2, 2)
+    d = params.mu - mean.unsqueeze(-2)  # (..., K, 2)
+    outer = d.unsqueeze(-1) * d.unsqueeze(-2)
+    cov = ((sigma_k + outer) * w[..., None, None]).sum(dim=-3)
+    return mean, cov
+
+
+def mixture_samples(params: Mixture, n: int, generator: torch.Generator | None = None) -> Tensor:
+    """Draw ``n`` samples per window and minute: shape (n, B, T, 2) in metres.
+
+    A component is drawn from the mixture weights, then a correlated bivariate Gaussian from
+    that component. The samples are for a sample-based conformal score, and they are not
+    used in training.
+    """
+    if n < 1:
+        raise ValueError("n must be at least 1")
+    w = mixture_weights(params)
+    k = w.shape[-1]
+    flat = w.reshape(-1, k)
+    idx = torch.multinomial(flat, n, replacement=True, generator=generator)  # (N, n)
+    pick = F.one_hot(idx.transpose(0, 1), k).to(torch.float32)  # (n, N, K)
+    pick = pick.reshape(n, *w.shape[:-1], k)
+    mu = (pick.unsqueeze(-1) * params.mu.unsqueeze(0)).sum(dim=-2)  # (n, ..., 2)
+    sigma = (pick.unsqueeze(-1) * params.sigma.unsqueeze(0)).sum(dim=-2)
+    rho = (pick * params.rho.unsqueeze(0)).sum(dim=-1)  # (n, ...)
+    z = torch.randn((n, *mu.shape[1:]), generator=generator, dtype=torch.float32)
+    z0, z1 = z[..., 0], z[..., 1]
+    x0 = mu[..., 0] + sigma[..., 0] * z0
+    x1 = mu[..., 1] + sigma[..., 1] * (rho * z0 + torch.sqrt(1.0 - rho * rho) * z1)
+    return torch.stack([x0, x1], dim=-1)

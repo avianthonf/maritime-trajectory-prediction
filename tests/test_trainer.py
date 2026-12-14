@@ -96,7 +96,9 @@ def test_train_fraction_is_hashed_only_once_set() -> None:
     unset = L.run_config_hash(L.resolve_config(base))
     # An earlier config (no train_fraction key) keeps the hash it had before the key existed.
     legacy = {
-        k: v for k, v in L.resolve_config(base).items() if k not in ("train_fraction", "init_from")
+        k: v
+        for k, v in L.resolve_config(base).items()
+        if k not in ("train_fraction", "init_from", "mdn_point")
     }
     legacy_hash = hashlib.sha256(
         json.dumps(

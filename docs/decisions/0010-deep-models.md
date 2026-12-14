@@ -24,8 +24,9 @@ non-autoregressive Transformer did not beat LSTM and TCN at 60 min (EnvShip,
 3. **Non-autoregressive Transformer with horizon queries** (chosen as the Transformer).
    One decoding pass; each of the 30 horizon queries attends to the encoder. Source:
    <https://arxiv.org/abs/2606.15240>
-4. **Temporal convolutional network (TCN).** The strongest learned model in EnvShip at
-   10 min (ADE 87.0 m). Not in this plan. Source: <https://arxiv.org/abs/2606.15240>
+4. **Temporal convolutional network (TCN).** The best trajectory-only learned model in
+   EnvShip on DMA Track A (ADE 87.0 m), on a 10 min observed / 10 min predicted protocol
+   that differs from ours. Not in this plan. Source: <https://arxiv.org/abs/2606.15240>
 5. **Discretised four-hot head.** Rejected as the main model, because its grid cells are
    wider than the 10-30 min errors (ADR 0007).
 
@@ -57,7 +58,8 @@ non-autoregressive Transformer did not beat LSTM and TCN at 60 min (EnvShip,
 
 - The EnvShip result says the non-autoregressive Transformer may not beat the recurrent
   models at 60 min. We expect no win and the report must say what we found.
-- TCN is the strongest published model at 10 min in the cited benchmark. It is not in
-  this plan, so the report must state that a stronger published model was not tested.
+- TCN is the best trajectory-only learned model in the cited benchmark, on a different
+  protocol. It is not in this plan, so the report must state that a stronger published
+  model was not tested.
 - Per-epoch time for these sizes is not yet measured (`docs/environment.md`). The modeller
   benchmarks them before the first full run, and ADR 0015 decides whether the run is cut.
