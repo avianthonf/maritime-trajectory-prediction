@@ -337,27 +337,40 @@ class AdaptiveConformal:
     A level of at least 1 gives an infinite threshold. A level of at most 0 gives an empty
     region. The thresholds use the calibration scores only. The update does not refit them.
 
-    PROTOCOL: this is not split conformal. The update reads the realised outcome of each test
-    window before it moves to the next one, in time order, as a deployed system would. Split
-    conformal (``ConformalCalibrator``) fixes its thresholds before the test set and never
-    looks at test outcomes. The two numbers are therefore different protocols and are reported
-    as separate variants. For a stream of length T the long-run miscoverage is within
-    (max(alpha_1, 1 - alpha_1) + gamma) / (gamma * T) of alpha, with no exchangeability
-    assumption (Gibbs and Candes 2021, Theorem 2).
+    FEEDBACK DELAY: the outcome of a window anchored at t0 is only observed at
+    t0 + (s + 1) * step_seconds for horizon step s (the 1-minute grid of ADR 0005). The update
+    of window j is therefore applied only to windows decided at or after its outcome time. A
+    window never uses an outcome it could not have seen in deployment.
+
+    PROTOCOL: this is not split conformal. The update reads realised test outcomes as they
+    arrive, in time order, as a deployed system would. Split conformal (``ConformalCalibrator``)
+    fixes its thresholds before the test set and never looks at test outcomes. The two are
+    different protocols and are reported as separate variants. Gibbs and Candes state their
+    bound for immediate feedback. With the delay above the long-run miscoverage stays close to
+    the target, but the bound is not re-derived here: it changes by the share of windows that
+    fall in one horizon span, which is small for this data.
 
     Usage: ``AdaptiveConformal(levels, gamma).fit(mu_cal, cov_cal, Y_cal)``, then
-    ``run(mu, cov, Y, times)`` on the test windows. ``times`` orders the stream; ``None`` keeps
-    the given order.
+    ``run(mu, cov, Y, times)`` on the test windows. ``times`` are the window anchor times in
+    integer nanoseconds (the ``t0`` array of the windows), and they set the stream order.
     """
 
-    def __init__(self, levels: Iterable[float] = LEVELS, gamma: float = 0.005) -> None:
+    def __init__(
+        self,
+        levels: Iterable[float] = LEVELS,
+        gamma: float = 0.005,
+        step_seconds: float = 60.0,
+    ) -> None:
         if not gamma > 0.0:
             raise ValueError(f"gamma must be positive, got {gamma}")
+        if not step_seconds > 0.0:
+            raise ValueError("step_seconds must be positive")
         self.levels: tuple[float, ...] = tuple(float(p) for p in levels)
         for p in self.levels:
             if not 0.0 < p < 1.0:
                 raise ValueError(f"level must be in (0, 1), got {p}")
         self.gamma = float(gamma)
+        self.step_seconds = float(step_seconds)
         self.score: str | None = None
         self._ordered: np.ndarray | None = None  # calibration scores, sorted per step, [n, T]
 
@@ -377,8 +390,8 @@ class AdaptiveConformal:
         self._ordered = np.sort(scores, axis=0)
         return self
 
-    def run(self, mu, cov, Y, times=None) -> AdaptiveRun:
-        """Walk the test windows in time order, updating alpha after each one."""
+    def run(self, mu, cov, Y, times) -> AdaptiveRun:
+        """Walk the test windows in time order, updating alpha as outcomes are observed."""
         if self._ordered is None or self.score is None:
             raise RuntimeError("AdaptiveConformal is not fitted")
         mu = _as_mu(mu)
@@ -390,7 +403,11 @@ class AdaptiveConformal:
                 raise ValueError("this calibrator uses Mahalanobis scores, so cov is required")
             scores = scores_mahalanobis(mu, cov, Y)
         N, T = scores.shape
-        order = np.arange(N) if times is None else np.argsort(np.asarray(times), kind="stable")
+        times = np.asarray(times, dtype=np.int64).reshape(-1)
+        if times.shape[0] != N:
+            raise ValueError(f"times must have one entry per window: {times.shape[0]} != {N}")
+        order = np.argsort(times, kind="stable")
+        t_sorted = times[order]
         n_cal = self._ordered.shape[0]
         thresholds: dict[float, np.ndarray] = {}
         hits: dict[float, np.ndarray] = {}
@@ -401,13 +418,23 @@ class AdaptiveConformal:
             for step in range(T):
                 column = self._ordered[:, step]
                 values = scores[:, step]
+                # Window j's outcome is observed at t_j + lag. Windows are sorted by anchor time,
+                # so the outcomes that are observed by time t_k form a prefix of the sorted order.
+                lag = round((step + 1) * self.step_seconds * 1e9)
+                observed_at = t_sorted + lag
                 a = alpha
-                for i in order:
+                applied = 0
+                for k in range(N):
+                    t_k = t_sorted[k]
+                    while applied < k and observed_at[applied] <= t_k:
+                        j = order[applied]
+                        a += self.gamma * (alpha - (0.0 if hit_out[j, step] else 1.0))
+                        applied += 1
+                    i = order[k]
                     thr = _quantile_threshold(column, n_cal, 1.0 - a)
                     inside = bool(values[i] <= thr)
                     thr_out[i, step] = thr
                     hit_out[i, step] = inside
-                    a += self.gamma * (alpha - (0.0 if inside else 1.0))
             thresholds[p] = thr_out
             hits[p] = hit_out
         return AdaptiveRun(score=self.score, thresholds=thresholds, hits_=hits)
