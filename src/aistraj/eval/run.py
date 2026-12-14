@@ -32,7 +32,11 @@ import torch
 from scipy.stats import trim_mean
 
 from aistraj.data.windows import load_windows_npz
-from aistraj.eval.bootstrap import cluster_bootstrap_ci, paired_difference_ci
+from aistraj.eval.bootstrap import (
+    cluster_bootstrap_ci,
+    paired_difference_ci,
+    paired_median_difference_ci,
+)
 from aistraj.eval.conformal import (
     AdaptiveConformal,
     AdaptiveRun,
@@ -94,6 +98,7 @@ DEFAULTS: dict[str, Any] = {
     "density_breakdown": False,  # breakdown_density.csv from density_test.parquet (ADR 0030)
     "flag_variants": False,  # summary_unflagged.csv and flags.json (ADR 0027)
     "robust_summary": False,  # summary_robust.csv: quantiles and trimmed mean of the error
+    "skill_vs": None,  # skill.csv: per-window skill against this model (null = off)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -149,6 +154,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"levels must be {LEVELS}: summarize() fixes these levels")
     if out["reference_model"] not in names:
         raise ValueError(f"reference_model {out['reference_model']!r} is not in models")
+    if out["skill_vs"] is not None and out["skill_vs"] not in names:
+        raise ValueError(f"skill_vs {out['skill_vs']!r} is not in models")
     return out
 
 
@@ -228,6 +235,90 @@ def robust_stats(err) -> dict[str, float]:
         "p99": float(np.percentile(x, 99)),
         "trimmed_mean_5pct": float(trim_mean(x, ROBUST_TRIM)),
     }
+
+
+SKILL_MIN_REF_M = 1.0  # windows whose reference error is below this have no defined skill
+
+
+def skill_rows(
+    per_window: Mapping[str, np.ndarray],
+    reference: str,
+    labels_by_kind: Mapping[str, np.ndarray],
+    mmsi: np.ndarray,
+    n_boot: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Skill of each model against ``reference``, per horizon and segment (audit item 9).
+
+    Per window, skill = 1 - err_model / err_ref. Windows whose reference error is below
+    ``SKILL_MIN_REF_M`` are dropped, because the ratio is unstable there; the count dropped is
+    reported. Segments are the whole test set, each manoeuvre label, each density bin (when
+    ``density_bin`` is in ``labels_by_kind``) and each ship group. ``share_better`` is the share
+    of windows where the model's error is below the reference's, with a vessel-cluster 95 %
+    interval. ``median_diff_m`` is the median model error minus the median reference error,
+    with a vessel-cluster interval from ``paired_median_difference_ci``.
+    """
+    ref = np.asarray(per_window[reference], dtype=np.float64)
+    mmsi = np.asarray(mmsi)
+    segments: list[tuple[str, str, np.ndarray]] = [("all", "all", np.ones(len(mmsi), bool))]
+    for kind in ("manoeuvre", "density_bin", "ship_group"):
+        if kind not in labels_by_kind:
+            continue
+        labels = labels_by_kind[kind]
+        for label in sorted({str(lab) for lab in labels if lab is not None}):
+            segments.append((kind, label, np.asarray(labels == label, dtype=bool)))
+    rows: list[dict[str, Any]] = []
+    for name, err in per_window.items():
+        if name == reference:
+            continue
+        err = np.asarray(err, dtype=np.float64)
+        for j, horizon in enumerate(ROBUST_HORIZONS):
+            for kind, label, mask in segments:
+                er_all = ref[:, j]
+                keep = mask & (er_all >= SKILL_MIN_REF_M)
+                row: dict[str, Any] = {
+                    "model": name,
+                    "horizon": horizon,
+                    "segment_kind": kind,
+                    "segment": label,
+                    "n_windows": int(keep.sum()),
+                    "n_vessels": int(len(np.unique(mmsi[keep]))),
+                    "n_dropped_ref_below_1m": int((mask & ~keep).sum()),
+                }
+                if row["n_windows"] == 0:
+                    row.update(
+                        median_skill=np.nan,
+                        share_better=np.nan,
+                        share_better_lo=np.nan,
+                        share_better_hi=np.nan,
+                        median_err_model_m=np.nan,
+                        median_err_ref_m=np.nan,
+                        median_diff_m=np.nan,
+                        median_diff_lo=np.nan,
+                        median_diff_hi=np.nan,
+                    )
+                    rows.append(row)
+                    continue
+                em, er = err[keep, j], er_all[keep]
+                share, s_lo, s_hi = cluster_bootstrap_ci(
+                    (em < er).astype(np.float64), mmsi[keep], n_boot=n_boot, seed=seed
+                )
+                _, d_lo, d_hi = paired_median_difference_ci(
+                    em, er, mmsi[keep], n_boot=n_boot, seed=seed
+                )
+                row.update(
+                    median_skill=float(np.median(1.0 - em / er)),
+                    share_better=share,
+                    share_better_lo=s_lo,
+                    share_better_hi=s_hi,
+                    median_err_model_m=float(np.median(em)),
+                    median_err_ref_m=float(np.median(er)),
+                    median_diff_m=float(np.median(em) - np.median(er)),
+                    median_diff_lo=d_lo,
+                    median_diff_hi=d_hi,
+                )
+                rows.append(row)
+    return rows
 
 
 def robust_rows(per_window: Mapping[str, np.ndarray], flagged: np.ndarray) -> list[dict[str, Any]]:
@@ -987,6 +1078,16 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if cfg["robust_summary"]:
         robust = robust_rows(per_window, np.asarray(test["flagged"], dtype=bool))
         pd.DataFrame(robust).to_csv(out_dir / "summary_robust.csv", index=False)
+    if cfg["skill_vs"]:
+        skill = skill_rows(
+            per_window,
+            cfg["skill_vs"],
+            window_groups(test),
+            np.asarray(test["mmsi"]),
+            n_boot=int(cfg["bootstrap"]["n_boot"]),
+            seed=int(cfg["bootstrap"]["seed"]),
+        )
+        pd.DataFrame(skill).to_csv(out_dir / "skill.csv", index=False)
 
     split_mmsi = {
         "train": split_vessels(data_dir / "train.npz"),

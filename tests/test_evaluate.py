@@ -694,3 +694,74 @@ def test_summary_robust_matches_per_window_errors(evaluated_robust) -> None:
                 assert row["trimmed_mean_5pct"] == pytest.approx(
                     run.robust_stats(x)["trimmed_mean_5pct"]
                 )
+
+
+def test_skill_hand_example_and_reference_guard() -> None:
+    # Four windows from three vessels. Window 1 has a reference error of 0.5 m, below the
+    # 1 m guard, so it is dropped and counted.
+    ref = np.array([10.0, 0.5, 20.0, 40.0])
+    model = np.array([5.0, 0.2, 30.0, 20.0])
+    per_window = {"cv": np.tile(ref[:, None], (1, 3)), "m": np.tile(model[:, None], (1, 3))}
+    mmsi = np.array([1, 1, 2, 3])
+    rows = run.skill_rows(per_window, "cv", {}, mmsi, n_boot=200, seed=0)
+    assert {r["model"] for r in rows} == {"m"}
+    first = next(r for r in rows if r["horizon"] == 10)
+    assert first["segment_kind"] == "all" and first["segment"] == "all"
+    assert first["n_windows"] == 3 and first["n_vessels"] == 3
+    assert first["n_dropped_ref_below_1m"] == 1
+    # Skill per kept window: 1 - 5/10 = 0.5, 1 - 30/20 = -0.5, 1 - 20/40 = 0.5.
+    assert first["median_skill"] == pytest.approx(0.5)
+    # Model error is better in 2 of the 3 kept windows.
+    assert first["share_better"] == pytest.approx(2.0 / 3.0)
+    assert first["share_better_lo"] <= first["share_better"] <= first["share_better_hi"]
+    # Medians: model 20 m, reference 20 m.
+    assert first["median_err_model_m"] == pytest.approx(20.0)
+    assert first["median_err_ref_m"] == pytest.approx(20.0)
+    assert first["median_diff_m"] == pytest.approx(0.0)
+
+
+def test_skill_empty_segment_is_nan_and_counted() -> None:
+    ref = np.array([10.0, 20.0, 0.5, 0.2])
+    model = np.array([5.0, 25.0, 1.0, 1.0])
+    per_window = {"cv": np.tile(ref[:, None], (1, 3)), "m": np.tile(model[:, None], (1, 3))}
+    labels = {"ship_group": np.array(["a", "a", "b", "b"], dtype=object)}
+    rows = run.skill_rows(per_window, "cv", labels, np.array([1, 2, 3, 4]), n_boot=50, seed=0)
+    b_rows = [r for r in rows if r["segment"] == "b" and r["horizon"] == 10]
+    assert b_rows[0]["n_windows"] == 0 and b_rows[0]["n_dropped_ref_below_1m"] == 2
+    assert np.isnan(b_rows[0]["median_skill"]) and np.isnan(b_rows[0]["share_better"])
+    a_row = next(r for r in rows if r["segment"] == "a" and r["horizon"] == 10)
+    assert a_row["n_windows"] == 2 and a_row["share_better"] == pytest.approx(0.5)
+
+
+def test_skill_config_must_name_a_model() -> None:
+    with pytest.raises(ValueError, match="skill_vs"):
+        run.resolve_config({"models": BASELINE_MODELS, "skill_vs": "gru"})
+    assert run.resolve_config({"models": BASELINE_MODELS, "skill_vs": "cv"})["skill_vs"] == "cv"
+
+
+@pytest.fixture(scope="module")
+def evaluated_skill(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("eval_skill")
+    data = _write_splits(root)
+    _write_density(data)
+    cfg = _config(root, data)
+    cfg["density_breakdown"] = True
+    cfg["skill_vs"] = "cv"
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_skill_csv_excludes_reference_and_covers_segments(evaluated_skill) -> None:
+    frame = pd.read_csv(evaluated_skill["out"] / "skill.csv")
+    assert set(frame["model"]) == {"stay_still", "ctrv", "kalman"}
+    assert set(frame["horizon"]) == {10, 20, 30}
+    assert set(frame["segment_kind"]) == {"all", "manoeuvre", "density_bin", "ship_group"}
+    # Each model and horizon has one "all" row, and its windows are the test windows less any
+    # dropped for a reference error below 1 m.
+    allrows = frame[frame["segment_kind"] == "all"]
+    assert (allrows.groupby(["model", "horizon"]).size() == 1).all()
+    n_test = evaluated_skill["meta"]["n_test_windows"]
+    total = allrows["n_windows"] + allrows["n_dropped_ref_below_1m"]
+    assert (total == n_test).all()
+    assert (frame["share_better_lo"] <= frame["share_better"] + 1e-12).all()
+    assert (frame["share_better"] <= frame["share_better_hi"] + 1e-12).all()

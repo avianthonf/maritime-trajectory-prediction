@@ -102,3 +102,40 @@ def test_hundred_thousand_windows_1000_resamples_is_fast() -> None:
     elapsed = time.perf_counter() - t0
     assert lo < est < hi
     assert elapsed < 10.0, f"bootstrap took {elapsed:.2f} s"
+
+
+def test_median_difference_matches_brute_force_resampling() -> None:
+    from aistraj.eval.bootstrap import paired_median_difference_ci
+
+    rng = np.random.default_rng(11)
+    clusters = np.repeat(np.arange(12) * 7 + 3, rng.integers(1, 9, size=12))
+    a = rng.gamma(2.0, 50.0, size=clusters.size)
+    b = a + rng.normal(5.0, 30.0, size=clusters.size)
+    n_boot, seed = 300, 4
+    est, lo, hi = paired_median_difference_ci(a, b, clusters, n_boot=n_boot, seed=seed)
+    # Brute force with the same draws: expand each resample and take np.median directly.
+    uniq, codes = np.unique(clusters, return_inverse=True)
+    members = [np.flatnonzero(codes.reshape(-1) == c) for c in range(len(uniq))]
+    draws = np.random.default_rng(seed).integers(0, len(uniq), size=(n_boot, len(uniq)))
+    diffs = np.array(
+        [
+            np.median(a[np.concatenate([members[c] for c in row])])
+            - np.median(b[np.concatenate([members[c] for c in row])])
+            for row in draws
+        ]
+    )
+    assert est == pytest.approx(np.median(a) - np.median(b))
+    assert lo == pytest.approx(np.quantile(diffs, 0.025))
+    assert hi == pytest.approx(np.quantile(diffs, 0.975))
+
+
+def test_median_difference_of_a_pure_shift_is_exact() -> None:
+    from aistraj.eval.bootstrap import paired_median_difference_ci
+
+    rng = np.random.default_rng(2)
+    b = rng.uniform(0, 100, size=60)
+    clusters = np.arange(60) % 7
+    est, lo, hi = paired_median_difference_ci(b + 4.0, b, clusters, n_boot=200)
+    # Every resample shifts the median by exactly 4, so the interval collapses onto it.
+    assert est == pytest.approx(4.0)
+    assert lo == pytest.approx(4.0) and hi == pytest.approx(4.0)
