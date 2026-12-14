@@ -8,12 +8,14 @@ from functools import partial
 from torch import nn
 
 from aistraj.models.seq2seq import RNNSeq2Seq
+from aistraj.models.tcn import TCNForecaster
 from aistraj.models.transformer import TransformerForecaster
 
 _FACTORIES: dict[str, Callable[..., nn.Module]] = {
     "gru_seq2seq": partial(RNNSeq2Seq, cell="gru"),
     "lstm_seq2seq": partial(RNNSeq2Seq, cell="lstm"),
     "transformer": TransformerForecaster,
+    "tcn": TCNForecaster,
 }
 
 MODEL_NAMES: tuple[str, ...] = tuple(_FACTORIES)
