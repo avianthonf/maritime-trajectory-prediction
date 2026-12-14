@@ -207,7 +207,7 @@ def test_transformer_overfits_random_target() -> None:
 
 
 def test_registry_names() -> None:
-    assert MODEL_NAMES == ("gru_seq2seq", "lstm_seq2seq", "transformer")
+    assert MODEL_NAMES == ("gru_seq2seq", "lstm_seq2seq", "transformer", "tcn")
 
 
 @pytest.mark.parametrize("name", MODEL_NAMES)
@@ -224,7 +224,7 @@ def test_registry_default_models_within_budget(name: str) -> None:
 
 def test_registry_unknown_name_raises() -> None:
     with pytest.raises(ValueError, match="unknown model"):
-        build_model("tcn")
+        build_model("no_such_model")
 
 
 def test_registry_lstm_is_lstm_cell() -> None:

@@ -1,0 +1,36 @@
+# Causal dilated TCN with the shared direct multi-horizon head (ADR 0028).
+# Mirrors gru.yaml: same loss, optimiser and early stopping. data_dir is a placeholder:
+# pass --data-dir with the processed hash directory.
+name: tcn
+data_dir: data/processed/main
+seed: 0
+threads: null           # null: os.cpu_count() (ADR 0010, nproc)
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
+history_min: null       # null: full 30-minute history
+max_windows: null       # seeded subsample of train windows (ADR 0015); null = all
+ship_groups: null
+
+model:
+  name: tcn
+  kwargs:
+    channels: 96        # about 0.3 M parameters with the default head
+    dropout: 0.1
+    use_static: true
+
+batch_size: 256
+lr: 1.0e-3
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+epochs: 30
+patience: 5
+loss: huber             # huber | ade | nll | beta_nll | mse (ADR 0021)
+huber_delta_m: 500.0
+sigma_weight: 1.0       # detached-mean NLL that trains sigma and rho
+beta: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.0           # no teacher forcing: the decoder is not autoregressive
+tf_decay_epochs: 0
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 60

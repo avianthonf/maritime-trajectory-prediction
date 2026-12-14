@@ -12,9 +12,12 @@ ignored, because nothing here is autoregressive.
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import torch
 from torch import nn
+
+from aistraj.models import heads
 
 OUT_DIM = 5
 EPS = 1e-12
@@ -79,12 +82,19 @@ class TransformerForecaster(nn.Module):
         use_static: bool = True,
         max_history: int = 60,
         query_std: float | None = None,
+        head: Literal["gaussian", "mdn"] = "gaussian",
+        mdn_components: int = heads.MDN_COMPONENTS,
     ) -> None:
         super().__init__()
+        if head not in ("gaussian", "mdn"):
+            raise ValueError(f"head must be 'gaussian' or 'mdn', got {head!r}")
         self.d_model = d_model
         self.horizon = horizon
         self.use_static = use_static
         self.max_history = max_history
+        self.head_kind = head
+        self.mdn_components = mdn_components
+        out_dim = OUT_DIM if head == "gaussian" else heads.mdn_out_dim(mdn_components)
 
         # Input standardisation statistics, as in seq2seq.RNNSeq2Seq. They are buffers, so
         # they are saved with the weights. The identity default leaves inputs unchanged
@@ -121,7 +131,7 @@ class TransformerForecaster(nn.Module):
             _HorizonDecoderLayer(d_model, nhead, dim_ff, dropout) for _ in range(dec_layers)
         )
         self.dec_norm = nn.LayerNorm(d_model)
-        self.head = nn.Linear(d_model, OUT_DIM)
+        self.head = nn.Linear(d_model, out_dim)
         self._init_weights()
 
     def _init_weights(self) -> None:
@@ -138,7 +148,12 @@ class TransformerForecaster(nn.Module):
         nn.init.normal_(self.head.weight, std=1e-3)
         nn.init.zeros_(self.head.bias)
         with torch.no_grad():
-            self.head.weight[:2].zero_()
+            if self.head_kind == "gaussian":
+                self.head.weight[:2].zero_()
+            else:
+                k = self.mdn_components
+                self.head.weight[heads.mdn_untrained_rows(k)].zero_()
+                self.head.bias[heads.mdn_mean_rows(k)].copy_(heads.mdn_mean_bias(k))
 
     @torch.no_grad()
     def set_input_stats(
