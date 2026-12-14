@@ -82,8 +82,10 @@ lowers the one-hour error of absolute-position models by 23-30 %
   month (planned GPU item).
 - Windows are not spread evenly over vessels, so the window share of a split differs from
   its vessel share. The counts of both are recorded per split in `meta.json`.
-- The config hash now includes the `split.mode` key, so the default config has a new hash.
-  The previous build folder `data/processed/b8df54efb1b3/` is kept untouched.
+- The config hash of `configs/data.yaml` is unchanged (`b8df54efb1b3`). `split.mode` and
+  `split.vessel_shares` are left out of the hash while they hold their defaults, so the
+  previous build folder `data/processed/b8df54efb1b3/` stays valid. A non-default mode
+  (`configs/data_vessel.yaml`) hashes differently. A test pins both hashes.
 - Sanity checks from `CLAUDE.md` (h) still apply: error must grow with the horizon, and
   coverage on the test set must be checked after calibration. A result that looks too good
   is first checked for leakage.
