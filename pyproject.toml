@@ -35,6 +35,7 @@ dev = [
     "pytest",
     "ruff",
     "pre-commit",
+    "modal[api-proxy-support]>=1.7.0",
 ]
 
 [[tool.uv.index]]

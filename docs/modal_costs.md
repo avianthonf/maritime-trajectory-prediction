@@ -9,3 +9,4 @@ the running total plus the next estimate would pass $25.
 
 | Date | Run | GPU | Timeout | Estimate ($) | Actual ($) | Running total ($) | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-14 | Auth smoke test: `torch.cuda.is_available()` | T4 ($0.59/h) | 2 min | 0.02 | <0.01 (billing summary shows $0.00) | <0.01 | Returned `cuda: True, Tesla T4`. Client needs `modal[api-proxy-support]` behind the agent proxy. |
