@@ -29,6 +29,10 @@ OKABE_ITO: dict[str, str] = {
     "purple": "#CC79A7",
 }
 GREY = "#999999"  # not in Okabe-Ito; used for the stay-still baseline and the history
+# Two more colours for the TCN and the GRU with a mixture head. Okabe-Ito has eight colours,
+# all taken above, so these come from the Paul Tol colour-blind-safe set.
+TEAL = "#44AA99"
+WINE = "#882255"
 
 # Model keys used across the reports, CSVs and the demo. Keep them in sync with
 # ``aistraj.models.registry``.
@@ -42,6 +46,8 @@ MODEL_KEYS: tuple[str, ...] = (
     "gru",
     "lstm",
     "transformer",
+    "tcn",
+    "gru_mdn",
     "ensemble",
 )
 
@@ -55,6 +61,8 @@ MODEL_COLORS: dict[str, str] = {
     "gru": OKABE_ITO["orange"],
     "lstm": OKABE_ITO["blue"],
     "transformer": OKABE_ITO["purple"],
+    "tcn": TEAL,
+    "gru_mdn": WINE,
     "ensemble": OKABE_ITO["vermilion"],
 }
 
@@ -68,6 +76,8 @@ MODEL_LINESTYLES: dict[str, object] = {
     "gru": "-",
     "lstm": (0, (3, 1, 1, 1)),
     "transformer": (0, (6, 2)),
+    "tcn": (0, (2, 2)),
+    "gru_mdn": (0, (8, 2, 2, 2)),
     "ensemble": "-",
 }
 
@@ -85,6 +95,8 @@ MODEL_LABELS: dict[str, str] = {
     "gru": "GRU seq2seq",
     "lstm": "LSTM seq2seq",
     "transformer": "Transformer",
+    "tcn": "TCN",
+    "gru_mdn": "GRU seq2seq, mixture head",
     "ensemble": "Ensemble",
 }
 

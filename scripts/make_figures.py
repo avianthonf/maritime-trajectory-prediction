@@ -21,7 +21,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from aistraj.viz.report import build_report
+from aistraj.viz.report import Extras, build_report
 
 
 def _command(argv: Sequence[str]) -> str:
@@ -44,6 +44,55 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[0.9],
         help="conformal levels drawn in the case panels (default: 0.9; use 0.5 0.9 for both)",
     )
+    parser.add_argument(
+        "--skill",
+        action="store_true",
+        help="skill against CV: skill_vs_cv.png and skill_vs_cv_by_segment.png (needs skill.csv)",
+    )
+    parser.add_argument(
+        "--density",
+        action="store_true",
+        help="error by traffic density: error_by_density.png (needs breakdown_density.csv)",
+    )
+    parser.add_argument(
+        "--spatial",
+        action="store_true",
+        help="grid maps over the coastline: error_map_30min.png and skill_map_30min.png",
+    )
+    parser.add_argument(
+        "--case-studies",
+        action="store_true",
+        help="harbour-approach and crossing-traffic case panels (needs the density sidecar)",
+    )
+    parser.add_argument(
+        "--model-runs",
+        type=Path,
+        nargs="+",
+        default=None,
+        help="run directories for the forecasts in the case panels, instead of runs/main_*",
+    )
+    parser.add_argument(
+        "--space-time",
+        action="store_true",
+        help="3D space-time view of up to four cases: trajectory_3d.png and the HTML below",
+    )
+    parser.add_argument(
+        "--space-time-out",
+        type=Path,
+        default=Path("reports/maps/trajectory_3d.html"),
+        help="HTML path of the interactive 3D view (default: reports/maps/trajectory_3d.html)",
+    )
+    parser.add_argument(
+        "--trips",
+        action="store_true",
+        help="animated map of one busy test period, with three highlighted forecasts (HTML below)",
+    )
+    parser.add_argument(
+        "--trips-out",
+        type=Path,
+        default=Path("reports/maps/trips.html"),
+        help="HTML path of the animated map (default: reports/maps/trips.html)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -58,6 +107,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
         region_levels=tuple(args.case_levels),
+        extras=Extras(
+            skill=args.skill,
+            density=args.density,
+            spatial=args.spatial,
+            case_studies=args.case_studies,
+            space_time=args.space_time,
+            space_time_html=args.space_time_out,
+            trips=args.trips,
+            trips_html=args.trips_out,
+        ),
+        model_runs=args.model_runs,
     )
     for rec in records:
         path = args.out / rec.file

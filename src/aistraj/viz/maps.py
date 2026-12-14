@@ -64,20 +64,31 @@ def _polygon_list(poly: np.ndarray) -> list[list[float]]:
     return np.round(np.asarray(poly, dtype=np.float64), COORD_DECIMALS).tolist()
 
 
-def forecast_map(cases: Sequence[Mapping], models: Sequence[str], out_html: str | Path) -> Path:
+def forecast_map(
+    cases: Sequence[Mapping],
+    models: Sequence[str],
+    out_html: str | Path,
+    region_models: Sequence[str] | None = None,
+) -> Path:
     """Write an interactive folium map of ``cases`` and ``models`` to ``out_html``.
 
     ``models`` lists the model keys to draw (see ``aistraj.viz.style.MODEL_KEYS``). Each model
-    gets one toggleable group. Truth and history are always shown. Returns the output path.
+    gets one toggleable group. Truth and history are always shown. ``region_models`` limits the
+    polygons (50 % and 90 % regions) to those models; None draws them for every model. Returns
+    the output path.
     """
-    m = build_forecast_map(cases, models)
+    m = build_forecast_map(cases, models, region_models)
     out = Path(out_html)
     out.parent.mkdir(parents=True, exist_ok=True)
     m.save(str(out))
     return out
 
 
-def build_forecast_map(cases: Sequence[Mapping], models: Sequence[str]) -> folium.Map:
+def build_forecast_map(
+    cases: Sequence[Mapping],
+    models: Sequence[str],
+    region_models: Sequence[str] | None = None,
+) -> folium.Map:
     """Return the folium map that ``forecast_map`` saves, without writing a file.
 
     The demo app uses this to render the same map inside Streamlit. Input format and
@@ -143,13 +154,18 @@ def build_forecast_map(cases: Sequence[Mapping], models: Sequence[str]) -> foliu
             bounds_lat += list(t_lat)
             bounds_lon += list(t_lon)
 
-            regions = prediction_regions(
-                t_lat,
-                t_lon,
-                pred.get("cov"),
-                pred["thresholds"],
-                float(case["cog0"]),
-                n=POLYGON_VERTICES,
+            draw_regions = region_models is None or key in region_models
+            regions = (
+                prediction_regions(
+                    t_lat,
+                    t_lon,
+                    pred.get("cov"),
+                    pred["thresholds"],
+                    float(case["cog0"]),
+                    n=POLYGON_VERTICES,
+                )
+                if draw_regions
+                else {}
             )
             truth_lat = np.asarray(case["truth_lat"], dtype=np.float64)
             truth_lon = np.asarray(case["truth_lon"], dtype=np.float64)

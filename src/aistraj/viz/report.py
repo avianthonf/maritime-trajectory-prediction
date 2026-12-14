@@ -26,14 +26,18 @@ import numpy as np
 import pandas as pd
 
 from aistraj.eval.conformal import ConformalCalibrator
+from aistraj.eval.run import SKILL_MIN_REF_M, load_density, window_groups
 from aistraj.models.baselines import KalmanCV
-from aistraj.viz import animate, figures, maps, style
+from aistraj.viz import animate, figures, maps, skill, space_time, spatial, style, trips
 from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
+from aistraj.viz.style import MODEL_LABELS
 
 KN_TO_MS = 0.514444
 MAX_COMMITTED_BYTES = 1_000_000
 CASE_NAMES: tuple[str, ...] = ("straight", "turn", "slowdown", "failure")
 CASE_TITLES: dict[str, str] = {
+    "harbour": "Harbour approach: slowing into a port",
+    "crossing": "Crossing traffic in dense water",
     "sog_mismatch": "Reported SOG ≈ 0 while moving",
     "stopped_turn": "Turn from a stop at the anchor (reported SOG matches the track)",
 }
@@ -56,6 +60,31 @@ ATTENTION_CHUNK = 256
 PLOT_HORIZON_MIN = 30
 
 Log = Callable[[str], None]
+SKILL_N_BOOT = 1000  # vessel-cluster draws for the interval of the median skill (ADR 0031)
+
+
+@dataclass(frozen=True)
+class Extras:
+    """Optional figures, each behind a flag of ``scripts/make_figures.py``. All off by default.
+
+    ``skill`` draws the skill against CV (needs skill.csv and the test set, for the intervals);
+    ``density`` the error by traffic density bin (needs breakdown_density.csv); ``spatial`` the
+    median error and skill maps of the best model over the coastline (needs the test set);
+    ``case_studies`` the harbour-approach and crossing-traffic panels (needs the test set and the
+    density sidecar); ``space_time`` the 3D lon, lat and time view of up to four case windows,
+    written as ``trajectory_3d.png`` in ``out`` and as ``space_time_html``; ``trips`` the animated
+    map of one busy test period, written to ``trips_html`` (needs the test set and the best model).
+    """
+
+    skill: bool = False
+    density: bool = False
+    spatial: bool = False
+    case_studies: bool = False
+    space_time: bool = False
+    space_time_html: Path = Path("reports/maps/trajectory_3d.html")
+    trips: bool = False
+    trips_html: Path = Path("reports/maps/trips.html")
+    skill_n_boot: int = SKILL_N_BOOT
 
 
 @dataclass(frozen=True)
@@ -91,6 +120,7 @@ class EvalOutputs:
     mmsi: np.ndarray | None = None
     meta: dict = field(default_factory=dict)
     calibrators: dict[str, ConformalCalibrator] = field(default_factory=dict)
+    skill: pd.DataFrame | None = None  # skill.csv (ADR 0031), None if the run did not write it
 
     @property
     def models(self) -> list[str]:
@@ -112,10 +142,17 @@ def load_eval_outputs(results: Path) -> EvalOutputs:
     summary["horizon"] = summary["horizon"].astype(str)
     curve = pd.read_csv(_require(results / "coverage_curve.csv"))
     breakdowns = {}
-    for key in ("ship_group", "speed_band", "manoeuvre"):
-        path = results / f"breakdown_{key}.csv"
+    for key, stem in (
+        ("ship_group", "ship_group"),
+        ("speed_band", "speed_band"),
+        ("manoeuvre", "manoeuvre"),
+        ("density_bin", "density"),  # breakdown_density.csv (ADR 0030)
+    ):
+        path = results / f"breakdown_{stem}.csv"
         if path.is_file():
             breakdowns[key] = pd.read_csv(path)
+    skill_path = results / "skill.csv"
+    skill_df = skill.load_skill(skill_path) if skill_path.is_file() else None
     boot_path = results / "bootstrap.csv"
     bootstrap = None
     if boot_path.is_file():
@@ -126,6 +163,7 @@ def load_eval_outputs(results: Path) -> EvalOutputs:
         coverage_curve=curve,
         breakdowns=breakdowns,
         bootstrap=bootstrap,
+        skill=skill_df,
     )
     npz_path = results / "per_window_errors.npz"
     if npz_path.is_file():
@@ -509,6 +547,8 @@ def build_report(
     command: str,
     log: Log = print,
     region_levels: Sequence[float] = (0.9,),
+    extras: Extras | None = None,
+    model_runs: Sequence[Path] | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
@@ -554,6 +594,21 @@ def build_report(
     else:
         log("per_window_errors.npz missing: error CDFs skipped")
 
+    extras = extras or Extras()
+    if extras.density:
+        if "density_bin" in ev.breakdowns:
+            fig = figures.error_by_density(ev.breakdowns["density_bin"])
+            _save(fig, out, "error_by_density.png")
+            records.append(
+                FigureRecord(
+                    "error_by_density.png",
+                    "Mean displacement error at +10, +20 and +30 min by traffic density "
+                    "bin (ADR 0030), per model, with window counts",
+                )
+            )
+        else:
+            log("breakdown_density.csv missing: error_by_density skipped")
+
     for key, title in (
         ("ship_group", "ship group"),
         ("speed_band", "speed band (kn)"),
@@ -592,6 +647,10 @@ def build_report(
         return records
 
     data = {k: v for k, v in np.load(Path(data_dir) / "test.npz", allow_pickle=False).items()}
+    if (Path(data_dir) / "density_test.parquet").is_file():
+        data["density_bin"] = load_density(Path(data_dir), data)
+    else:
+        log("density_test.parquet missing: density segments unavailable for skill")
     fig = figures.coverage_heatmap(data["lat0"], data["lon0"])
     _save(fig, out, "coverage_heatmap_test.png")
     records.append(
@@ -636,11 +695,21 @@ def build_report(
             choices.get("turn") is None or unchecked.index != choices["turn"].index
         ):
             chosen.append(replace(unchecked, name="stopped_turn", rule=STOPPED_TURN_RULE))
+        if extras.case_studies:
+            chosen.extend(_case_study_choices(data, kin, err30, chosen, log))
         log(f"case reference model (best at +30 min): {best}")
     else:
         log("per-window errors or best model missing: case panels skipped")
 
-    forecasters, calibrators = _forecasters(ev, run_dirs, log)
+    if extras.skill:
+        _skill_figures(ev, data, out, records, extras.skill_n_boot, log)
+    if extras.spatial:
+        _spatial_figures(ev, data, out, records, best, log)
+
+    # --model-runs replaces the training runs for the forecasts only; the validation curves
+    # still come from runs/main_*.
+    forecaster_dirs = list(model_runs) if model_runs else run_dirs
+    forecasters, calibrators = _forecasters(ev, forecaster_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
     # Regions are drawn only for the best model at +30 min and for the CV baseline.
     region_models = [m for m in dict.fromkeys([best, "cv"]) if m]
@@ -678,7 +747,36 @@ def build_report(
                 )
             )
         if map_out is not None:
-            _write_map(case_cases, _drawable(case_cases, plot_models), map_out, log)
+            _write_map(
+                case_cases,
+                _drawable(case_cases, plot_models),
+                map_out,
+                log,
+                region_models=region_models,
+            )
+
+    if extras.space_time and case_cases:
+        _space_time_figures(
+            case_cases,
+            [c.name for c in chosen],
+            plot_models,
+            out,
+            extras.space_time_html,
+            records,
+            log,
+        )
+
+    if extras.trips and ev.errors and best in ev.errors:
+        _trips_figure(
+            data,
+            ev.errors[best][:, 2],
+            forecasters,
+            ev.calibrators,
+            plot_models,
+            extras.trips_html,
+            records,
+            log,
+        )
 
     if "transformer" in forecasters.run_models:
         turn_index = next((c.index for c in chosen if c.name == "turn"), None)
@@ -699,6 +797,201 @@ def build_report(
 
     write_readme(out, records, chosen, best or "", map_out, command, notes)
     return records
+
+
+def _case_study_choices(
+    data: Mapping[str, np.ndarray],
+    kin: Mapping[str, np.ndarray],
+    err30: np.ndarray,
+    chosen: Sequence[CaseChoice],
+    log: Log,
+) -> list[CaseChoice]:
+    """The harbour-approach and crossing-traffic windows, not already in a panel (ADR 0031).
+
+    The selectors live in ``aistraj.viz.case_studies``, which imports ``CaseChoice`` from this
+    module, so they are imported here to avoid a cycle.
+    """
+    from aistraj.viz import case_studies
+
+    taken = [c.index for c in chosen]
+    out: list[CaseChoice] = []
+    harbour = case_studies.select_harbour(data, kin, err30, exclude=taken)
+    if harbour is None:
+        log("no window fits the harbour rule: panel skipped")
+    else:
+        out.append(harbour)
+        taken.append(harbour.index)
+    if "density_bin" not in data:
+        log("density labels missing: crossing panel skipped")
+        return out
+    crossing = case_studies.select_crossing(data, kin, err30, data["density_bin"], exclude=taken)
+    if crossing is None:
+        log("no window fits the crossing rule: panel skipped")
+    else:
+        out.append(crossing)
+    return out
+
+
+SPACE_TIME_CASES: tuple[str, ...] = ("turn", "harbour", "crossing", "slowdown")
+SPACE_TIME_MAX_CASES = 4
+
+
+def _space_time_figures(
+    cases: Sequence[dict],
+    names: Sequence[str],
+    models: Sequence[str],
+    out: Path,
+    html_path: Path,
+    records: list[FigureRecord],
+    log: Log,
+) -> None:
+    """The 3D space-time view of a few cases: a PNG in ``out`` and an HTML in ``html_path``."""
+    picked = [c for c, n in zip(cases, names, strict=True) if n in SPACE_TIME_CASES]
+    picked = (picked or list(cases))[:SPACE_TIME_MAX_CASES]
+    picked_names = [str(c["name"]) for c in picked]
+    try:
+        space_time.trajectory_3d_html(picked, models, html_path)
+        log(f"{html_path} written")
+    except ValueError as exc:
+        log(f"3D view HTML not written: {exc}")
+    space_time.trajectory_3d_png(picked, models, out / "trajectory_3d.png")
+    records.append(
+        FigureRecord(
+            "trajectory_3d.png",
+            "3D space-time view: longitude, latitude and minutes from the anchor for "
+            f"{len(picked)} cases, history, truth and each model's forecast",
+            f"interactive version: {html_path} (plotly, loads from CDN); cases: "
+            + ", ".join(picked_names),
+        )
+    )
+
+
+def _trips_figure(
+    data: Mapping[str, np.ndarray],
+    err_30_m: np.ndarray,
+    forecasters: Forecasters,
+    calibrators: Mapping[str, ConformalCalibrator],
+    models: Sequence[str],
+    html_path: Path,
+    records: list[FigureRecord],
+    log: Log,
+) -> None:
+    """The animated trips map: a busy test period, with the three worst +30 min windows forecast."""
+    background, highlight = trips.select_windows(data, err_30_m=err_30_m)
+    cases = predict_cases(data, highlight, forecasters, calibrators)
+    tracks = trips.background_tracks(data, background)
+    hl = trips.highlight_tracks(cases, models)
+    try:
+        trips.trips_html(tracks, hl, html_path)
+    except ValueError as exc:
+        log(f"trips map not written: {exc}")
+        return
+    log(f"{html_path} written")
+    records.append(
+        FigureRecord(
+            html_path.name,
+            "Animated map of one busy test period: a sample of "
+            f"{len(background)} tracks, with the forecasts of {len(cases)} highlighted windows",
+            "interactive HTML (folium, OpenStreetMap tiles); each dot is a vessel, one minute of "
+            "data per step; the forecast starts at each highlighted window's anchor; windows: "
+            + ", ".join(str(c["name"]) for c in cases),
+        )
+    )
+
+
+def _skill_figures(
+    ev: EvalOutputs,
+    data: Mapping[str, np.ndarray],
+    out: Path,
+    records: list[FigureRecord],
+    n_boot: int,
+    log: Log,
+) -> None:
+    """Skill against CV: the hero figure and the by-segment small multiples (ADR 0031).
+
+    The 95 % interval on the median skill is a vessel-cluster bootstrap over the per-window
+    errors (``aistraj.viz.skill``), because skill.csv carries none for the median itself.
+    """
+    if ev.skill is None:
+        log("skill.csv missing: skill figures skipped")
+        return
+    if not ev.errors or "cv" not in ev.errors:
+        log("per_window_errors.npz with a cv reference missing: skill figures skipped")
+        return
+    table = skill.skill_with_ci(
+        ev.skill,
+        ev.errors,
+        window_groups(data),
+        np.asarray(data["mmsi"]),
+        n_boot=n_boot,
+        seed=0,
+    )
+    models = [m for m in _model_order(table["model"].astype(str).unique()) if m != "cv"]
+    fig = skill.skill_vs_cv(table, models)
+    _save(fig, out, "skill_vs_cv.png")
+    records.append(
+        FigureRecord(
+            "skill_vs_cv.png",
+            "Median skill against constant velocity at +10, +20 and +30 min, all test windows, "
+            "95 % vessel-cluster bands; right panel: share of windows better than CV",
+            "skill = 1 - err_model / err_cv per window; windows with CV error under 1 m "
+            f"dropped; {n_boot} vessel-cluster draws",
+        )
+    )
+    fig = skill.skill_vs_cv_by_segment(table, models)
+    _save(fig, out, "skill_vs_cv_by_segment.png")
+    records.append(
+        FigureRecord(
+            "skill_vs_cv_by_segment.png",
+            "Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands",
+            "segments as in skill.csv; panel title gives the windows at +30 min",
+        )
+    )
+
+
+def _spatial_figures(
+    ev: EvalOutputs,
+    data: Mapping[str, np.ndarray],
+    out: Path,
+    records: list[FigureRecord],
+    best: str | None,
+    log: Log,
+) -> None:
+    """Median +30 min error and skill against CV per grid cell, over the coastline (ADR 0031).
+
+    Each window sits at its anchor. The error map is the best model's error; the skill map is
+    the per-window skill of the same model against CV, with windows whose CV error is under 1 m
+    dropped.
+    """
+    if best is None or not ev.errors or best not in ev.errors or "cv" not in ev.errors:
+        log("per-window errors for the best model and cv missing: spatial maps skipped")
+        return
+    label = MODEL_LABELS.get(best, best)
+    lat, lon = data["lat0"], data["lon0"]
+    err = ev.errors[best][:, 2]
+    fig = spatial.error_map(lat, lon, err, horizon_min=30, model_label=label)
+    _save(fig, out, "error_map_30min.png")
+    records.append(
+        FigureRecord(
+            "error_map_30min.png",
+            f"Median +30 min displacement error of {label}, per 0.05 deg cell over the coastline",
+            f"windows placed at the anchor; cells with at least {spatial.MIN_COUNT} windows",
+        )
+    )
+    ref = ev.errors["cv"][:, 2]
+    keep = ref >= SKILL_MIN_REF_M
+    with np.errstate(divide="ignore", invalid="ignore"):
+        skill_vals = np.where(keep, 1.0 - err / ref, np.nan)
+    fig = spatial.skill_map(lat, lon, skill_vals, horizon_min=30, model_label=label)
+    _save(fig, out, "skill_map_30min.png")
+    records.append(
+        FigureRecord(
+            "skill_map_30min.png",
+            f"Median +30 min skill of {label} against constant velocity, per 0.05 deg cell",
+            f"skill = 1 - err_{best} / err_cv per window, CV error under 1 m dropped; "
+            f"cells with at least {spatial.MIN_COUNT} windows; blue is better than CV",
+        )
+    )
 
 
 def finished_runs(runs: Path, log: Log = print) -> list[Path]:
@@ -776,10 +1069,16 @@ def _drawable(cases: Sequence[Mapping], models: Sequence[str]) -> list[str]:
     ]
 
 
-def _write_map(cases: Sequence[dict], models: Sequence[str], map_out: Path, log: Log) -> None:
+def _write_map(
+    cases: Sequence[dict],
+    models: Sequence[str],
+    map_out: Path,
+    log: Log,
+    region_models: Sequence[str] | None = None,
+) -> None:
     if not cases:
         return
-    maps.forecast_map(cases, list(models), map_out)
+    maps.forecast_map(cases, list(models), map_out, region_models=region_models)
     size = map_out.stat().st_size
     if size >= MAX_COMMITTED_BYTES:
         map_out.unlink()

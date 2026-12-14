@@ -483,3 +483,14 @@ def test_animate_subsamples_to_max_frames(tmp_path):
     out = animate.animate_cases(frames, tmp_path / "sub.gif", fps=4, max_frames=4)
     with Image.open(out) as im:
         assert im.n_frames == 4
+
+
+def test_forecast_map_limits_regions_to_the_given_models(tmp_path):
+    from aistraj.viz import maps
+
+    keys = ["cv", "ctrv", "gru"]
+    cases = [_synthetic_case(f"c{i}", keys, seed=i, cog0=30.0 * i) for i in range(3)]
+    full = maps.forecast_map(cases, keys, tmp_path / "full.html")
+    slim = maps.forecast_map(cases, keys, tmp_path / "slim.html", region_models=["cv"])
+    assert slim.stat().st_size < full.stat().st_size
+    assert "GRU seq2seq" in slim.read_text() and "CTRV" in slim.read_text()
