@@ -55,8 +55,10 @@ from aistraj.train.data import WindowDataset, make_loader, split_path
 LOSSES = ("nll", "beta_nll", "mse", "ade", "huber")
 ROBUST_LOSSES = ("ade", "huber")
 # A mixture head (ADR 0028) trains on its mixture NLL. "huber" adds a Huber term on the mixture
-# mean, so the point forecast does not collapse. "nll" is the pure mixture NLL.
-MDN_LOSSES = ("huber", "nll", "mse")
+# mean, so the point forecast does not collapse. "nll" is the pure mixture NLL. "mse" is not a
+# final loss for this head: it gives no gradient to the weights, sigmas or rho. It is allowed
+# only as warmup_mse_epochs.
+MDN_LOSSES = ("huber", "nll")
 POINT_FORECASTS = ("mean", "mode")
 SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
@@ -127,6 +129,12 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
     head = head_of(out)
     if head not in heads.HEADS:
         raise ValueError(f"model head must be one of {heads.HEADS}, got {head!r}")
+    if head == "mdn" and out["loss"] == "mse":
+        raise ValueError(
+            "loss 'mse' cannot be the final loss of the mdn head: it gives no gradient to the "
+            "mixture weights, sigmas or rho, so conformal would use untrained scales. Use loss "
+            "huber or nll, and keep mse only as warmup_mse_epochs"
+        )
     if head == "mdn" and out["loss"] not in MDN_LOSSES:
         raise ValueError(f"loss {out['loss']!r} is not defined for the mdn head: use {MDN_LOSSES}")
     if out["mdn_point"] is not None and out["mdn_point"] not in POINT_FORECASTS:

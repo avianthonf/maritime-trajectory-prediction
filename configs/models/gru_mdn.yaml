@@ -28,7 +28,7 @@ lr_warmup_epochs: 1
 grad_clip: 1.0
 epochs: 30
 patience: 5
-loss: huber             # mdn: huber = mixture NLL + Huber on the mixture mean; also nll, mse
+loss: huber             # mdn: huber = mixture NLL + Huber on the mixture mean; also nll (mse is warm-up only)
 huber_delta_m: 500.0
 sigma_weight: 1.0       # weight of the mixture NLL in the huber loss
 beta: 0.5

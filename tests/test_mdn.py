@@ -268,6 +268,21 @@ def test_mdn_rejects_losses_it_does_not_define() -> None:
         _cfg(loss="ade")
 
 
+def test_mdn_rejects_mse_as_final_loss() -> None:
+    with pytest.raises(ValueError, match="cannot be the final loss of the mdn head"):
+        _cfg(loss="mse")
+
+
+def test_mdn_allows_mse_only_as_warmup() -> None:
+    cfg = _cfg(loss="huber", warmup_mse_epochs=2)
+    assert [L.loss_kind_for_epoch(cfg, e) for e in range(3)] == ["mse", "mse", "huber"]
+
+
+def test_mse_final_loss_is_still_allowed_without_mdn_head() -> None:
+    cfg = L.resolve_config({"data_dir": "d", "model": {"name": "gru_seq2seq"}, "loss": "mse"})
+    assert cfg["loss"] == "mse"
+
+
 def test_mdn_point_needs_mdn_head() -> None:
     with pytest.raises(ValueError, match="mdn_point"):
         L.resolve_config({"data_dir": "d", "model": {"name": "gru_seq2seq"}, "mdn_point": "mode"})
