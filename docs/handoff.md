@@ -51,20 +51,20 @@ training on Modal.
 | Item | State | Where |
 | --- | --- | --- |
 | DMA terms of use | Done: the pages could not be opened, the URLs tried are logged, licence still unverified | #34 |
-| Vessel-only split (recovers the 51% of unused windows) and quality flags, ADRs 0026 and 0027, dataset rebuild | In progress | branch `feat/vessel-split` |
-| TCN encoder and mixture density head, ADR 0028 | In progress | branch `feat/tcn-mdn` |
-| Per-group coverage, Mondrian and adaptive conformal, ADR 0029 | In progress | branch `feat/conditional-coverage` |
-| Traffic-density feature and breakdown | To do: needs the rebuilt dataset | |
-| Runnable from a fresh clone (one command on `data/sample`, tiny checkpoint) and a passing CI run | To do | |
-| Modal training script, volume and cost ledger | To do: needs a session that can see the Modal variables | |
-| Train GRU, LSTM, Transformer, TCN and GRU+MDN to convergence, small LR sweep, 3 seeds | To do: on Modal | |
-| Median gap against CV: analysis and fixes | To do: after converged training | |
-| Proper ablations: converged recipe, larger slice, 3 seeds, paired differences | To do: on Modal | |
-| Re-evaluate everything: density, ship type, speed, manoeuvre, conditional coverage, with and without flagged windows | To do | |
-| Visuals: skill-vs-CV hero figure, basemaps, harbour and crossing cases, slim interactive map, 3D space-time view, error maps | To do | |
-| Reuse and literature: MovingPandas, a conformal library cross-check, GeoTrackNet, a survey, the recent papers in the audit | To do | |
-| Optional within budget: TrAISformer reproduction, a later-month shift test | To do if the budget allows | |
-| Report, PDF, slides, README and RESULTS updated with the new numbers; claims that no longer hold removed | To do last | |
+| Vessel-only split and quality flags, ADRs 0026 and 0027, dataset rebuild | Done | #38 |
+| TCN encoder and mixture density head, ADR 0028 | Done | #37 |
+| Per-group coverage, Mondrian and adaptive conformal, ADR 0029 | Done | #40 |
+| Traffic-density feature and breakdown | Done | #39, #41 |
+| Runnable from a fresh clone and a passing CI run | Fresh clone done (ADR 0033). CI passes locally; GitHub Actions is blocked by account billing | #43, #44 |
+| Modal training script, volume and cost ledger | Done: $16.63 of the $25 cap | #36, #47, #49 |
+| Train GRU, LSTM, Transformer, TCN and GRU+MDN to convergence, LR sweep, 3 seeds | Done: 15 runs, weights on the `aistraj-data` volume | #42, #47 |
+| Median gap against CV: analysis and fixes | Done: deep models win on manoeuvres and high density, CV keeps the median on straight runs; a past-only gate does not close it (ADR 0035) | #50, #51 |
+| Proper ablations: converged recipe, 3 seeds, paired differences | Done | #48 |
+| Re-evaluate everything: density, ship type, speed, manoeuvre, conditional coverage, with and without flagged windows | Done (v5) | #49, #50 |
+| Visuals: skill-vs-CV figure, harbour and crossing cases, interactive map, 3D view, error maps | Done | #46, #50 |
+| Reuse and literature | Done: crepes and filterpy cross-checks, phase-2 note | #45, #47 |
+| Optional: TrAISformer reproduction, later-month shift test | Not done | |
+| Report, PDF, slides, README and RESULTS with the new numbers | Done | #52, #53, #54 |
 
 ## Order of work
 

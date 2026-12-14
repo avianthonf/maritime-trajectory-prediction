@@ -103,3 +103,26 @@ and records the result on the pull request. The workflow stays in place.
 | Kaggle and Modal run scripts (`scripts/gpu/`); Lightning AI is a guide only in `docs/gpu.md`, no script (no paid service without user approval) | modeler | done | #12 |
 | Training-speed benchmark (per-epoch time, sets the run cut under ADR 0015) | modeler | done (GRU 0.99, LSTM 0.95, Transformer 1.32 ms per window on 2 threads) | #30 |
 | Trainer `device` key for GPU runs (see the trainer change in `docs/gpu.md`) | modeler | done | #17, #18 |
+
+## Phase 2: Audit follow-up (see `docs/handoff.md`)
+
+| Task | Owner | Status | PR |
+|---|---|---|---|
+| DMA terms-of-use search (licence still unverified; URLs tried are logged) | researcher | done | #34 |
+| Vessel-only split and per-window quality flags (ADRs 0026, 0027), dataset rebuild | data-engineer | done | #38 |
+| TCN encoder and mixture density head (ADR 0028) | modeler | done | #37 |
+| Conditional coverage, Mondrian and adaptive conformal (ADR 0029) | evaluator | done | #40 |
+| Traffic-density feature and breakdown (ADR 0030) | data-engineer | done | #39, #41 |
+| Modal runner, volume and cost ledger (`docs/modal_costs.md`) | modeler | done ($16.63 of the $25 cap, all free credit) | #36, #47, #49 |
+| Converged training: GRU, LSTM, Transformer, TCN, GRU+MDN, LR sweep, 3 seeds each (ADR 0032) | modeler | done (15 runs, all plateaued) | #42, #47 |
+| Converged ablations as paired, seed-averaged differences | evaluator | done | #48 |
+| Re-evaluation v5: density, ship type, speed, manoeuvre, coverage, with and without flagged windows, seed spread, ensemble | evaluator | done | #49, #50 |
+| Median gap against CV: analysis and a past-only gate (ADR 0035) | evaluator | done (negative result: the gate never fires usefully) | #51 |
+| Visuals: skill-vs-CV figure, harbour and crossing cases, interactive map, 3D view, trips animation (ADR 0034) | visualizer | done | #46, #50 |
+| Fresh-clone quickstart on the sample (ADR 0033) | data-engineer | done (checked at the #51 merge: sync, quickstart, lint, 641 tests, app health) | #43, #44 |
+| Literature and reuse: crepes and filterpy cross-checks, phase-2 literature note | researcher | done | #45, #47 |
+| Report, PDF, slides, README, RESULTS, data card with the v5 numbers | writer | done | #52, #53, #54 |
+| Optional: TrAISformer reproduction, later-month shift test | modeler | not done (out of scope for the remaining budget and time) | |
+
+GitHub Actions still does not start on this repository because of the account's billing state
+(ADR 0017). Lint and tests run locally before every merge.
