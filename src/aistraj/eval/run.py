@@ -66,6 +66,8 @@ KALMAN_R_GRID = np.logspace(-2, 4, 9)  # m^2; extended below 1 m^2 for this eval
 STEPS = (HORIZON_STEPS[10], HORIZON_STEPS[20], HORIZON_STEPS[30])
 BREAKDOWNS = ("ship_group", "speed_band", "manoeuvre")
 MONDRIAN_BY = ("ship_group", "speed_band")  # the group kinds a Mondrian calibrator may use
+DENSITY_BINS = ("low", "medium", "high")  # ADR 0030: 0-2, 3-9 and 10+ vessels within 5 km
+BREAKDOWN_FILE_STEM = {"density_bin": "density"}  # breakdown_density.csv (ADR 0030)
 NAME_RE = re.compile(r"^[a-z0-9_]+$")
 COVERAGE_TOLERANCE_PTS = 5.0  # CLAUDE.md (h): "within a few points"; fixed at 5 for the check
 
@@ -88,6 +90,7 @@ DEFAULTS: dict[str, Any] = {
     "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
     "aci": False,  # adaptive variant <model>_aci, time-ordered test set (ADR 0029)
     "aci_gamma": 0.005,  # step size of the online miscoverage update (Gibbs and Candes 2021)
+    "density_breakdown": False,  # breakdown_density.csv from density_test.parquet (ADR 0030)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -173,6 +176,31 @@ def subsample(arrays: Mapping[str, np.ndarray], n: int, seed: int) -> dict[str, 
         return dict(arrays)
     idx = np.sort(np.random.default_rng(seed).choice(total, size=n, replace=False))
     return {k: (v[idx] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
+
+
+def load_density(data_dir: Path, windows: Mapping[str, np.ndarray]) -> np.ndarray:
+    """The density bin of each test window, read from ``density_test.parquet`` (ADR 0030).
+
+    The sidecar has the same row order as the split file. Its ``mmsi`` and ``t0`` must equal
+    the split's row for row, so a sidecar built from another split raises here rather than
+    giving bins for the wrong windows. Call this on the full test split, before any subsample
+    or group restriction.
+    """
+    path = data_dir / "density_test.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"density_breakdown needs {path} (ADR 0030)")
+    frame = pd.read_parquet(path, columns=["mmsi", "t0", "density_bin"])
+    n = len(windows["Y"])
+    if len(frame) != n:
+        raise ValueError(f"{path.name} has {len(frame)} rows, the test split has {n} windows")
+    if not np.array_equal(frame["mmsi"].to_numpy(np.int64), np.asarray(windows["mmsi"], np.int64)):
+        raise ValueError(f"{path.name}: mmsi does not match the test split row for row")
+    if not np.array_equal(frame["t0"].to_numpy(np.int64), np.asarray(windows["t0"], np.int64)):
+        raise ValueError(f"{path.name}: t0 does not match the test split row for row")
+    bins = frame["density_bin"].astype(object).to_numpy()
+    if not np.isin(bins, DENSITY_BINS).all():
+        raise ValueError(f"{path.name}: density_bin must be one of {DENSITY_BINS}")
+    return bins
 
 
 def data_hash(data_dir: Path) -> str:
@@ -389,11 +417,14 @@ def window_groups(windows: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
 
     Labels are object arrays. A window with no label (speed below 1 kn) holds ``None``.
     """
-    return {
+    labels = {
         "ship_group": np.asarray(windows["ship_group"], dtype=object),
         "speed_band": speed_band_labels(windows["sog0"]),
         "manoeuvre": manoeuvre_labels(windows["Y"]),
     }
+    if "density_bin" in windows:  # present only when density_breakdown joined it
+        labels["density_bin"] = np.asarray(windows["density_bin"], dtype=object)
+    return labels
 
 
 def coverage_by_group_rows(
@@ -419,8 +450,10 @@ def coverage_by_group_rows(
     hits = _region_hits(calibrator, pred, Y, labels)
     areas = _region_areas(calibrator, pred, labels, T)
     labels_by_kind = window_groups(windows)
+    # density_bin is a group kind only when the density join ran (density_breakdown on).
+    kinds = [*BREAKDOWNS, *(["density_bin"] if "density_bin" in labels_by_kind else [])]
     rows: list[dict[str, Any]] = []
-    for kind in BREAKDOWNS:
+    for kind in kinds:
         labels = labels_by_kind[kind]
         present = sorted({lab for lab in labels if lab is not None})
         for group in present:
@@ -706,6 +739,9 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     calib = load_split(data_dir / "calib.npz")
     test = load_split(data_dir / "test.npz")
+    if cfg["density_breakdown"]:
+        # Joined on the full test split, before any restriction or subsample changes the rows.
+        test["density_bin"] = load_density(data_dir, test)
     if cfg["ship_groups"]:
         # Calibration and test are both restricted, so the conformal radius is fitted on the
         # same group it is applied to. The train split is not restricted here.
@@ -738,7 +774,8 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     group_coverage: list[dict[str, Any]] = []
     mondrian_groups: list[dict[str, Any]] = []
     per_window: dict[str, np.ndarray] = {}
-    breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in BREAKDOWNS}
+    breakdown_kinds = [*BREAKDOWNS, *(["density_bin"] if cfg["density_breakdown"] else [])]
+    breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in breakdown_kinds}
     for entry in cfg["models"]:
         name = entry["name"]
         t0 = time.perf_counter()
@@ -817,7 +854,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 )
         err = displacement_errors(pred_test.mu, test)
         per_window[name] = err[:, list(STEPS)]
-        for by in BREAKDOWNS:
+        for by in breakdown_kinds:
             frame = breakdown(err, test, by)
             frame.insert(0, "model", name)
             breakdowns[by].append(frame)
@@ -839,9 +876,9 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         pd.DataFrame(group_coverage).to_csv(out_dir / "coverage_by_group.csv", index=False)
     if cfg["mondrian_by"]:
         pd.DataFrame(mondrian_groups).to_csv(out_dir / "mondrian_groups.csv", index=False)
-    for by in BREAKDOWNS:
+    for by in breakdown_kinds:
         pd.concat(breakdowns[by], ignore_index=True).to_csv(
-            out_dir / f"breakdown_{by}.csv", index=False
+            out_dir / f"breakdown_{BREAKDOWN_FILE_STEM.get(by, by)}.csv", index=False
         )
     np.savez_compressed(out_dir / "per_window_errors.npz", mmsi=test["mmsi"], **per_window)
 

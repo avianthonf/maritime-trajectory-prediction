@@ -438,3 +438,113 @@ def test_eval_configs_resolve_and_flags_default_off() -> None:
     assert v3["aci"] is True and v3["aci_gamma"] == 0.005
     names = [m["name"] for m in v3["models"]]
     assert names == ["stay_still", "cv", "ctrv", "kalman", "gru", "lstm", "transformer"]
+
+
+def _write_density(data: Path, shuffle: bool = False, drop_last: bool = False) -> None:
+    """A density sidecar for the synthetic test split: one row per window, in split order.
+
+    ``shuffle`` reverses the rows and ``drop_last`` removes one, to test the join's checks.
+    """
+    arrays = w.load_windows_npz(str(data / "test.npz"))
+    n = len(arrays["Y"])
+    bins = np.array(["low", "medium", "high"], dtype=object)[np.arange(n) % 3]
+    frame = pd.DataFrame(
+        {
+            "mmsi": arrays["mmsi"],
+            "t0": arrays["t0"],
+            "n_1km": 0,
+            "n_2nm": 0,
+            "n_5km": np.arange(n) % 12,
+            "nn_dist_m": 1000.0,
+            "density_bin": bins,
+        }
+    )
+    if shuffle:
+        frame = frame.iloc[::-1]
+    if drop_last:
+        frame = frame.iloc[:-1]
+    frame.to_parquet(data / "density_test.parquet", index=False)
+
+
+@pytest.fixture(scope="module")
+def evaluated_density(tmp_path_factory) -> dict:
+    """The synthetic run with density_breakdown and coverage_by_group on (ADR 0030)."""
+    root = tmp_path_factory.mktemp("eval_density")
+    data = _write_splits(root)
+    _write_density(data)
+    cfg = _config(root, data)
+    cfg["density_breakdown"] = True
+    cfg["coverage_by_group"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_density_breakdown_has_the_breakdown_columns(evaluated, evaluated_density) -> None:
+    density = pd.read_csv(evaluated_density["out"] / "breakdown_density.csv")
+    ship = pd.read_csv(evaluated["out"] / "breakdown_ship_group.csv")
+    assert list(density.columns) == [c.replace("ship_group", "density_bin") for c in ship.columns]
+    assert set(density["density_bin"]) == {"low", "medium", "high"}
+    # Every test window has a bin, so each model's bins add up to the test set.
+    n_test = evaluated_density["meta"]["n_test_windows"]
+    assert (density.groupby("model")["count"].sum() == n_test).all()
+
+
+def test_density_is_off_by_default(evaluated) -> None:
+    assert not (evaluated["out"] / "breakdown_density.csv").exists()
+
+
+def test_density_group_kind_in_coverage_by_group(evaluated_density) -> None:
+    out = evaluated_density["out"]
+    groups = pd.read_csv(out / "coverage_by_group.csv")
+    assert set(groups["group_kind"]) == {"ship_group", "speed_band", "manoeuvre", "density_bin"}
+    part = groups[groups["group_kind"] == "density_bin"]
+    n_test = evaluated_density["meta"]["n_test_windows"]
+    for (_, _, _), block in part.groupby(["model", "level", "horizon"]):
+        assert block["n_windows"].sum() == n_test
+
+
+def test_density_join_raises_when_rows_are_reordered(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data, shuffle=True)
+    cfg = _config(tmp_path, data)
+    cfg["density_breakdown"] = True
+    with pytest.raises(ValueError, match="row for row"):
+        run.evaluate(cfg)
+
+
+def test_density_join_raises_when_row_counts_differ(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data, drop_last=True)
+    test = w.load_windows_npz(str(data / "test.npz"))
+    with pytest.raises(ValueError, match="rows"):
+        run.load_density(data, test)
+
+
+def test_density_join_raises_on_unknown_bin(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data)
+    frame = pd.read_parquet(data / "density_test.parquet")
+    frame.loc[0, "density_bin"] = "dense"
+    frame.to_parquet(data / "density_test.parquet", index=False)
+    test = w.load_windows_npz(str(data / "test.npz"))
+    with pytest.raises(ValueError, match="density_bin must be one of"):
+        run.load_density(data, test)
+
+
+def test_default_config_writes_exactly_the_old_files(evaluated) -> None:
+    """With the v4 keys absent, the outputs are the files of the v3 runner, nothing more."""
+    out = evaluated["out"]
+    actual = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    expected = {
+        "summary.csv",
+        "coverage.csv",
+        "coverage_curve.csv",
+        "breakdown_ship_group.csv",
+        "breakdown_speed_band.csv",
+        "breakdown_manoeuvre.csv",
+        "bootstrap.csv",
+        "per_window_errors.npz",
+        "sanity.json",
+        "meta.json",
+    } | {f"calibrators/{m['name']}.json" for m in BASELINE_MODELS}
+    assert actual == expected
