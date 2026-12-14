@@ -38,6 +38,8 @@ from aistraj.eval.metrics import (
     LEVELS,
     breakdown,
     displacement_errors,
+    manoeuvre_labels,
+    speed_band_labels,
     summarize,
 )
 from aistraj.models.baselines import (
@@ -74,6 +76,7 @@ DEFAULTS: dict[str, Any] = {
     "reference_model": "cv",
     "max_test_windows": None,
     "ship_groups": None,  # restrict calib and test to these ship groups (transfer subset)
+    "coverage_by_group": False,  # write coverage_by_group.csv (ADR 0029); off keeps old outputs
     "energy_samples": 100,
     "threads": 2,
 }
@@ -346,6 +349,69 @@ def coverage_rows(
     return rows
 
 
+def window_groups(windows: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """The breakdown label of every window, per group kind, as ``breakdown`` labels them.
+
+    Labels are object arrays. A window with no label (speed below 1 kn) holds ``None``.
+    """
+    return {
+        "ship_group": np.asarray(windows["ship_group"], dtype=object),
+        "speed_band": speed_band_labels(windows["sog0"]),
+        "manoeuvre": manoeuvre_labels(windows["Y"]),
+    }
+
+
+def coverage_by_group_rows(
+    name: str,
+    pred: Prediction,
+    windows: Mapping[str, np.ndarray],
+    calibrator: ConformalCalibrator,
+    levels: tuple[float, ...],
+    n_boot: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Conformal coverage and median region area per group, horizon and level (ADR 0029).
+
+    A group's coverage is the share of its windows whose target lies in the calibrated
+    region. Its 95 % interval is a vessel-cluster bootstrap (ADR 0013), so windows from one
+    vessel are not counted as independent. Windows with no label are left out, as in
+    ``breakdown``.
+    """
+    Y = np.asarray(windows["Y"], dtype=np.float64)
+    N, T = Y.shape[:2]
+    mmsi = np.asarray(windows["mmsi"])
+    hits = calibrator.hits(pred.mu, pred.cov, Y)
+    areas = calibrator.areas_km2(pred.cov)
+    labels_by_kind = window_groups(windows)
+    rows: list[dict[str, Any]] = []
+    for kind in BREAKDOWNS:
+        labels = labels_by_kind[kind]
+        present = sorted({lab for lab in labels if lab is not None})
+        for group in present:
+            idx = np.flatnonzero(np.asarray(labels == group, dtype=bool))
+            for horizon, step in HORIZON_STEPS.items():
+                for p in levels:
+                    inside = hits[p][idx, step].astype(np.float64)
+                    cov, lo, hi = cluster_bootstrap_ci(inside, mmsi[idx], n_boot=n_boot, seed=seed)
+                    area = np.broadcast_to(areas[p], (N, T))[idx, step]
+                    rows.append(
+                        {
+                            "model": name,
+                            "level": p,
+                            "horizon": horizon,
+                            "group_kind": kind,
+                            "group": group,
+                            "n_windows": int(idx.size),
+                            "n_vessels": int(len(np.unique(mmsi[idx]))),
+                            "coverage": cov,
+                            "coverage_lo": lo,
+                            "coverage_hi": hi,
+                            "area_median_km2": float(np.median(area)),
+                        }
+                    )
+    return rows
+
+
 def curve_rows(
     name: str,
     pred: Prediction,
@@ -614,6 +680,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     summaries: list[pd.DataFrame] = []
     coverage: list[dict[str, Any]] = []
     curves: list[dict[str, Any]] = []
+    group_coverage: list[dict[str, Any]] = []
     per_window: dict[str, np.ndarray] = {}
     breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in BREAKDOWNS}
     for entry in cfg["models"]:
@@ -640,6 +707,16 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         )
         coverage += coverage_rows(name, pred_test, test, calibrator, levels)
         curves += curve_rows(name, pred_test, test, calibrator, curve)
+        if cfg["coverage_by_group"]:
+            group_coverage += coverage_by_group_rows(
+                name,
+                pred_test,
+                test,
+                calibrator,
+                levels,
+                n_boot=int(cfg["bootstrap"]["n_boot"]),
+                seed=int(cfg["bootstrap"]["seed"]),
+            )
         err = displacement_errors(pred_test.mu, test)
         per_window[name] = err[:, list(STEPS)]
         for by in BREAKDOWNS:
@@ -660,6 +737,8 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     summary_df.to_csv(out_dir / "summary.csv", index=False)
     coverage_df.to_csv(out_dir / "coverage.csv", index=False)
     pd.DataFrame(curves).to_csv(out_dir / "coverage_curve.csv", index=False)
+    if cfg["coverage_by_group"]:
+        pd.DataFrame(group_coverage).to_csv(out_dir / "coverage_by_group.csv", index=False)
     for by in BREAKDOWNS:
         pd.concat(breakdowns[by], ignore_index=True).to_csv(
             out_dir / f"breakdown_{by}.csv", index=False
