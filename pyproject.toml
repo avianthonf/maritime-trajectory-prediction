@@ -36,6 +36,9 @@ dev = [
     "ruff",
     "pre-commit",
     "modal[api-proxy-support]>=1.7.0",
+    "crepes>=0.9.1",
+    "filterpy>=2.0.0",
+    "scikit-learn>=1.9.1",
 ]
 
 [[tool.uv.index]]
