@@ -404,3 +404,18 @@ def test_mondrian_variant_rows_and_fallback_table(tmp_path) -> None:
     # Sanity check 3 now covers the variants too.
     sanity = json.loads((out / "sanity.json").read_text(encoding="utf-8"))
     assert sanity["checks"][2]["id"] == 3
+
+
+def test_aci_variant_rows_are_written(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    cfg = _config(tmp_path, data)
+    cfg["aci"] = True
+    cfg["aci_gamma"] = 0.01
+    result = run.evaluate(cfg)
+    coverage = pd.read_csv(Path(result["out_dir"]) / "coverage.csv")
+    aci = coverage[coverage["model"].str.endswith("_aci")]
+    assert set(aci["model"]) == {f"{m['name']}_aci" for m in BASELINE_MODELS}
+    # Two levels and three horizons per variant, as for the base models.
+    assert len(aci) == len(BASELINE_MODELS) * 3 * 2
+    assert aci["conformal_cov"].between(0.0, 1.0).all()
+    assert result["meta"]["aci"] is True and result["meta"]["aci_gamma"] == 0.01
