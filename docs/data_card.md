@@ -20,7 +20,14 @@ regions, other seasons or navigation use.
 - Provider: Danish Maritime Authority (DMA), historical AIS data.
 - Landing page: <https://www.dma.dk/safety-at-sea/navigational-information/ais-data>. It says the data are "continuously updated historical AIS data for free", and links to the archive at `http://aisdata.ais.dk/` (research note 01, section 1).
 - Files used: one zip per day, `2024/aisdk-2024-03-DD.zip`, from the DMA S3 bucket (`data/raw/manifest.json`, key and etag per day). The zips are deleted after ingest (`configs/download.yaml`, `delete_zip_after_ingest: true`).
-- Licence and terms: **Unverified: the DMA conditions-of-use text has not been read.** The page `https://dma.dk/safety-at-sea/navigational-information/download-data/conditions-for-the-use-of-data` returned HTTP 404 when fetched (research note 01, section 3), and it still returns HTTP 404 after redirects when checked on 2026-12-13. The landing page returned HTTP 200 on the same day. The terms below come only from a search-engine summary and are unverified: source credit to the Danish Maritime Authority is required; the data are supplied "as is" with no warranty; access can be revoked. Read the primary text before any redistribution.
+- Licence and terms: **Unverified: the DMA conditions-of-use text has not been read.** Checked on 2026-12-14 (fetched directly, not from search snippets):
+  - `https://dma.dk/safety-at-sea/navigational-information/download-data/conditions-for-the-use-of-data` returned HTTP 404 (also 404 at `https://www.dma.dk/...` with the `www` host, via WebFetch and Firecrawl).
+  - `https://dma.dk/safety-at-sea/navigational-information/download-data` returned HTTP 404. `https://admin.dma.dk/safety-at-sea/navigational-information/download-data` returned HTTP 404.
+  - `https://www.dma.dk/safety-at-sea/navigational-information/ais-data/ais-data-management-policy-` returned HTTP 404. `https://admin.dma.dk/.../ais-data-management-policy-` returned HTTP 403.
+  - `https://www.dma.dk/safety-at-sea/navigational-information/ais-data` returned content (HTTP 200) but no licence, attribution or terms text. It says historical AIS data are free and links to the download site only.
+  - `https://web.ais.dk/aisdata/` and `https://aisdata.ais.dk/` returned HTTP 503 (WebFetch) and a connection error (Firecrawl) on 2026-12-14.
+  - Search snippets (not opened) quote a DMA conditions page saying data may be used commercially and non-commercially, the source must be credited, and the data are provided as-is with no responsibility for accuracy or damage. The AIS policy snippet says access can be cut off without notice on breach. These are unverified until the primary text is opened.
+  - Source credit to the Danish Maritime Authority is required (snippet, unverified). The data are supplied "as is" with no warranty (snippet, unverified). Access can be revoked (snippet, unverified). Read the primary text before any redistribution.
 - Redistribution: none. Raw CSVs and processed windows are not committed (`CLAUDE.md`, section c).
 
 ## 3. Region, period and vessel classes
