@@ -1,0 +1,29 @@
+# Per-seed evaluation of the five converged models (3 seeds each) for the seed mean and SD.
+# Cheap by design: no energy score, no Kalman. The headline numbers come from eval_vessel_v5.yaml.
+data_dir: data/processed/773ce47f2150/main
+out_dir: runs/eval_vessel_v5_seeds
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: gru_s0, kind: run, run_dir: runs/v_gru_s0, mc_samples: 0}
+  - {name: gru_s1, kind: run, run_dir: runs/v_gru_s1, mc_samples: 0}
+  - {name: gru_s2, kind: run, run_dir: runs/v_gru_s2, mc_samples: 0}
+  - {name: lstm_s0, kind: run, run_dir: runs/v_lstm_s0, mc_samples: 0}
+  - {name: lstm_s1, kind: run, run_dir: runs/v_lstm_s1, mc_samples: 0}
+  - {name: lstm_s2, kind: run, run_dir: runs/v_lstm_s2, mc_samples: 0}
+  - {name: transformer_s0, kind: run, run_dir: runs/v_transformer_s0, mc_samples: 0}
+  - {name: transformer_s1, kind: run, run_dir: runs/v_transformer_s1, mc_samples: 0}
+  - {name: transformer_s2, kind: run, run_dir: runs/v_transformer_s2, mc_samples: 0}
+  - {name: tcn_s0, kind: run, run_dir: runs/v_tcn_s0, mc_samples: 0}
+  - {name: tcn_s1, kind: run, run_dir: runs/v_tcn_s1, mc_samples: 0}
+  - {name: tcn_s2, kind: run, run_dir: runs/v_tcn_s2, mc_samples: 0}
+  - {name: gru_mdn_s0, kind: run, run_dir: runs/v_gru_mdn_s0, mc_samples: 0}
+  - {name: gru_mdn_s1, kind: run, run_dir: runs/v_gru_mdn_s1, mc_samples: 0}
+  - {name: gru_mdn_s2, kind: run, run_dir: runs/v_gru_mdn_s2, mc_samples: 0}
+levels: [0.5, 0.9]
+coverage_curve_levels: [0.5, 0.9]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv
+max_test_windows: null
+energy_samples: 0
+threads: 4
