@@ -13,7 +13,7 @@ size: 16:9
 
 PAAML506, VIT MSc AI/ML, problem P02
 
-avianthonf, 13 December 2026
+avianthonf, 14 December 2026
 
 ---
 
@@ -27,12 +27,28 @@ avianthonf, 13 December 2026
 
 ## The data
 
-- Danish Maritime Authority (DMA) Class A AIS, March 2024.
+- Danish Maritime Authority (DMA) Class A AIS, 1 to 28 March 2024 (28 days).
 - Box: lat 55.0 to 58.0 N, lon 10.3 to 13.0 E (Kattegat and Øresund).
-- 1,113,614 windows built, 542,065 labelled.
-- Split by vessel and by date: test has 37,099 windows from 175 vessels.
+- 95,760,282 position rows kept after cleaning, from 29,114 voyages.
+- 1,113,614 windows: 30 minutes of history and 30 minutes of future, one window every 5 minutes.
 
-Source: `docs/data_card.md`, `reports/RESULTS.md`
+Source: `docs/data_card.md` (sections 4 and 5), `data/processed/773ce47f2150/main/meta.json` (not committed).
+
+---
+
+## Split by vessel
+
+| Split | Vessels | Windows | Used for |
+|---|---|---|---|
+| train | 1,808 | 800,052 | fitting the models |
+| val_es | 106 | 47,085 | early stopping |
+| calib | 237 | 108,553 | conformal calibration |
+| test | 417 | 157,924 | reported results |
+
+- Each vessel is in one split only. A check of the split files found no shared vessel (ADR 0026).
+- Every split covers all 28 days. The test is a same-month test on unseen vessels, not a later-month test.
+
+Source: `reports/results/meta.json`, `docs/data_card.md` (section 5).
 
 ---
 
@@ -40,8 +56,10 @@ Source: `docs/data_card.md`, `reports/RESULTS.md`
 
 - Input: 30 minutes of history, as 30 one-minute steps.
 - Target: displacement from a constant-velocity (CV) prediction, in a heading-aligned frame.
-- Models: GRU and LSTM seq2seq, and a Transformer.
-- Huber loss on the mean; Gaussian head with split conformal regions at 50% and 90%.
+- Models: GRU, LSTM and Transformer sequence models, a temporal convolutional network (TCN), and a GRU with a mixture-density head (GRU+MDN, ADR 0028).
+- Point loss for the residual models: a robust (Huber) mean loss (ADR 0021).
+- Uncertainty: split conformal 50% and 90% regions, calibrated on the calib split (ADR 0012).
+- Ensemble: the mean of three GRU+MDN seeds, chosen on validation ADE (`configs/eval_vessel_v5.yaml`).
 
 ---
 
@@ -52,25 +70,78 @@ Source: `docs/data_card.md`, `reports/RESULTS.md`
 - **Constant turn rate (CTRV):** extend the last velocity with a turn rate.
 - **Kalman filter:** constant-velocity model with fitted noise terms.
 
-Source: `reports/RESULTS.md`, ADR 0009
+Source: `reports/RESULTS.md`, ADR 0009.
 
 ---
 
 ## Headline: mean error on the test split
 
-Mean haversine error in metres, with 95% vessel-cluster bootstrap CI.
+Mean haversine error in metres, with 95% vessel-cluster bootstrap CI (1000 resamples).
 
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
-| `stay_still` | 2,648 [2,397, 2,911] | 5,153 [4,643, 5,695] | 7,522 [6,716, 8,381] |
-| `cv` | 418 [323, 523] | 1,252 [973, 1,569] | 2,262 [1,812, 2,784] |
-| `ctrv` | 519 [409, 643] | 1,562 [1,298, 1,875] | 2,723 [2,354, 3,124] |
-| `kalman` | 444 [345, 556] | 1,289 [1,005, 1,612] | 2,305 [1,853, 2,836] |
-| `gru` | 350 [283, 421] | 932 [800, 1,067] | 1,602 [1,425, 1,781] |
-| `lstm` | 345 [283, 411] | 931 [799, 1,065] | 1,589 [1,412, 1,766] |
-| `transformer` | 354 [288, 422] | 946 [818, 1,081] | 1,615 [1,441, 1,803] |
+| `stay_still` | 2,899.2 [2,719.8, 3,099.5] | 5,683.1 [5,315.7, 6,081.0] | 8,370.7 [7,839.5, 8,973.8] |
+| `cv` | 346.5 [292.4, 410.3] | 1,047.8 [896.8, 1,220.5] | 1,962.6 [1,704.8, 2,248.4] |
+| `ctrv` | 446.5 [382.4, 522.8] | 1,415.8 [1,256.5, 1,604.6] | 2,630.7 [2,393.5, 2,920.3] |
+| `kalman` | 369.3 [313.0, 435.3] | 1,084.1 [930.4, 1,260.4] | 2,009.2 [1,748.4, 2,299.6] |
+| `gru` | 315.3 [273.4, 365.5] | 920.9 [822.2, 1,032.9] | 1,683.7 [1,537.7, 1,845.0] |
+| `lstm` | 315.2 [273.6, 364.4] | 921.4 [824.0, 1,031.3] | 1,681.2 [1,535.7, 1,845.8] |
+| `transformer` | 318.3 [274.7, 367.1] | 933.6 [832.2, 1,045.5] | 1,712.1 [1,561.3, 1,878.7] |
+| `tcn` | 307.4 [267.4, 356.2] | 899.6 [805.7, 1,006.3] | 1,662.1 [1,526.1, 1,820.8] |
+| `gru_mdn` (seed 0) | 312.4 [270.5, 360.2] | 917.7 [817.3, 1,029.4] | 1,679.8 [1,532.9, 1,846.7] |
+| `ensemble` (3 seeds) | 306.2 [266.0, 351.8] | 900.3 [805.4, 1,008.8] | 1,648.5 [1,504.6, 1,800.5] |
 
-Source: `reports/RESULTS.md`
+Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
+
+---
+
+## Headline: median error on the test split
+
+Median haversine error in metres, with 95% vessel-cluster bootstrap CI.
+
+| Model | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| `stay_still` | 3,137.6 [2,988.5, 3,294.1] | 6,188.8 [5,872.3, 6,509.4] | 9,166.8 [8,669.0, 9,657.6] |
+| `cv` | 96.0 [89.6, 103.9] | 335.0 [306.6, 371.4] | 738.7 [668.8, 838.0] |
+| `ctrv` | 146.5 [136.9, 159.0] | 566.1 [522.7, 621.9] | 1,255.7 [1,160.2, 1,375.1] |
+| `kalman` | 110.2 [103.4, 119.2] | 367.2 [337.6, 407.7] | 791.9 [717.3, 896.3] |
+| `gru` | 108.8 [101.5, 117.9] | 345.9 [319.6, 380.7] | 718.4 [660.2, 800.3] |
+| `lstm` | 106.6 [99.4, 115.5] | 342.2 [316.5, 375.8] | 707.8 [651.5, 783.7] |
+| `transformer` | 101.7 [94.4, 110.6] | 344.0 [318.0, 380.5] | 723.1 [664.0, 810.1] |
+| `tcn` | 105.2 [98.2, 114.6] | 349.8 [323.4, 384.8] | 733.1 [672.4, 811.4] |
+| `gru_mdn` (seed 0) | 106.8 [99.4, 116.2] | 343.8 [318.4, 377.1] | 712.5 [652.0, 789.6] |
+| `ensemble` (3 seeds) | 104.7 [97.7, 113.5] | 342.1 [316.2, 377.0] | 707.4 [649.1, 787.5] |
+
+Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
+
+---
+
+## CV against the ensemble and the best single model
+
+| | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| CV, mean | 346.5 | 1,047.8 | 1,962.6 |
+| Ensemble, mean | 306.2 | 900.3 | 1,648.5 |
+| Ensemble minus CV, mean (95% CI) | -40.3 [-64.6, -21.0] | -147.5 [-244.8, -70.7] | -314.1 [-504.4, -153.9] |
+| CV, median | 96.0 | 335.0 | 738.7 |
+| Ensemble, median | 104.7 | 342.1 | 707.4 |
+| TCN, mean (best single model on test) | 307.4 | 899.6 | 1,662.1 |
+
+- The ensemble's mean error is 11.6 %, 14.1 % and 16.0 % lower than CV at 10, 20 and 30 min.
+- The median is lower for CV at 10 and 20 min. The ensemble is lower at 30 min.
+
+Source: `reports/results/summary.csv`, `reports/results/bootstrap.csv`.
+
+---
+
+## The median gap and the past-only gate
+
+- On straight segments, CV has the lower median: 73 against 81 m at +10 min, 218 against 243 m at +20 min, and 415 against 456 m at +30 min.
+- Gate (ADR 0035): use CV when the past track is straight, otherwise the ensemble. The past course change is the feature.
+- The threshold chosen on calib is 0.0 degrees. The gate sends 0.27 % of test windows to CV.
+- Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. The past-only gate does not close the gap. This is a negative result.
+
+Source: `reports/RESULTS.md` (median gap section), `reports/results/hybrid/`, `docs/decisions/0035-past-only-cv-gate.md`.
 
 ---
 
@@ -78,7 +149,26 @@ Source: `reports/RESULTS.md`
 
 ![w:880](figures/error_vs_horizon.png)
 
-Paired difference from CV at +30 min (negative is better): GRU -660 m [-1,127, -283]; LSTM -673 m [-1,151, -289]; Transformer -646 m [-1,097, -269].
+Every model's error rises from +10 to +20 to +30 min (sanity check 2). Paired difference from CV at +30 min, negative is better: ensemble -314 m [-504, -154]; GRU -279 m [-465, -116]; LSTM -281 m [-479, -118].
+
+---
+
+## Breakdown: traffic density and manoeuvre
+
+Mean error at +30 min, in metres. The manoeuvre label uses the future track, so it is an analysis only (ADR 0035).
+
+| Segment | Windows | CV | Ensemble | Stay still |
+|---|---|---|---|---|
+| High density | 11,480 | 3,875 | 2,379 | 4,373 |
+| Medium density | 29,742 | 2,684 | 1,977 | 6,760 |
+| Low density | 116,702 | 1,591 | 1,493 | 9,174 |
+| Manoeuvring | 53,376 | 4,046 | 3,035 | 6,546 |
+| Straight | 104,548 | 899 | 941 | 9,302 |
+
+- The ensemble beats CV in dense and medium traffic and on manoeuvring segments.
+- On straight segments the mean is lower for CV at +20 and +30 min, as well as the median.
+
+Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`.
 
 ---
 
@@ -86,10 +176,11 @@ Paired difference from CV at +30 min (negative is better): GRU -660 m [-1,127, -
 
 ![w:820](figures/coverage_vs_nominal.png)
 
-- Deep models: 88.7% to 90.6% coverage at 90%. CV: 84.0% to 86.0%.
-- Cause: calibration days (19 to 22 March) had smaller CV errors than test days (283 m vs 418 m at +10 min).
+- Deep models and CV cover 89.4% to 90.8% of test windows at the 90% level. The 50% regions cover 48.8% to 51.5%.
+- The calibration shift seen in the earlier build is gone. CV's mean error at +10 min is 329 m on calib and 347 m on test (`meta.json`).
+- All four sanity checks in `reports/results/sanity.json` pass.
 
-Source: `reports/RESULTS.md`, `reports/figures/README.md`
+Source: `reports/results/coverage.csv`, `reports/results/summary.csv`, `reports/results/sanity.json`.
 
 ---
 
@@ -97,11 +188,9 @@ Source: `reports/RESULTS.md`, `reports/figures/README.md`
 
 ![w:760](figures/case_turn.png)
 
-Window 13177 is picked by rule: a course change of 45 to 120 degrees at 8 kn or more. Best-model (LSTM) error at +30 min: 2,948 m.
+Window 3016 is picked by rule: the largest course change of 45 to 120 degrees at 8 kn or more. The ensemble's error at +30 min is 3,280 m.
 
-148 of 37,099 test windows (0.40%) report speed under 1 kn while the track moved; they stay in the results.
-
-Source: `reports/figures/README.md`, `README.md` (Limitations)
+Source: `reports/figures/README.md` (case windows table).
 
 ---
 
@@ -109,31 +198,77 @@ Source: `reports/figures/README.md`, `README.md` (Limitations)
 
 ![w:820](figures/attention_map.png)
 
-On average attention is near-uniform across the history. In the turn case, late forecast steps focus on the last 4 to 6 minutes.
+Mean cross-attention over 2,000 seeded test windows, and the turn window (window 3016). Source: `reports/figures/README.md`.
 
 ---
 
-## Ablations and transfer
+## Ablations (v2): three seeds per arm
 
-Ablations at +30 min, reduced scale (100k windows, 3 epochs), mean error m [95% CI]:
+Mean error at +30 min in metres, with the seed SD in brackets, and the median.
 
-| Arm | +30 min |
-|---|---|
-| `reference` (full 30-min history) | 1,822 [1,577, 2,086] |
-| `reference_mc20` (MC dropout, 20 samples) | 1,823 [1,579, 2,087] |
-| `history10` / `history20` | 1,881 [1,625, 2,180] / 1,844 [1,593, 2,120] |
-| `nostatic` (no static vessel features) | 1,918 [1,624, 2,238] |
-| `loss_mse` / `loss_nll` / `loss_beta_nll` | 1,875 [1,656, 2,109] / 2,221 [1,805, 2,696] / 2,049 [1,755, 2,392] |
-| `cell_lstm` / `ensemble3` | 1,814 [1,574, 2,070] / 1,837 [1,586, 2,110] |
+| Arm | +30 mean (SD) | +30 median |
+|---|---|---|
+| `reference` (Huber, full history) | 1,699.0 (7.8) | 731.9 |
+| `history10` | 1,755.2 (5.9) | 739.2 |
+| `history20` | 1,717.6 (11.1) | 734.6 |
+| `nostatic` | 1,690.3 (0.6) | 716.6 |
+| `loss_mse` | 1,768.8 (5.3) | 897.6 |
+| `loss_nll` | 1,799.4 (8.4) | 908.9 |
+| `loss_beta_nll` | 1,773.3 (25.5) | 898.2 |
 
-Transfer at +30 min (8 test vessels): fine-tune 2,886 m vs scratch 3,231 m vs CV 4,515 m.
+- The Huber reference is the best of the loss choices at every horizon.
+- History length and static features change the +30 min mean by at most 3.3%. Removing the static features gives a slightly lower mean.
 
-Source: `reports/results/ablations/RESULTS.md`, `reports/results/transfer/RESULTS.md`
+Source: `reports/results/ablations_v2/summary.csv`, `reports/RESULTS.md` (ablations section).
 
 ---
 
-## Limitations and next steps
+## Seeds: three training seeds per model
 
-- Limits: CPU-only, short training (5 epochs GRU/LSTM, 4 Transformer); one region, one month; coverage shifts between days.
-- Next: a GPU run (`docs/gpu.md`) for longer training and full-scale ablations.
+Mean error in metres over seeds 0, 1 and 2, with the SD in brackets.
+
+| Model | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| `gru` | 316.0 (1.1) | 921.2 (2.7) | 1,684.3 (2.0) |
+| `lstm` | 315.6 (0.5) | 925.3 (5.7) | 1,691.1 (11.2) |
+| `transformer` | 319.6 (2.7) | 937.3 (4.8) | 1,713.9 (6.7) |
+| `tcn` | 306.5 (0.7) | 898.1 (1.3) | 1,660.5 (1.4) |
+| `gru_mdn` | 313.4 (0.8) | 920.7 (2.7) | 1,682.6 (2.6) |
+
+The spread between seeds is small next to the gap to CV. Source: `reports/results/seeds/summary.csv`.
+
+---
+
+## Interactive views
+
+- Case panels on a map: [`reports/maps/cases.html`](reports/maps/cases.html)
+- Three-dimensional space-time view: [`reports/maps/trajectory_3d.html`](reports/maps/trajectory_3d.html)
+- Animated map of one busy test period: [`reports/maps/trips.html`](reports/maps/trips.html)
+
+The plotly view loads its script from a CDN, so it needs internet access. Source: `reports/figures/README.md`, ADR 0034.
+
+---
+
+## Transfer learning (older build)
+
+- Transfer from cargo and tanker vessels to passenger and HSC vessels, on 8 passenger test vessels.
+- At +30 min: fine-tuned 2,886 m, trained from scratch 3,231 m, CV 4,515 m (mean error).
+- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/transfer/RESULTS.md`, ADR 0016.
+
+---
+
+## Limitations
+
+- **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.
+- **One region, one month, Class A only.** Results may not hold for other waters, seasons or vessel classes.
+- **Median gap.** On straight segments CV has the lower median, and the past-only gate does not fix it.
+- **Overlapping windows.** Windows 60 minutes long, 5 minutes apart, so the window counts overstate the independent samples.
+- **Data licence.** The DMA conditions of use have not been read (`docs/data_card.md`, section 2).
+
+---
+
+## Cost and next steps
+
+- Converged training ran on Modal T4 GPUs: **$16.63** in total, from the $30 free credit, under the $25 project cap (`docs/modal_costs.md`).
+- Next: a later-month test, the licence check, and a longer training run if the budget allows.
 - Syllabus: Modules 2 to 4 are covered; see `README.md`, "Syllabus mapping".
