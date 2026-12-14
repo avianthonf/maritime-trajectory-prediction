@@ -381,3 +381,26 @@ def test_group_sums_match_overall_coverage(evaluated, evaluated_by_group) -> Non
                 & (overall["horizon"] == horizon)
             ]
             assert weighted == pytest.approx(float(row["conformal_cov"].iloc[0]), abs=1e-9)
+
+
+def test_mondrian_variant_rows_and_fallback_table(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    cfg = _config(tmp_path, data)
+    cfg["mondrian_by"] = "ship_group"
+    cfg["mondrian_min_count"] = 3  # the synthetic calibration has 5 windows per vessel
+    result = run.evaluate(cfg)
+    out = Path(result["out_dir"])
+    coverage = pd.read_csv(out / "coverage.csv")
+    names = set(coverage["model"])
+    assert {f"{m['name']}_mondrian" for m in BASELINE_MODELS} <= names
+    groups = pd.read_csv(out / "mondrian_groups.csv")
+    assert set(groups["group_kind"]) == {"ship_group"}
+    # Calibration has one ship group ("tanker") with many windows, so it is calibrated alone.
+    tanker = groups[groups["group"] == "tanker"].iloc[0]
+    assert not bool(tanker["global_fallback"])
+    # Test windows are "passenger", which has no calibration windows: global fallback.
+    passenger = groups[groups["group"] == "passenger"]
+    assert passenger["global_fallback"].all() and (passenger["n_cal_windows"] == 0).all()
+    # Sanity check 3 now covers the variants too.
+    sanity = json.loads((out / "sanity.json").read_text(encoding="utf-8"))
+    assert sanity["checks"][2]["id"] == 3

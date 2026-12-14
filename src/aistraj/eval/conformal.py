@@ -37,6 +37,7 @@ from aistraj.eval.metrics import (
 
 __all__ = [
     "ConformalCalibrator",
+    "MondrianCalibrator",
     "conformal_rank",
     "fit_conformal",
     "raw_gaussian_coverage",
@@ -195,3 +196,126 @@ class ConformalCalibrator:
             float(k): np.asarray(v, dtype=np.float64) for k, v in data["thresholds"].items()
         }
         return obj
+
+
+class MondrianCalibrator:
+    """Mondrian (per-group) split conformal, with a global fallback (ADR 0029).
+
+    One ``ConformalCalibrator`` is fitted per group label of the calibration windows, so each
+    group gets its own threshold per horizon step and level. Marginal split conformal can
+    hit the nominal level overall while a group is badly under- or over-covered. Per-group
+    thresholds target each group directly. The labels are a function of the window, not of
+    the outcome, so the groups are fixed before calibration.
+
+    A group with fewer than ``min_count`` calibration windows, or a group absent from the
+    calibration set, uses the global calibrator fitted on all calibration windows. Windows
+    with no label (``None``) also use the global calibrator. ``fallback_groups`` lists the
+    calibration groups that were too small, and ``counts`` gives the calibration window count
+    per group.
+
+    Usage: ``MondrianCalibrator(by="ship_group").fit(mu, cov, Y, labels)``, then ``hits`` and
+    ``areas_km2`` with the labels of the windows to score.
+    """
+
+    def __init__(
+        self,
+        levels: Iterable[float] = LEVELS,
+        by: str = "ship_group",
+        min_count: int = 200,
+    ) -> None:
+        if min_count < 1:
+            raise ValueError("min_count must be at least 1")
+        self.levels: tuple[float, ...] = tuple(float(p) for p in levels)
+        self.by = by
+        self.min_count = int(min_count)
+        self.global_: ConformalCalibrator | None = None
+        self.groups: dict[str, ConformalCalibrator] = {}
+        self.counts: dict[str, int] = {}
+        self.fallback_groups: list[str] = []
+
+    def fit(self, mu, cov, Y, labels) -> MondrianCalibrator:
+        """Fit the global and per-group calibrators on calibration predictions.
+
+        ``labels`` holds one group label per window, with ``None`` for an unlabelled window.
+        ``cov=None`` selects the Euclidean score for every group, as in ConformalCalibrator.
+        """
+        mu = _as_mu(mu)
+        Y = np.asarray(Y, dtype=np.float64)
+        labels = _as_labels(labels, Y.shape[0])
+        self.global_ = ConformalCalibrator(levels=self.levels).fit(mu, cov, Y)
+        self.groups, self.counts, self.fallback_groups = {}, {}, []
+        for group in sorted({lab for lab in labels if lab is not None}):
+            member = labels == group
+            n = int(member.sum())
+            self.counts[group] = n
+            if n < self.min_count:
+                self.fallback_groups.append(group)
+                continue
+            sub_cov = None if cov is None else _as_cov(cov)[member]
+            self.groups[group] = ConformalCalibrator(levels=self.levels).fit(
+                mu[member], sub_cov, Y[member]
+            )
+        return self
+
+    def _check_fitted(self) -> ConformalCalibrator:
+        if self.global_ is None:
+            raise RuntimeError("MondrianCalibrator is not fitted")
+        return self.global_
+
+    def fallback_for(self, labels) -> list[str]:
+        """The groups in ``labels`` that are scored with the global calibrator."""
+        self._check_fitted()
+        present = {lab for lab in _as_labels(labels, len(labels)) if lab is not None}
+        return sorted(g for g in present if g not in self.groups)
+
+    def _partition(self, labels):
+        """Yield (mask, calibrator) pairs that cover every window exactly once."""
+        global_cal = self._check_fitted()
+        labels = _as_labels(labels, len(labels))
+        used = np.zeros(labels.shape[0], dtype=bool)
+        for group, cal in self.groups.items():
+            member = labels == group
+            used |= member
+            if member.any():
+                yield member, cal
+        rest = ~used
+        if rest.any():
+            yield rest, global_cal
+
+    def hits(self, mu, cov, Y, labels) -> dict[float, np.ndarray]:
+        """Per level, a boolean [N, T] array: is Y inside the calibrated region of its group?"""
+        self._check_fitted()
+        mu = _as_mu(mu)
+        Y = np.asarray(Y, dtype=np.float64)
+        cov_arr = None if cov is None else _as_cov(cov)
+        out = {p: np.zeros(Y.shape[:2], dtype=bool) for p in self.levels}
+        for member, cal in self._partition(labels):
+            sub_cov = None if cov_arr is None else cov_arr[member]
+            sub = cal.hits(mu[member], sub_cov, Y[member])
+            for p in self.levels:
+                out[p][member] = sub[p]
+        return out
+
+    def areas_km2(self, cov, labels, n_steps: int) -> dict[float, np.ndarray]:
+        """Per level, the region area in km^2, shape [N, T], from each window's own calibrator.
+
+        ``n_steps`` is T. It is needed because a circle area does not depend on the window.
+        """
+        self._check_fitted()
+        cov_arr = None if cov is None else _as_cov(cov)
+        n = len(labels)
+        out = {p: np.empty((n, n_steps), dtype=np.float64) for p in self.levels}
+        for member, cal in self._partition(labels):
+            sub_cov = None if cov_arr is None else cov_arr[member]
+            areas = cal.areas_km2(sub_cov)
+            for p in self.levels:
+                out[p][member] = np.broadcast_to(areas[p], (int(member.sum()), n_steps))
+        return out
+
+
+def _as_labels(labels, n: int) -> np.ndarray:
+    """Group labels as an object array of length ``n``; ``None`` marks an unlabelled window."""
+    arr = np.asarray(labels, dtype=object).reshape(-1)
+    if arr.shape[0] != n:
+        raise ValueError(f"labels must have one entry per window: {arr.shape[0]} != {n}")
+    return arr

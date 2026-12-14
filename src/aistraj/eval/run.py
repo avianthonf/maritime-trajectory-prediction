@@ -32,7 +32,11 @@ import torch
 
 from aistraj.data.windows import load_windows_npz
 from aistraj.eval.bootstrap import cluster_bootstrap_ci, paired_difference_ci
-from aistraj.eval.conformal import ConformalCalibrator, raw_gaussian_coverage
+from aistraj.eval.conformal import (
+    ConformalCalibrator,
+    MondrianCalibrator,
+    raw_gaussian_coverage,
+)
 from aistraj.eval.metrics import (
     HORIZON_STEPS,
     LEVELS,
@@ -59,6 +63,7 @@ KALMAN_Q_GRID = np.logspace(-4, 0, 8)  # m^2/s^3, as scripts/fit_kalman.py
 KALMAN_R_GRID = np.logspace(-2, 4, 9)  # m^2; extended below 1 m^2 for this evaluation (ADR 0009)
 STEPS = (HORIZON_STEPS[10], HORIZON_STEPS[20], HORIZON_STEPS[30])
 BREAKDOWNS = ("ship_group", "speed_band", "manoeuvre")
+MONDRIAN_BY = ("ship_group", "speed_band")  # the group kinds a Mondrian calibrator may use
 NAME_RE = re.compile(r"^[a-z0-9_]+$")
 COVERAGE_TOLERANCE_PTS = 5.0  # CLAUDE.md (h): "within a few points"; fixed at 5 for the check
 
@@ -77,6 +82,8 @@ DEFAULTS: dict[str, Any] = {
     "max_test_windows": None,
     "ship_groups": None,  # restrict calib and test to these ship groups (transfer subset)
     "coverage_by_group": False,  # write coverage_by_group.csv (ADR 0029); off keeps old outputs
+    "mondrian_by": None,  # null, "ship_group" or "speed_band": per-group thresholds (ADR 0029)
+    "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
     "energy_samples": 100,
     "threads": 2,
 }
@@ -122,6 +129,10 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{name}: kind must be 'baseline', 'run' or 'ensemble'")
         if int(entry.get("mc_samples", 0)) < 0:
             raise ValueError(f"{name}: mc_samples must be 0 or positive")
+    if out["mondrian_by"] not in (None, *MONDRIAN_BY):
+        raise ValueError(f"mondrian_by must be null or one of {MONDRIAN_BY}")
+    if int(out["mondrian_min_count"]) < 1:
+        raise ValueError("mondrian_min_count must be at least 1")
     if tuple(out["levels"]) != LEVELS:
         raise ValueError(f"levels must be {LEVELS}: summarize() fixes these levels")
     if out["reference_model"] not in names:
@@ -314,18 +325,36 @@ def predict_model(
 # ---------------------------------------------------------------------------
 
 
+def _region_hits(calibrator, pred: Prediction, Y, labels) -> dict[float, np.ndarray]:
+    """Hits of a global or a Mondrian calibrator. ``labels`` is None for the global one."""
+    if labels is None:
+        return calibrator.hits(pred.mu, pred.cov, Y)
+    return calibrator.hits(pred.mu, pred.cov, Y, labels)
+
+
+def _region_areas(calibrator, pred: Prediction, labels, n_steps: int) -> dict[float, np.ndarray]:
+    if labels is None:
+        return calibrator.areas_km2(pred.cov)
+    return calibrator.areas_km2(pred.cov, labels, n_steps)
+
+
 def coverage_rows(
     name: str,
     pred: Prediction,
     windows: Mapping[str, np.ndarray],
-    calibrator: ConformalCalibrator,
+    calibrator: ConformalCalibrator | MondrianCalibrator,
     levels: tuple[float, ...],
+    labels: np.ndarray | None = None,
 ) -> list[dict[str, Any]]:
-    """Raw and conformal coverage and region area per horizon and level."""
+    """Raw and conformal coverage and region area per horizon and level.
+
+    ``labels`` gives the group of each window for a ``MondrianCalibrator``; leave it None
+    for the global calibrator.
+    """
     Y = np.asarray(windows["Y"], dtype=np.float64)
     N, T = Y.shape[:2]
-    hits = calibrator.hits(pred.mu, pred.cov, Y)
-    areas = calibrator.areas_km2(pred.cov)
+    hits = _region_hits(calibrator, pred, Y, labels)
+    areas = _region_areas(calibrator, pred, labels, T)
     rows: list[dict[str, Any]] = []
     for horizon, step in HORIZON_STEPS.items():
         for p in levels:
@@ -369,6 +398,7 @@ def coverage_by_group_rows(
     levels: tuple[float, ...],
     n_boot: int,
     seed: int,
+    labels: np.ndarray | None = None,
 ) -> list[dict[str, Any]]:
     """Conformal coverage and median region area per group, horizon and level (ADR 0029).
 
@@ -380,8 +410,8 @@ def coverage_by_group_rows(
     Y = np.asarray(windows["Y"], dtype=np.float64)
     N, T = Y.shape[:2]
     mmsi = np.asarray(windows["mmsi"])
-    hits = calibrator.hits(pred.mu, pred.cov, Y)
-    areas = calibrator.areas_km2(pred.cov)
+    hits = _region_hits(calibrator, pred, Y, labels)
+    areas = _region_areas(calibrator, pred, labels, T)
     labels_by_kind = window_groups(windows)
     rows: list[dict[str, Any]] = []
     for kind in BREAKDOWNS:
@@ -410,6 +440,25 @@ def coverage_by_group_rows(
                         }
                     )
     return rows
+
+
+def mondrian_rows(
+    name: str, calibrator: MondrianCalibrator, test_labels: np.ndarray
+) -> list[dict[str, Any]]:
+    """Per group: calibration and test window counts, and whether it used the global threshold."""
+    test_counts = pd.Series(test_labels).dropna().value_counts()
+    groups = sorted(set(calibrator.counts) | set(test_counts.index))
+    return [
+        {
+            "model": name,
+            "group_kind": calibrator.by,
+            "group": g,
+            "n_cal_windows": int(calibrator.counts.get(g, 0)),
+            "n_test_windows": int(test_counts.get(g, 0)),
+            "global_fallback": g not in calibrator.groups,
+        }
+        for g in groups
+    ]
 
 
 def curve_rows(
@@ -681,6 +730,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     coverage: list[dict[str, Any]] = []
     curves: list[dict[str, Any]] = []
     group_coverage: list[dict[str, Any]] = []
+    mondrian_groups: list[dict[str, Any]] = []
     per_window: dict[str, np.ndarray] = {}
     breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in BREAKDOWNS}
     for entry in cfg["models"]:
@@ -717,6 +767,28 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 n_boot=int(cfg["bootstrap"]["n_boot"]),
                 seed=int(cfg["bootstrap"]["seed"]),
             )
+        if cfg["mondrian_by"]:
+            # The Mondrian variant shares the global calibrator's levels and the same test
+            # predictions. Its coverage rows are written; its curve and error summaries are not.
+            by = cfg["mondrian_by"]
+            vname = f"{name}_mondrian"
+            test_labels = window_groups(test)[by]
+            mond = MondrianCalibrator(
+                levels=cal_levels, by=by, min_count=int(cfg["mondrian_min_count"])
+            ).fit(pred_cal.mu, pred_cal.cov, calib["Y"], window_groups(calib)[by])
+            coverage += coverage_rows(vname, pred_test, test, mond, levels, labels=test_labels)
+            mondrian_groups += mondrian_rows(vname, mond, test_labels)
+            if cfg["coverage_by_group"]:
+                group_coverage += coverage_by_group_rows(
+                    vname,
+                    pred_test,
+                    test,
+                    mond,
+                    levels,
+                    n_boot=int(cfg["bootstrap"]["n_boot"]),
+                    seed=int(cfg["bootstrap"]["seed"]),
+                    labels=test_labels,
+                )
         err = displacement_errors(pred_test.mu, test)
         per_window[name] = err[:, list(STEPS)]
         for by in BREAKDOWNS:
@@ -739,6 +811,8 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     pd.DataFrame(curves).to_csv(out_dir / "coverage_curve.csv", index=False)
     if cfg["coverage_by_group"]:
         pd.DataFrame(group_coverage).to_csv(out_dir / "coverage_by_group.csv", index=False)
+    if cfg["mondrian_by"]:
+        pd.DataFrame(mondrian_groups).to_csv(out_dir / "mondrian_groups.csv", index=False)
     for by in BREAKDOWNS:
         pd.concat(breakdowns[by], ignore_index=True).to_csv(
             out_dir / f"breakdown_{by}.csv", index=False
@@ -792,6 +866,8 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "coverage_curve_levels": list(curve),
         "bootstrap": cfg["bootstrap"],
         "energy_samples": int(cfg["energy_samples"]),
+        "mondrian_by": cfg["mondrian_by"],
+        "mondrian_min_count": int(cfg["mondrian_min_count"]),
         "kalman": kalman,
         "timings": timings,
         "bootstrap_s": bootstrap_s,
