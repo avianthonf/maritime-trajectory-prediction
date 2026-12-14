@@ -86,3 +86,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0030 | [Traffic density: neighbouring vessels around each window anchor](0030-traffic-density.md) | Accepted |
 | 0031 | [Evaluation extensions: density, unflagged subset, robust summary, skill against a reference](0031-evaluation-extensions.md) | Accepted |
 | 0032 | [Converged training on Modal and the ablation recipe](0032-converged-training-on-modal.md) | Accepted |
+| 0033 | [Quickstart on the sample: shared-window fallback and a local quickstart run](0033-quickstart-sample.md) | Accepted |

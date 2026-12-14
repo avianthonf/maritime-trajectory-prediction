@@ -6,10 +6,12 @@ Run it from the repository root (see ``app/README.md``)::
 
 Environment variables (all optional):
 
-* ``AISTRAJ_DATA``: a ``test.npz`` to show. Default: the processed test set, then
-  ``data/sample/test.npz``.
+* ``AISTRAJ_DATA``: a ``test.npz`` to show. Default: the processed main test set, then the
+  quickstart sample test set ``data/processed/sample/test.npz`` (written by ``make quickstart``).
 * ``AISTRAJ_RUNS``: comma-separated run directories. Each may hold ``best.pt`` (a run model)
   and ``kalman.json`` (Kalman parameters). Missing or broken ones are reported and skipped.
+  Default: the quickstart run ``runs/quickstart`` (written by ``make quickstart``). Set it to
+  an empty string to show the baselines only.
 * ``AISTRAJ_CALIB``: a JSON file of ``{model_key: ConformalCalibrator.to_dict()}``. Models not
   listed are calibrated on ``calib.npz`` next to the test set.
 * ``AISTRAJ_THREADS``: torch threads for inference (default 1, to leave the CPU free).
@@ -19,6 +21,7 @@ The page only lays things out. The logic lives in ``aistraj.viz.demo``.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -33,11 +36,22 @@ from aistraj.viz.maps import build_forecast_map
 from aistraj.viz.style import MODEL_LABELS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROCESSED_TEST = Path(
-    "/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main/test.npz"
+PROCESSED_TEST = REPO_ROOT / "data" / "processed" / "b8df54efb1b3" / "main" / "test.npz"
+SAMPLE_TEST = REPO_ROOT / "data" / "processed" / "sample" / "test.npz"
+QUICKSTART_RUN = REPO_ROOT / "runs" / "quickstart"
+DEFAULT_MODELS = (*demo.BASELINE_KEYS, "gru")  # the GRU is shown when a run model is loaded
+NO_TEST_SET = (
+    "No test set found. Run `make quickstart` to write the sample test set, or set "
+    "AISTRAJ_DATA to a test.npz file."
 )
-SAMPLE_TEST = REPO_ROOT / "data" / "sample" / "test.npz"
-DEFAULT_MODELS = demo.BASELINE_KEYS
+NO_QUICKSTART_RUN = (
+    "No quickstart model in runs/quickstart, so only the baselines are shown. Run "
+    "`make quickstart` to train the tiny GRU (about 10 s on CPU)."
+)
+DEMO_DATA_WARNING = (
+    "Demo data: the quickstart sample (3 vessels, the same 12 windows in every split). "
+    "The forecasts show how the app works. They are not a valid evaluation."
+)
 
 
 def _data_path() -> Path | None:
@@ -48,6 +62,14 @@ def _data_path() -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def _is_demo_only(data_file: Path) -> bool:
+    """True when the test set beside ``data_file`` is marked demo only (quickstart)."""
+    meta = data_file.parent / "meta.json"
+    if not meta.is_file():
+        return False
+    return bool(json.loads(meta.read_text(encoding="utf-8")).get("demo_only"))
 
 
 @st.cache_data(show_spinner="Loading the test set")
@@ -106,15 +128,19 @@ def main() -> None:
     st.title("Vessel trajectory forecasts")
     data_file = _data_path()
     if data_file is None or not data_file.is_file():
-        st.error("No test set found. Set AISTRAJ_DATA to a test.npz file.")
+        st.error(NO_TEST_SET)
         st.stop()
+    if _is_demo_only(data_file):
+        st.warning(DEMO_DATA_WARNING)
     data = _load_test(str(data_file))
-    run_text = os.environ.get("AISTRAJ_RUNS", "")
+    run_text = os.environ.get("AISTRAJ_RUNS", str(QUICKSTART_RUN))
     calib_json = os.environ.get("AISTRAJ_CALIB", "")
     forecasters, report, calibrators, messages = _forecasters_and_calibrators(
         str(data_file.parent), run_text, calib_json
     )
     keys = forecasters.keys
+    if "AISTRAJ_RUNS" not in os.environ and not QUICKSTART_RUN.is_dir():
+        st.info(NO_QUICKSTART_RUN)
 
     index = _sidebar(data)
     st.sidebar.header("Models")

@@ -1,0 +1,38 @@
+# Quickstart model, used by scripts/quickstart.py. Its run is written locally to runs/quickstart.
+# A tiny GRU encoder-decoder, two epochs, on the committed sample only. It shows that the
+# pipeline runs end to end. It is not a result: the sample has 3 vessels and 12 windows.
+# data_dir and name are set by the script; the values here are placeholders.
+name: quickstart
+data_dir: data/processed/sample
+seed: 0
+threads: 2
+device: cpu
+history_min: null
+max_windows: null
+ship_groups: null
+
+model:
+  name: gru_seq2seq
+  kwargs:
+    hidden: 32
+    layers: 1
+    dropout: 0.0
+    use_static: true
+
+batch_size: 4
+lr: 3.0e-3
+weight_decay: 1.0e-4
+lr_warmup_epochs: 0
+grad_clip: 1.0
+epochs: 2
+patience: 5
+loss: huber
+huber_delta_m: 500.0
+sigma_weight: 1.0
+beta: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.0
+tf_decay_epochs: 1
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 10
