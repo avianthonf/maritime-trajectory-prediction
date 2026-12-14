@@ -278,6 +278,7 @@ def skill_rows(
                 keep = mask & (er_all >= SKILL_MIN_REF_M)
                 row: dict[str, Any] = {
                     "model": name,
+                    "reference": reference,
                     "horizon": horizon,
                     "segment_kind": kind,
                     "segment": label,

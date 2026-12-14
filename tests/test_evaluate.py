@@ -718,6 +718,7 @@ def test_skill_hand_example_and_reference_guard() -> None:
     assert first["median_err_model_m"] == pytest.approx(20.0)
     assert first["median_err_ref_m"] == pytest.approx(20.0)
     assert first["median_diff_m"] == pytest.approx(0.0)
+    assert set(rows[0]) >= {"model", "reference"} and rows[0]["reference"] == "cv"
 
 
 def test_skill_empty_segment_is_nan_and_counted() -> None:
@@ -754,6 +755,7 @@ def evaluated_skill(tmp_path_factory) -> dict:
 def test_skill_csv_excludes_reference_and_covers_segments(evaluated_skill) -> None:
     frame = pd.read_csv(evaluated_skill["out"] / "skill.csv")
     assert set(frame["model"]) == {"stay_still", "ctrv", "kalman"}
+    assert set(frame["reference"]) == {"cv"}
     assert set(frame["horizon"]) == {10, 20, 30}
     assert set(frame["segment_kind"]) == {"all", "manoeuvre", "density_bin", "ship_group"}
     # Each model and horizon has one "all" row, and its windows are the test windows less any
