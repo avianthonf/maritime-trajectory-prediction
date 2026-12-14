@@ -261,11 +261,13 @@ def manoeuvre_labels(Y) -> np.ndarray:
 
 
 def breakdown(err, windows: Windows, by: str) -> pd.DataFrame:
-    """Error summary per group, for ``by`` in {"ship_group", "speed_band", "manoeuvre"}.
+    """Error summary per group, for ``by`` in {"ship_group", "speed_band", "manoeuvre",
+    "density_bin"}.
 
-    Returns one row per group with the window count, the vessel count (distinct MMSI), and
-    the mean and median error at 10, 20 and 30 minutes. Windows with no group label are
-    dropped.
+    ``density_bin`` reads the ``density_bin`` array, which the runner joins from the density
+    sidecar (ADR 0030). Returns one row per group with the window count, the vessel count
+    (distinct MMSI), and the mean and median error at 10, 20 and 30 minutes. Windows with no
+    group label are dropped.
     """
     err = np.asarray(err, dtype=np.float64)
     if err.ndim != 2 or err.shape[1] < 30:
@@ -276,6 +278,8 @@ def breakdown(err, windows: Windows, by: str) -> pd.DataFrame:
         labels = speed_band_labels(windows["sog0"])
     elif by == "manoeuvre":
         labels = manoeuvre_labels(windows["Y"])
+    elif by == "density_bin":
+        labels = np.asarray(windows["density_bin"], dtype=object)
     else:
         raise ValueError(f"unknown breakdown {by!r}")
 

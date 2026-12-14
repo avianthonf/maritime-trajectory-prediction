@@ -29,9 +29,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import torch
+from scipy.stats import trim_mean
 
 from aistraj.data.windows import load_windows_npz
-from aistraj.eval.bootstrap import cluster_bootstrap_ci, paired_difference_ci
+from aistraj.eval.bootstrap import (
+    cluster_bootstrap_ci,
+    paired_difference_ci,
+    paired_median_difference_ci,
+)
 from aistraj.eval.conformal import (
     AdaptiveConformal,
     AdaptiveRun,
@@ -66,6 +71,8 @@ KALMAN_R_GRID = np.logspace(-2, 4, 9)  # m^2; extended below 1 m^2 for this eval
 STEPS = (HORIZON_STEPS[10], HORIZON_STEPS[20], HORIZON_STEPS[30])
 BREAKDOWNS = ("ship_group", "speed_band", "manoeuvre")
 MONDRIAN_BY = ("ship_group", "speed_band")  # the group kinds a Mondrian calibrator may use
+DENSITY_BINS = ("low", "medium", "high")  # ADR 0030: 0-2, 3-9 and 10+ vessels within 5 km
+BREAKDOWN_FILE_STEM = {"density_bin": "density"}  # breakdown_density.csv (ADR 0030)
 NAME_RE = re.compile(r"^[a-z0-9_]+$")
 COVERAGE_TOLERANCE_PTS = 5.0  # CLAUDE.md (h): "within a few points"; fixed at 5 for the check
 
@@ -88,6 +95,10 @@ DEFAULTS: dict[str, Any] = {
     "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
     "aci": False,  # adaptive variant <model>_aci, time-ordered test set (ADR 0029)
     "aci_gamma": 0.005,  # step size of the online miscoverage update (Gibbs and Candes 2021)
+    "density_breakdown": False,  # breakdown_density.csv from density_test.parquet (ADR 0030)
+    "flag_variants": False,  # summary_unflagged.csv and flags.json (ADR 0027)
+    "robust_summary": False,  # summary_robust.csv: quantiles and trimmed mean of the error
+    "skill_vs": None,  # skill.csv: per-window skill against this model (null = off)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -143,6 +154,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"levels must be {LEVELS}: summarize() fixes these levels")
     if out["reference_model"] not in names:
         raise ValueError(f"reference_model {out['reference_model']!r} is not in models")
+    if out["skill_vs"] is not None and out["skill_vs"] not in names:
+        raise ValueError(f"skill_vs {out['skill_vs']!r} is not in models")
     return out
 
 
@@ -173,6 +186,179 @@ def subsample(arrays: Mapping[str, np.ndarray], n: int, seed: int) -> dict[str, 
         return dict(arrays)
     idx = np.sort(np.random.default_rng(seed).choice(total, size=n, replace=False))
     return {k: (v[idx] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
+
+
+def load_density(data_dir: Path, windows: Mapping[str, np.ndarray]) -> np.ndarray:
+    """The density bin of each test window, read from ``density_test.parquet`` (ADR 0030).
+
+    The sidecar has the same row order as the split file. Its ``mmsi`` and ``t0`` must equal
+    the split's row for row, so a sidecar built from another split raises here rather than
+    giving bins for the wrong windows. Call this on the full test split, before any subsample
+    or group restriction.
+    """
+    path = data_dir / "density_test.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"density_breakdown needs {path} (ADR 0030)")
+    frame = pd.read_parquet(path, columns=["mmsi", "t0", "density_bin"])
+    n = len(windows["Y"])
+    if len(frame) != n:
+        raise ValueError(f"{path.name} has {len(frame)} rows, the test split has {n} windows")
+    if not np.array_equal(frame["mmsi"].to_numpy(np.int64), np.asarray(windows["mmsi"], np.int64)):
+        raise ValueError(f"{path.name}: mmsi does not match the test split row for row")
+    if not np.array_equal(frame["t0"].to_numpy(np.int64), np.asarray(windows["t0"], np.int64)):
+        raise ValueError(f"{path.name}: t0 does not match the test split row for row")
+    bins = frame["density_bin"].astype(object).to_numpy()
+    if not np.isin(bins, DENSITY_BINS).all():
+        raise ValueError(f"{path.name}: density_bin must be one of {DENSITY_BINS}")
+    return bins
+
+
+FLAG_NAMES = ("flag_jump", "flag_speed_mismatch", "flagged")  # ADR 0027
+ROBUST_TRIM = 0.05  # each tail of the errors is cut by this share for the trimmed mean
+ROBUST_HORIZONS = (10, 20, 30)  # the columns of per_window_errors, in minutes
+
+
+def robust_stats(err) -> dict[str, float]:
+    """Count, mean, median, p90, p95, p99 and the trimmed mean of 1-D errors in metres.
+
+    The trimmed mean drops ``int(ROBUST_TRIM * n)`` of the smallest and of the largest errors
+    (``scipy.stats.trim_mean``) before averaging. The quantiles use numpy's default linear
+    interpolation.
+    """
+    x = np.asarray(err, dtype=np.float64)
+    return {
+        "n": int(x.size),
+        "mean": float(x.mean()),
+        "median": float(np.median(x)),
+        "p90": float(np.percentile(x, 90)),
+        "p95": float(np.percentile(x, 95)),
+        "p99": float(np.percentile(x, 99)),
+        "trimmed_mean_5pct": float(trim_mean(x, ROBUST_TRIM)),
+    }
+
+
+SKILL_MIN_REF_M = 1.0  # windows whose reference error is below this have no defined skill
+
+
+def skill_rows(
+    per_window: Mapping[str, np.ndarray],
+    reference: str,
+    labels_by_kind: Mapping[str, np.ndarray],
+    mmsi: np.ndarray,
+    n_boot: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Skill of each model against ``reference``, per horizon and segment (audit item 9).
+
+    Per window, skill = 1 - err_model / err_ref. Windows whose reference error is below
+    ``SKILL_MIN_REF_M`` are dropped, because the ratio is unstable there; the count dropped is
+    reported. Segments are the whole test set, each manoeuvre label, each density bin (when
+    ``density_bin`` is in ``labels_by_kind``) and each ship group. ``share_better`` is the share
+    of windows where the model's error is below the reference's, with a vessel-cluster 95 %
+    interval. ``median_diff_m`` is the median model error minus the median reference error,
+    with a vessel-cluster interval from ``paired_median_difference_ci``.
+    """
+    ref = np.asarray(per_window[reference], dtype=np.float64)
+    mmsi = np.asarray(mmsi)
+    segments: list[tuple[str, str, np.ndarray]] = [("all", "all", np.ones(len(mmsi), bool))]
+    for kind in ("manoeuvre", "density_bin", "ship_group"):
+        if kind not in labels_by_kind:
+            continue
+        labels = labels_by_kind[kind]
+        for label in sorted({str(lab) for lab in labels if lab is not None}):
+            segments.append((kind, label, np.asarray(labels == label, dtype=bool)))
+    rows: list[dict[str, Any]] = []
+    for name, err in per_window.items():
+        if name == reference:
+            continue
+        err = np.asarray(err, dtype=np.float64)
+        for j, horizon in enumerate(ROBUST_HORIZONS):
+            for kind, label, mask in segments:
+                er_all = ref[:, j]
+                keep = mask & (er_all >= SKILL_MIN_REF_M)
+                row: dict[str, Any] = {
+                    "model": name,
+                    "reference": reference,
+                    "horizon": horizon,
+                    "segment_kind": kind,
+                    "segment": label,
+                    "n_windows": int(keep.sum()),
+                    "n_vessels": int(len(np.unique(mmsi[keep]))),
+                    "n_dropped_ref_below_1m": int((mask & ~keep).sum()),
+                }
+                if row["n_windows"] == 0:
+                    row.update(
+                        median_skill=np.nan,
+                        share_better=np.nan,
+                        share_better_lo=np.nan,
+                        share_better_hi=np.nan,
+                        median_err_model_m=np.nan,
+                        median_err_ref_m=np.nan,
+                        median_diff_m=np.nan,
+                        median_diff_lo=np.nan,
+                        median_diff_hi=np.nan,
+                    )
+                    rows.append(row)
+                    continue
+                em, er = err[keep, j], er_all[keep]
+                share, s_lo, s_hi = cluster_bootstrap_ci(
+                    (em < er).astype(np.float64), mmsi[keep], n_boot=n_boot, seed=seed
+                )
+                _, d_lo, d_hi = paired_median_difference_ci(
+                    em, er, mmsi[keep], n_boot=n_boot, seed=seed
+                )
+                row.update(
+                    median_skill=float(np.median(1.0 - em / er)),
+                    share_better=share,
+                    share_better_lo=s_lo,
+                    share_better_hi=s_hi,
+                    median_err_model_m=float(np.median(em)),
+                    median_err_ref_m=float(np.median(er)),
+                    median_diff_m=float(np.median(em) - np.median(er)),
+                    median_diff_lo=d_lo,
+                    median_diff_hi=d_hi,
+                )
+                rows.append(row)
+    return rows
+
+
+def robust_rows(per_window: Mapping[str, np.ndarray], flagged: np.ndarray) -> list[dict[str, Any]]:
+    """Robust error statistics per model and horizon, on all windows and on unflagged ones.
+
+    ``per_window[name]`` is [N, 3] with the errors at 10, 20 and 30 minutes, and ``flagged``
+    is the [N] quality flag of each window (ADR 0027).
+    """
+    flagged = np.asarray(flagged, dtype=bool)
+    rows: list[dict[str, Any]] = []
+    for name, err in per_window.items():
+        for j, horizon in enumerate(ROBUST_HORIZONS):
+            for subset, keep in (("all", np.ones_like(flagged)), ("unflagged", ~flagged)):
+                rows.append(
+                    {
+                        "model": name,
+                        "horizon": horizon,
+                        "subset": subset,
+                        **robust_stats(err[keep, j]),
+                    }
+                )
+    return rows
+
+
+def take_windows(arrays: Mapping[str, np.ndarray], keep: np.ndarray) -> dict[str, Any]:
+    """The windows where ``keep`` is True, in every per-window array."""
+    total = len(arrays["Y"])
+    return {k: (v[keep] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
+
+
+def flag_rates(windows: Mapping[str, np.ndarray]) -> dict[str, Any]:
+    """Counts and rates of each quality flag over the evaluated test windows (ADR 0027)."""
+    n = len(windows["Y"])
+    flagged = np.asarray(windows["flagged"], dtype=bool)
+    out: dict[str, Any] = {"n_test_windows": n, "n_unflagged_windows": int((~flagged).sum())}
+    for name in FLAG_NAMES:
+        flag = np.asarray(windows[name], dtype=bool)
+        out[name] = {"count": int(flag.sum()), "rate": float(flag.mean()) if n else float("nan")}
+    return out
 
 
 def data_hash(data_dir: Path) -> str:
@@ -389,11 +575,14 @@ def window_groups(windows: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
 
     Labels are object arrays. A window with no label (speed below 1 kn) holds ``None``.
     """
-    return {
+    labels = {
         "ship_group": np.asarray(windows["ship_group"], dtype=object),
         "speed_band": speed_band_labels(windows["sog0"]),
         "manoeuvre": manoeuvre_labels(windows["Y"]),
     }
+    if "density_bin" in windows:  # present only when density_breakdown joined it
+        labels["density_bin"] = np.asarray(windows["density_bin"], dtype=object)
+    return labels
 
 
 def coverage_by_group_rows(
@@ -419,8 +608,10 @@ def coverage_by_group_rows(
     hits = _region_hits(calibrator, pred, Y, labels)
     areas = _region_areas(calibrator, pred, labels, T)
     labels_by_kind = window_groups(windows)
+    # density_bin is a group kind only when the density join ran (density_breakdown on).
+    kinds = [*BREAKDOWNS, *(["density_bin"] if "density_bin" in labels_by_kind else [])]
     rows: list[dict[str, Any]] = []
-    for kind in BREAKDOWNS:
+    for kind in kinds:
         labels = labels_by_kind[kind]
         present = sorted({lab for lab in labels if lab is not None})
         for group in present:
@@ -706,6 +897,9 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
     calib = load_split(data_dir / "calib.npz")
     test = load_split(data_dir / "test.npz")
+    if cfg["density_breakdown"]:
+        # Joined on the full test split, before any restriction or subsample changes the rows.
+        test["density_bin"] = load_density(data_dir, test)
     if cfg["ship_groups"]:
         # Calibration and test are both restricted, so the conformal radius is fitted on the
         # same group it is applied to. The train split is not restricted here.
@@ -733,12 +927,14 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     timings: dict[str, dict[str, float]] = {}
 
     summaries: list[pd.DataFrame] = []
+    unflagged: list[pd.DataFrame] = []
     coverage: list[dict[str, Any]] = []
     curves: list[dict[str, Any]] = []
     group_coverage: list[dict[str, Any]] = []
     mondrian_groups: list[dict[str, Any]] = []
     per_window: dict[str, np.ndarray] = {}
-    breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in BREAKDOWNS}
+    breakdown_kinds = [*BREAKDOWNS, *(["density_bin"] if cfg["density_breakdown"] else [])]
+    breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in breakdown_kinds}
     for entry in cfg["models"]:
         name = entry["name"]
         t0 = time.perf_counter()
@@ -761,6 +957,24 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 energy_samples=energy if pred_test.cov is not None else None,
             )
         )
+        if cfg["flag_variants"]:
+            # The same table on the unflagged windows. The calibrator stays the one fitted on
+            # the full calib split: flagged test windows are not used to refit it.
+            keep = ~np.asarray(test["flagged"], dtype=bool)
+            if not keep.any():
+                raise ValueError("flag_variants: every test window is flagged")
+            cov_u = None if pred_test.cov is None else pred_test.cov[keep]
+            unflagged.append(
+                summarize(
+                    name,
+                    pred_test.mu[keep],
+                    cov_u,
+                    take_windows(test, keep),
+                    calib=calibrator,
+                    inference_ms=ms_per_window,
+                    energy_samples=energy if cov_u is not None else None,
+                )
+            )
         coverage += coverage_rows(name, pred_test, test, calibrator, levels)
         curves += curve_rows(name, pred_test, test, calibrator, curve)
         if cfg["coverage_by_group"]:
@@ -817,7 +1031,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 )
         err = displacement_errors(pred_test.mu, test)
         per_window[name] = err[:, list(STEPS)]
-        for by in BREAKDOWNS:
+        for by in breakdown_kinds:
             frame = breakdown(err, test, by)
             frame.insert(0, "model", name)
             breakdowns[by].append(frame)
@@ -839,9 +1053,16 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         pd.DataFrame(group_coverage).to_csv(out_dir / "coverage_by_group.csv", index=False)
     if cfg["mondrian_by"]:
         pd.DataFrame(mondrian_groups).to_csv(out_dir / "mondrian_groups.csv", index=False)
-    for by in BREAKDOWNS:
+    if cfg["flag_variants"]:
+        pd.concat(unflagged, ignore_index=True).to_csv(
+            out_dir / "summary_unflagged.csv", index=False
+        )
+        (out_dir / "flags.json").write_text(
+            json.dumps(flag_rates(test), indent=2) + "\n", encoding="utf-8"
+        )
+    for by in breakdown_kinds:
         pd.concat(breakdowns[by], ignore_index=True).to_csv(
-            out_dir / f"breakdown_{by}.csv", index=False
+            out_dir / f"breakdown_{BREAKDOWN_FILE_STEM.get(by, by)}.csv", index=False
         )
     np.savez_compressed(out_dir / "per_window_errors.npz", mmsi=test["mmsi"], **per_window)
 
@@ -855,6 +1076,19 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     )
     pd.DataFrame(boot).to_csv(out_dir / "bootstrap.csv", index=False)
     bootstrap_s = round(time.perf_counter() - t_boot, 3)
+    if cfg["robust_summary"]:
+        robust = robust_rows(per_window, np.asarray(test["flagged"], dtype=bool))
+        pd.DataFrame(robust).to_csv(out_dir / "summary_robust.csv", index=False)
+    if cfg["skill_vs"]:
+        skill = skill_rows(
+            per_window,
+            cfg["skill_vs"],
+            window_groups(test),
+            np.asarray(test["mmsi"]),
+            n_boot=int(cfg["bootstrap"]["n_boot"]),
+            seed=int(cfg["bootstrap"]["seed"]),
+        )
+        pd.DataFrame(skill).to_csv(out_dir / "skill.csv", index=False)
 
     split_mmsi = {
         "train": split_vessels(data_dir / "train.npz"),

@@ -438,3 +438,386 @@ def test_eval_configs_resolve_and_flags_default_off() -> None:
     assert v3["aci"] is True and v3["aci_gamma"] == 0.005
     names = [m["name"] for m in v3["models"]]
     assert names == ["stay_still", "cv", "ctrv", "kalman", "gru", "lstm", "transformer"]
+
+
+def _write_density(data: Path, shuffle: bool = False, drop_last: bool = False) -> None:
+    """A density sidecar for the synthetic test split: one row per window, in split order.
+
+    ``shuffle`` reverses the rows and ``drop_last`` removes one, to test the join's checks.
+    """
+    arrays = w.load_windows_npz(str(data / "test.npz"))
+    n = len(arrays["Y"])
+    bins = np.array(["low", "medium", "high"], dtype=object)[np.arange(n) % 3]
+    frame = pd.DataFrame(
+        {
+            "mmsi": arrays["mmsi"],
+            "t0": arrays["t0"],
+            "n_1km": 0,
+            "n_2nm": 0,
+            "n_5km": np.arange(n) % 12,
+            "nn_dist_m": 1000.0,
+            "density_bin": bins,
+        }
+    )
+    if shuffle:
+        frame = frame.iloc[::-1]
+    if drop_last:
+        frame = frame.iloc[:-1]
+    frame.to_parquet(data / "density_test.parquet", index=False)
+
+
+@pytest.fixture(scope="module")
+def evaluated_density(tmp_path_factory) -> dict:
+    """The synthetic run with density_breakdown and coverage_by_group on (ADR 0030)."""
+    root = tmp_path_factory.mktemp("eval_density")
+    data = _write_splits(root)
+    _write_density(data)
+    cfg = _config(root, data)
+    cfg["density_breakdown"] = True
+    cfg["coverage_by_group"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_density_breakdown_has_the_breakdown_columns(evaluated, evaluated_density) -> None:
+    density = pd.read_csv(evaluated_density["out"] / "breakdown_density.csv")
+    ship = pd.read_csv(evaluated["out"] / "breakdown_ship_group.csv")
+    assert list(density.columns) == [c.replace("ship_group", "density_bin") for c in ship.columns]
+    assert set(density["density_bin"]) == {"low", "medium", "high"}
+    # Every test window has a bin, so each model's bins add up to the test set.
+    n_test = evaluated_density["meta"]["n_test_windows"]
+    assert (density.groupby("model")["count"].sum() == n_test).all()
+
+
+def test_density_is_off_by_default(evaluated) -> None:
+    assert not (evaluated["out"] / "breakdown_density.csv").exists()
+
+
+def test_density_group_kind_in_coverage_by_group(evaluated_density) -> None:
+    out = evaluated_density["out"]
+    groups = pd.read_csv(out / "coverage_by_group.csv")
+    assert set(groups["group_kind"]) == {"ship_group", "speed_band", "manoeuvre", "density_bin"}
+    part = groups[groups["group_kind"] == "density_bin"]
+    n_test = evaluated_density["meta"]["n_test_windows"]
+    for (_, _, _), block in part.groupby(["model", "level", "horizon"]):
+        assert block["n_windows"].sum() == n_test
+
+
+def test_density_join_raises_when_rows_are_reordered(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data, shuffle=True)
+    cfg = _config(tmp_path, data)
+    cfg["density_breakdown"] = True
+    with pytest.raises(ValueError, match="row for row"):
+        run.evaluate(cfg)
+
+
+def test_density_join_raises_when_row_counts_differ(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data, drop_last=True)
+    test = w.load_windows_npz(str(data / "test.npz"))
+    with pytest.raises(ValueError, match="rows"):
+        run.load_density(data, test)
+
+
+def test_density_join_raises_on_unknown_bin(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    _write_density(data)
+    frame = pd.read_parquet(data / "density_test.parquet")
+    frame.loc[0, "density_bin"] = "dense"
+    frame.to_parquet(data / "density_test.parquet", index=False)
+    test = w.load_windows_npz(str(data / "test.npz"))
+    with pytest.raises(ValueError, match="density_bin must be one of"):
+        run.load_density(data, test)
+
+
+def test_default_config_writes_exactly_the_old_files(evaluated) -> None:
+    """With the v4 keys absent, the outputs are the files of the v3 runner, nothing more."""
+    out = evaluated["out"]
+    actual = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    expected = {
+        "summary.csv",
+        "coverage.csv",
+        "coverage_curve.csv",
+        "breakdown_ship_group.csv",
+        "breakdown_speed_band.csv",
+        "breakdown_manoeuvre.csv",
+        "bootstrap.csv",
+        "per_window_errors.npz",
+        "sanity.json",
+        "meta.json",
+    } | {f"calibrators/{m['name']}.json" for m in BASELINE_MODELS}
+    assert actual == expected
+
+
+def _flag_test_split(data: Path) -> np.ndarray:
+    """Set the quality flags of the synthetic test split (ADR 0027). Returns ``flagged``."""
+    arrays = w.load_windows_npz(str(data / "test.npz"))
+    n = len(arrays["Y"])
+    idx = np.arange(n)
+    arrays["flag_jump"] = idx % 6 == 0
+    arrays["flag_speed_mismatch"] = idx % 9 == 0
+    arrays["flagged"] = arrays["flag_jump"] | arrays["flag_speed_mismatch"]
+    w.save_windows_npz(str(data / "test.npz"), arrays)
+    return np.asarray(arrays["flagged"], dtype=bool)
+
+
+@pytest.fixture(scope="module")
+def evaluated_flags(tmp_path_factory) -> dict:
+    """A default run and a flag_variants run on the same splits (ADR 0027)."""
+    root = tmp_path_factory.mktemp("eval_flags")
+    data = _write_splits(root)
+    flagged = _flag_test_split(data)
+    base = run.evaluate(_config(root, data))
+    cfg = _config(root, data)
+    cfg["out_dir"] = str(root / "out_flags")
+    cfg["flag_variants"] = True
+    result = run.evaluate(cfg)
+    return {
+        "base": Path(base["out_dir"]),
+        "out": Path(result["out_dir"]),
+        "flagged": flagged,
+    }
+
+
+def test_flag_variant_outputs_only_when_enabled(evaluated_flags) -> None:
+    assert not (evaluated_flags["base"] / "summary_unflagged.csv").exists()
+    assert not (evaluated_flags["base"] / "flags.json").exists()
+    assert (evaluated_flags["out"] / "summary_unflagged.csv").exists()
+    assert (evaluated_flags["out"] / "flags.json").exists()
+
+
+def test_unflagged_summary_counts_only_unflagged_windows(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    assert 0 < flagged.sum() < flagged.size
+    frame = pd.read_csv(evaluated_flags["out"] / "summary_unflagged.csv")
+    assert set(frame["model"]) == {m["name"] for m in BASELINE_MODELS}
+    assert (frame["n_windows"] == int((~flagged).sum())).all()
+    assert list(frame.columns) == list(pd.read_csv(evaluated_flags["base"] / "summary.csv").columns)
+
+
+def test_unflagged_mean_matches_per_window_errors(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    errors = np.load(evaluated_flags["out"] / "per_window_errors.npz")
+    frame = pd.read_csv(evaluated_flags["out"] / "summary_unflagged.csv")
+    row = frame[(frame["model"] == "cv") & (frame["horizon"].astype(str) == "10")].iloc[0]
+    assert row["mean_err_m"] == pytest.approx(float(errors["cv"][~flagged, 0].mean()))
+    assert row["median_err_m"] == pytest.approx(float(np.median(errors["cv"][~flagged, 0])))
+
+
+def test_calibration_is_not_refit_on_unflagged(evaluated_flags) -> None:
+    """The conformal radii come from the full calib split, so they match the default run."""
+    for model in BASELINE_MODELS:
+        name = f"calibrators/{model['name']}.json"
+        assert (evaluated_flags["out"] / name).read_text() == (
+            evaluated_flags["base"] / name
+        ).read_text()
+    coverage_base = (evaluated_flags["base"] / "coverage.csv").read_text()
+    assert (evaluated_flags["out"] / "coverage.csv").read_text() == coverage_base
+
+
+def test_flags_json_counts_and_rates(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    flags = json.loads((evaluated_flags["out"] / "flags.json").read_text(encoding="utf-8"))
+    n = flagged.size
+    assert flags["n_test_windows"] == n
+    assert flags["n_unflagged_windows"] == int((~flagged).sum())
+    assert flags["flagged"]["count"] == int(flagged.sum())
+    assert flags["flagged"]["rate"] == pytest.approx(flagged.sum() / n)
+    assert flags["flag_jump"]["count"] == int((np.arange(n) % 6 == 0).sum())
+    assert flags["flag_speed_mismatch"]["rate"] == pytest.approx(
+        int((np.arange(n) % 9 == 0).sum()) / n
+    )
+
+
+def test_robust_stats_match_numpy_and_a_hand_example() -> None:
+    rng = np.random.default_rng(3)
+    x = rng.gamma(2.0, 100.0, size=1000)
+    stats = run.robust_stats(x)
+    assert stats["n"] == 1000
+    assert stats["mean"] == pytest.approx(x.mean())
+    assert stats["median"] == pytest.approx(np.median(x))
+    for key, q in (("p90", 90), ("p95", 95), ("p99", 99)):
+        assert stats[key] == pytest.approx(np.percentile(x, q))
+    # int(0.05 * 1000) = 50 values are cut from each tail.
+    s = np.sort(x)
+    assert stats["trimmed_mean_5pct"] == pytest.approx(s[50:-50].mean())
+    # Hand example: 20 values, so one is cut from each end: the mean of 2..19 is 10.5.
+    small = run.robust_stats(np.arange(1.0, 21.0))
+    assert small["trimmed_mean_5pct"] == pytest.approx(10.5)
+    assert small["median"] == pytest.approx(10.5) and small["p90"] == pytest.approx(18.1)
+
+
+@pytest.fixture(scope="module")
+def evaluated_robust(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("eval_robust")
+    data = _write_splits(root)
+    flagged = _flag_test_split(data)
+    cfg = _config(root, data)
+    cfg["robust_summary"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "flagged": flagged}
+
+
+def test_summary_robust_matches_per_window_errors(evaluated_robust) -> None:
+    out = evaluated_robust["out"]
+    flagged = evaluated_robust["flagged"]
+    frame = pd.read_csv(out / "summary_robust.csv")
+    assert list(frame.columns) == [
+        "model",
+        "horizon",
+        "subset",
+        "n",
+        "mean",
+        "median",
+        "p90",
+        "p95",
+        "p99",
+        "trimmed_mean_5pct",
+    ]
+    assert len(frame) == len(BASELINE_MODELS) * 3 * 2
+    assert set(frame["subset"]) == {"all", "unflagged"}
+    errors = np.load(out / "per_window_errors.npz")
+    for model in BASELINE_MODELS:
+        name = model["name"]
+        for j, horizon in enumerate((10, 20, 30)):
+            for subset, keep in (("all", np.ones_like(flagged)), ("unflagged", ~flagged)):
+                row = frame[
+                    (frame["model"] == name)
+                    & (frame["horizon"] == horizon)
+                    & (frame["subset"] == subset)
+                ].iloc[0]
+                x = errors[name][keep, j]
+                assert row["n"] == x.size
+                assert row["p95"] == pytest.approx(np.percentile(x, 95))
+                assert row["median"] == pytest.approx(np.median(x))
+                assert row["trimmed_mean_5pct"] == pytest.approx(
+                    run.robust_stats(x)["trimmed_mean_5pct"]
+                )
+
+
+def test_skill_hand_example_and_reference_guard() -> None:
+    # Four windows from three vessels. Window 1 has a reference error of 0.5 m, below the
+    # 1 m guard, so it is dropped and counted.
+    ref = np.array([10.0, 0.5, 20.0, 40.0])
+    model = np.array([5.0, 0.2, 30.0, 20.0])
+    per_window = {"cv": np.tile(ref[:, None], (1, 3)), "m": np.tile(model[:, None], (1, 3))}
+    mmsi = np.array([1, 1, 2, 3])
+    rows = run.skill_rows(per_window, "cv", {}, mmsi, n_boot=200, seed=0)
+    assert {r["model"] for r in rows} == {"m"}
+    first = next(r for r in rows if r["horizon"] == 10)
+    assert first["segment_kind"] == "all" and first["segment"] == "all"
+    assert first["n_windows"] == 3 and first["n_vessels"] == 3
+    assert first["n_dropped_ref_below_1m"] == 1
+    # Skill per kept window: 1 - 5/10 = 0.5, 1 - 30/20 = -0.5, 1 - 20/40 = 0.5.
+    assert first["median_skill"] == pytest.approx(0.5)
+    # Model error is better in 2 of the 3 kept windows.
+    assert first["share_better"] == pytest.approx(2.0 / 3.0)
+    assert first["share_better_lo"] <= first["share_better"] <= first["share_better_hi"]
+    # Medians: model 20 m, reference 20 m.
+    assert first["median_err_model_m"] == pytest.approx(20.0)
+    assert first["median_err_ref_m"] == pytest.approx(20.0)
+    assert first["median_diff_m"] == pytest.approx(0.0)
+    assert set(rows[0]) >= {"model", "reference"} and rows[0]["reference"] == "cv"
+
+
+def test_skill_empty_segment_is_nan_and_counted() -> None:
+    ref = np.array([10.0, 20.0, 0.5, 0.2])
+    model = np.array([5.0, 25.0, 1.0, 1.0])
+    per_window = {"cv": np.tile(ref[:, None], (1, 3)), "m": np.tile(model[:, None], (1, 3))}
+    labels = {"ship_group": np.array(["a", "a", "b", "b"], dtype=object)}
+    rows = run.skill_rows(per_window, "cv", labels, np.array([1, 2, 3, 4]), n_boot=50, seed=0)
+    b_rows = [r for r in rows if r["segment"] == "b" and r["horizon"] == 10]
+    assert b_rows[0]["n_windows"] == 0 and b_rows[0]["n_dropped_ref_below_1m"] == 2
+    assert np.isnan(b_rows[0]["median_skill"]) and np.isnan(b_rows[0]["share_better"])
+    a_row = next(r for r in rows if r["segment"] == "a" and r["horizon"] == 10)
+    assert a_row["n_windows"] == 2 and a_row["share_better"] == pytest.approx(0.5)
+
+
+def test_skill_config_must_name_a_model() -> None:
+    with pytest.raises(ValueError, match="skill_vs"):
+        run.resolve_config({"models": BASELINE_MODELS, "skill_vs": "gru"})
+    assert run.resolve_config({"models": BASELINE_MODELS, "skill_vs": "cv"})["skill_vs"] == "cv"
+
+
+@pytest.fixture(scope="module")
+def evaluated_skill(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("eval_skill")
+    data = _write_splits(root)
+    _write_density(data)
+    cfg = _config(root, data)
+    cfg["density_breakdown"] = True
+    cfg["skill_vs"] = "cv"
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_skill_csv_excludes_reference_and_covers_segments(evaluated_skill) -> None:
+    frame = pd.read_csv(evaluated_skill["out"] / "skill.csv")
+    assert set(frame["model"]) == {"stay_still", "ctrv", "kalman"}
+    assert set(frame["reference"]) == {"cv"}
+    assert set(frame["horizon"]) == {10, 20, 30}
+    assert set(frame["segment_kind"]) == {"all", "manoeuvre", "density_bin", "ship_group"}
+    # Each model and horizon has one "all" row, and its windows are the test windows less any
+    # dropped for a reference error below 1 m.
+    allrows = frame[frame["segment_kind"] == "all"]
+    assert (allrows.groupby(["model", "horizon"]).size() == 1).all()
+    n_test = evaluated_skill["meta"]["n_test_windows"]
+    total = allrows["n_windows"] + allrows["n_dropped_ref_below_1m"]
+    assert (total == n_test).all()
+    assert (frame["share_better_lo"] <= frame["share_better"] + 1e-12).all()
+    assert (frame["share_better"] <= frame["share_better_hi"] + 1e-12).all()
+
+
+def test_vessel_v4_config_turns_on_every_new_key() -> None:
+    import yaml
+
+    repo = Path(__file__).resolve().parents[1] / "configs"
+    cfg = run.resolve_config(
+        yaml.safe_load((repo / "eval_vessel_v4.yaml").read_text(encoding="utf-8"))
+    )
+    assert cfg["data_dir"] == "data/processed/773ce47f2150/main"
+    assert cfg["out_dir"] == "runs/eval_vessel_v4"
+    assert cfg["kalman_params"] == "runs/kalman_vessel/kalman.json"
+    assert cfg["threads"] == 4
+    assert cfg["coverage_by_group"] is True and cfg["mondrian_by"] == "ship_group"
+    assert cfg["aci"] is True and cfg["reference_model"] == "cv"
+    assert cfg["density_breakdown"] is True
+    assert cfg["flag_variants"] is True
+    assert cfg["robust_summary"] is True
+    assert cfg["skill_vs"] == "cv"
+    names = [m["name"] for m in cfg["models"]]
+    assert names == [
+        "stay_still",
+        "cv",
+        "ctrv",
+        "kalman",
+        "gru",
+        "lstm",
+        "transformer",
+        "tcn",
+        "gru_mdn",
+    ]
+    run_dirs = [m["run_dir"] for m in cfg["models"] if m["kind"] == "run"]
+    assert run_dirs == [
+        "runs/v_gru_s0",
+        "runs/v_lstm_s0",
+        "runs/v_transformer_s0",
+        "runs/v_tcn_s0",
+        "runs/v_gru_mdn_s0",
+    ]
+
+
+def test_optional_report_sections_follow_the_csvs_present(
+    evaluated, evaluated_skill, evaluated_robust
+) -> None:
+    make = _load_script("make_results_md")
+    plain = make.build(evaluated["out"])
+    assert "## Skill" not in plain
+    assert "## Breakdown by density" not in plain
+    assert "## Robust" not in plain and "## Quality flags" not in plain
+    skill_text = make.build(evaluated_skill["out"])
+    assert "## Skill against `cv` per segment" in skill_text
+    assert "## Breakdown by density bin" in skill_text
+    assert "## Sanity checks" in skill_text
+    assert "## Robust" in make.build(evaluated_robust["out"])
