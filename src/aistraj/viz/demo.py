@@ -38,6 +38,7 @@ from aistraj.models.baselines import (
     stay_still,
 )
 from aistraj.models.seq2seq import RNNSeq2Seq
+from aistraj.models.tcn import TCNForecaster
 from aistraj.models.transformer import TransformerForecaster
 from aistraj.train.loop import load_model
 from aistraj.train.predict import predict as predict_model
@@ -165,11 +166,21 @@ def parse_run_dirs(text: str | None) -> list[str]:
 
 
 def model_family(model: nn.Module) -> str | None:
-    """The model key used in the plots (``gru``, ``lstm`` or ``transformer``), or None."""
+    """The model key used in the plots, or None for an architecture the plots do not draw.
+
+    Keys: ``gru``, ``lstm`` (RNN seq2seq with a Gaussian head), ``gru_mdn`` (GRU seq2seq with a
+    mixture head), ``transformer`` and ``tcn``. An LSTM with a mixture head has no key and is
+    reported as unknown, so the plots never meet a key without a colour and a label.
+    """
     if isinstance(model, TransformerForecaster):
         return "transformer"
-    if isinstance(model, RNNSeq2Seq) and model.cell in ("gru", "lstm"):
-        return str(model.cell)
+    if isinstance(model, TCNForecaster):
+        return "tcn"
+    if isinstance(model, RNNSeq2Seq):
+        if model.cell == "gru" and model.head_kind == "mdn":
+            return "gru_mdn"
+        if model.cell in ("gru", "lstm") and model.head_kind == "gaussian":
+            return str(model.cell)
     return None
 
 
@@ -359,6 +370,7 @@ def build_case(
         predictions[key] = {"lat": lat, "lon": lon, "cov": cov, "thresholds": thresholds}
     return {
         "name": window_label(data, index),
+        "t0_ns": int(data["t0"][index]),
         "hist_lat": np.asarray(data["hist_lat"][index], dtype=np.float64),
         "hist_lon": np.asarray(data["hist_lon"][index], dtype=np.float64),
         "truth_lat": np.asarray(data["future_lat"][index], dtype=np.float64),

@@ -46,6 +46,7 @@ __all__ = [
     "case_panel",
     "coverage_heatmap",
     "coverage_vs_nominal",
+    "error_by_density",
     "error_by_group",
     "error_cdf",
     "error_vs_horizon",
@@ -203,6 +204,63 @@ def error_by_group(df_breakdown: pd.DataFrame, by: str, horizon: int = 30) -> mp
     if has_models:
         ax.legend(frameon=False)
     fig.tight_layout()
+    return fig
+
+
+DENSITY_ORDER: tuple[str, ...] = ("low", "medium", "high")  # ADR 0030: 0-2, 3-9, 10+ within 5 km
+
+
+def error_by_density(
+    df_breakdown: pd.DataFrame, horizons: Sequence[int] = HORIZONS_MIN
+) -> mpl.figure.Figure:
+    """Mean displacement error by traffic density bin, one panel per horizon, per model.
+
+    ``df_breakdown`` is ``breakdown_density.csv`` (ADR 0030): columns ``model``,
+    ``density_bin``, ``count`` and ``mean_err_<h>_m``. Bars are grouped by density bin (low,
+    medium, high) and coloured by model. Each bin's label gives its window count. The panels
+    share the error axis.
+    """
+    need = {"model", "density_bin", "count"} | {f"mean_err_{h}_m" for h in horizons}
+    missing = sorted(need - set(df_breakdown.columns))
+    if missing:
+        raise ValueError(f"breakdown_density table has no column(s) {missing}")
+    models = list(dict.fromkeys(df_breakdown["model"].astype(str)))
+    groups = [g for g in DENSITY_ORDER if g in set(df_breakdown["density_bin"].astype(str))]
+    width = 0.8 / max(len(models), 1)
+    fig, axes = plt.subplots(
+        1, len(horizons), figsize=(3.1 * len(horizons), 3.5), sharey=True, squeeze=False
+    )
+    counts = {
+        g: int(df_breakdown.loc[df_breakdown["density_bin"].astype(str) == g, "count"].max())
+        for g in groups
+    }
+    for ax, h in zip(axes[0], horizons, strict=True):
+        col = f"mean_err_{h}_m"
+        for i, mdl in enumerate(models):
+            sub = df_breakdown[df_breakdown["model"].astype(str) == mdl]
+            vals = []
+            for g in groups:
+                hit = sub.loc[sub["density_bin"].astype(str) == g, col]
+                vals.append(float(hit.iloc[0]) if not hit.empty else np.nan)
+            pos = np.arange(len(groups)) - 0.4 + width * (i + 0.5)
+            ax.bar(
+                pos, vals, width=width, color=MODEL_COLORS.get(mdl, "#444444"), label=_label(mdl)
+            )
+        ax.set_xticks(np.arange(len(groups)))
+        ax.set_xticklabels([f"{g}\n(n={counts[g]:,})" for g in groups])
+        ax.set_title(f"+{h} min")
+        ax.set_xlabel("traffic density (vessels within 5 km)")
+    axes[0, 0].set_ylabel("Mean displacement error (m)")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        ncol=len(models),
+        frameon=False,
+        bbox_to_anchor=(0.5, 1.02),
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
     return fig
 
 
