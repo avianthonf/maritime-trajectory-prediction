@@ -91,6 +91,7 @@ DEFAULTS: dict[str, Any] = {
     "aci": False,  # adaptive variant <model>_aci, time-ordered test set (ADR 0029)
     "aci_gamma": 0.005,  # step size of the online miscoverage update (Gibbs and Candes 2021)
     "density_breakdown": False,  # breakdown_density.csv from density_test.parquet (ADR 0030)
+    "flag_variants": False,  # summary_unflagged.csv and flags.json (ADR 0027)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -201,6 +202,26 @@ def load_density(data_dir: Path, windows: Mapping[str, np.ndarray]) -> np.ndarra
     if not np.isin(bins, DENSITY_BINS).all():
         raise ValueError(f"{path.name}: density_bin must be one of {DENSITY_BINS}")
     return bins
+
+
+FLAG_NAMES = ("flag_jump", "flag_speed_mismatch", "flagged")  # ADR 0027
+
+
+def take_windows(arrays: Mapping[str, np.ndarray], keep: np.ndarray) -> dict[str, Any]:
+    """The windows where ``keep`` is True, in every per-window array."""
+    total = len(arrays["Y"])
+    return {k: (v[keep] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
+
+
+def flag_rates(windows: Mapping[str, np.ndarray]) -> dict[str, Any]:
+    """Counts and rates of each quality flag over the evaluated test windows (ADR 0027)."""
+    n = len(windows["Y"])
+    flagged = np.asarray(windows["flagged"], dtype=bool)
+    out: dict[str, Any] = {"n_test_windows": n, "n_unflagged_windows": int((~flagged).sum())}
+    for name in FLAG_NAMES:
+        flag = np.asarray(windows[name], dtype=bool)
+        out[name] = {"count": int(flag.sum()), "rate": float(flag.mean()) if n else float("nan")}
+    return out
 
 
 def data_hash(data_dir: Path) -> str:
@@ -769,6 +790,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     timings: dict[str, dict[str, float]] = {}
 
     summaries: list[pd.DataFrame] = []
+    unflagged: list[pd.DataFrame] = []
     coverage: list[dict[str, Any]] = []
     curves: list[dict[str, Any]] = []
     group_coverage: list[dict[str, Any]] = []
@@ -798,6 +820,24 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 energy_samples=energy if pred_test.cov is not None else None,
             )
         )
+        if cfg["flag_variants"]:
+            # The same table on the unflagged windows. The calibrator stays the one fitted on
+            # the full calib split: flagged test windows are not used to refit it.
+            keep = ~np.asarray(test["flagged"], dtype=bool)
+            if not keep.any():
+                raise ValueError("flag_variants: every test window is flagged")
+            cov_u = None if pred_test.cov is None else pred_test.cov[keep]
+            unflagged.append(
+                summarize(
+                    name,
+                    pred_test.mu[keep],
+                    cov_u,
+                    take_windows(test, keep),
+                    calib=calibrator,
+                    inference_ms=ms_per_window,
+                    energy_samples=energy if cov_u is not None else None,
+                )
+            )
         coverage += coverage_rows(name, pred_test, test, calibrator, levels)
         curves += curve_rows(name, pred_test, test, calibrator, curve)
         if cfg["coverage_by_group"]:
@@ -876,6 +916,13 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         pd.DataFrame(group_coverage).to_csv(out_dir / "coverage_by_group.csv", index=False)
     if cfg["mondrian_by"]:
         pd.DataFrame(mondrian_groups).to_csv(out_dir / "mondrian_groups.csv", index=False)
+    if cfg["flag_variants"]:
+        pd.concat(unflagged, ignore_index=True).to_csv(
+            out_dir / "summary_unflagged.csv", index=False
+        )
+        (out_dir / "flags.json").write_text(
+            json.dumps(flag_rates(test), indent=2) + "\n", encoding="utf-8"
+        )
     for by in breakdown_kinds:
         pd.concat(breakdowns[by], ignore_index=True).to_csv(
             out_dir / f"breakdown_{BREAKDOWN_FILE_STEM.get(by, by)}.csv", index=False

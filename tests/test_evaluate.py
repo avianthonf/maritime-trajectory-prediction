@@ -548,3 +548,83 @@ def test_default_config_writes_exactly_the_old_files(evaluated) -> None:
         "meta.json",
     } | {f"calibrators/{m['name']}.json" for m in BASELINE_MODELS}
     assert actual == expected
+
+
+def _flag_test_split(data: Path) -> np.ndarray:
+    """Set the quality flags of the synthetic test split (ADR 0027). Returns ``flagged``."""
+    arrays = w.load_windows_npz(str(data / "test.npz"))
+    n = len(arrays["Y"])
+    idx = np.arange(n)
+    arrays["flag_jump"] = idx % 6 == 0
+    arrays["flag_speed_mismatch"] = idx % 9 == 0
+    arrays["flagged"] = arrays["flag_jump"] | arrays["flag_speed_mismatch"]
+    w.save_windows_npz(str(data / "test.npz"), arrays)
+    return np.asarray(arrays["flagged"], dtype=bool)
+
+
+@pytest.fixture(scope="module")
+def evaluated_flags(tmp_path_factory) -> dict:
+    """A default run and a flag_variants run on the same splits (ADR 0027)."""
+    root = tmp_path_factory.mktemp("eval_flags")
+    data = _write_splits(root)
+    flagged = _flag_test_split(data)
+    base = run.evaluate(_config(root, data))
+    cfg = _config(root, data)
+    cfg["out_dir"] = str(root / "out_flags")
+    cfg["flag_variants"] = True
+    result = run.evaluate(cfg)
+    return {
+        "base": Path(base["out_dir"]),
+        "out": Path(result["out_dir"]),
+        "flagged": flagged,
+    }
+
+
+def test_flag_variant_outputs_only_when_enabled(evaluated_flags) -> None:
+    assert not (evaluated_flags["base"] / "summary_unflagged.csv").exists()
+    assert not (evaluated_flags["base"] / "flags.json").exists()
+    assert (evaluated_flags["out"] / "summary_unflagged.csv").exists()
+    assert (evaluated_flags["out"] / "flags.json").exists()
+
+
+def test_unflagged_summary_counts_only_unflagged_windows(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    assert 0 < flagged.sum() < flagged.size
+    frame = pd.read_csv(evaluated_flags["out"] / "summary_unflagged.csv")
+    assert set(frame["model"]) == {m["name"] for m in BASELINE_MODELS}
+    assert (frame["n_windows"] == int((~flagged).sum())).all()
+    assert list(frame.columns) == list(pd.read_csv(evaluated_flags["base"] / "summary.csv").columns)
+
+
+def test_unflagged_mean_matches_per_window_errors(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    errors = np.load(evaluated_flags["out"] / "per_window_errors.npz")
+    frame = pd.read_csv(evaluated_flags["out"] / "summary_unflagged.csv")
+    row = frame[(frame["model"] == "cv") & (frame["horizon"].astype(str) == "10")].iloc[0]
+    assert row["mean_err_m"] == pytest.approx(float(errors["cv"][~flagged, 0].mean()))
+    assert row["median_err_m"] == pytest.approx(float(np.median(errors["cv"][~flagged, 0])))
+
+
+def test_calibration_is_not_refit_on_unflagged(evaluated_flags) -> None:
+    """The conformal radii come from the full calib split, so they match the default run."""
+    for model in BASELINE_MODELS:
+        name = f"calibrators/{model['name']}.json"
+        assert (evaluated_flags["out"] / name).read_text() == (
+            evaluated_flags["base"] / name
+        ).read_text()
+    coverage_base = (evaluated_flags["base"] / "coverage.csv").read_text()
+    assert (evaluated_flags["out"] / "coverage.csv").read_text() == coverage_base
+
+
+def test_flags_json_counts_and_rates(evaluated_flags) -> None:
+    flagged = evaluated_flags["flagged"]
+    flags = json.loads((evaluated_flags["out"] / "flags.json").read_text(encoding="utf-8"))
+    n = flagged.size
+    assert flags["n_test_windows"] == n
+    assert flags["n_unflagged_windows"] == int((~flagged).sum())
+    assert flags["flagged"]["count"] == int(flagged.sum())
+    assert flags["flagged"]["rate"] == pytest.approx(flagged.sum() / n)
+    assert flags["flag_jump"]["count"] == int((np.arange(n) % 6 == 0).sum())
+    assert flags["flag_speed_mismatch"]["rate"] == pytest.approx(
+        int((np.arange(n) % 9 == 0).sum()) / n
+    )
