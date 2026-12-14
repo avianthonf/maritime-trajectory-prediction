@@ -1,0 +1,52 @@
+{
+  "created_utc": "2026-12-14T17:00:56+00:00",
+  "git_commit": "07609e8e2e0115726cc5c8a3127dd4839b485727",
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
+  "runs": [
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s0",
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s1",
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s2"
+  ],
+  "max_windows": null,
+  "n_calib_windows": 108553,
+  "n_test_windows": 157924,
+  "n_test_vessels": 417,
+  "gate": {
+    "feature": "absolute course change (deg) over the last history_k steps, past only",
+    "history_k": 10,
+    "route_to_cv_when": "feature <= threshold",
+    "threshold_grid_deg": [
+      0.0,
+      2.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      30.0
+    ]
+  },
+  "selection": {
+    "rule": "min median ADE on calib, s.t. mean ADE <= (1 + tol) * ensemble mean ADE",
+    "tol": 0.01,
+    "ensemble_calib_mean_ade_m": 627.1338006508503,
+    "chosen_threshold_deg": 0.0,
+    "chosen_calib_mean_ade_m": 626.9422925758314,
+    "chosen_calib_median_ade_m": 271.9811809124272
+  },
+  "metric": "ADE = mean over the 30 steps of the haversine error; horizon = step 9/19/29",
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0,
+    "unit": "mmsi (vessel cluster)"
+  },
+  "threads": 4,
+  "sanity": {
+    "test_10min_mean_m": {
+      "cv": 346.5328073746865,
+      "ensemble": 306.247574691209,
+      "hybrid": 306.3016807416031
+    },
+    "test_share_routed_cv": 0.002672171424229376
+  },
+  "wall_seconds": 128.5
+}
