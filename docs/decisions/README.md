@@ -79,3 +79,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0023 | [Demo app: calibration, model keys and inputs](0023-demo-app-choices.md) | Accepted |
 | 0024 | [Transformer training: standardisation, query start and learning rate](0024-transformer-training.md) | Accepted |
 | 0025 | [Ablation study: configs, runner and evaluation](0025-ablation-study.md) | Accepted |
+| 0028 | [TCN encoder and mixture density head](0028-tcn-and-mixture-head.md) | Accepted |
