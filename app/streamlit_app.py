@@ -64,8 +64,10 @@ def _data_path() -> Path | None:
     return None
 
 
-def _is_demo_only(data_file: Path) -> bool:
+def _is_demo_only(data_file: Path | None) -> bool:
     """True when the test set beside ``data_file`` is marked demo only (quickstart)."""
+    if data_file is None:
+        return False
     meta = data_file.parent / "meta.json"
     if not meta.is_file():
         return False
@@ -188,4 +190,7 @@ def main() -> None:
     st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
-main()
+# Streamlit runs this file as __main__. The guard stops multiprocessing "spawn" workers, which
+# re-import the main module as __mp_main__, from running the app (and crashing) on start-up.
+if __name__ == "__main__":
+    main()
