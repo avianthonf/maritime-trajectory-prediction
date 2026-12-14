@@ -2,7 +2,7 @@
 data/*
 !data/sample/
 checkpoints/
-runs/
+runs
 *.ckpt
 *.pt
 *.pth
@@ -29,3 +29,7 @@ dist/
 
 # agent worktrees (temporary)
 .claude/worktrees/
+
+# Large per-window outputs and fitted calibrators of an evaluation run
+reports/results/**/per_window_errors.npz
+reports/results/**/calibrators/
