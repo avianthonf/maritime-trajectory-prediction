@@ -28,7 +28,7 @@ import pandas as pd
 from aistraj.eval.conformal import ConformalCalibrator
 from aistraj.eval.run import SKILL_MIN_REF_M, load_density, window_groups
 from aistraj.models.baselines import KalmanCV
-from aistraj.viz import animate, figures, maps, skill, spatial, style
+from aistraj.viz import animate, figures, maps, skill, space_time, spatial, style
 from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
 from aistraj.viz.style import MODEL_LABELS
 
@@ -71,13 +71,16 @@ class Extras:
     ``density`` the error by traffic density bin (needs breakdown_density.csv); ``spatial`` the
     median error and skill maps of the best model over the coastline (needs the test set);
     ``case_studies`` the harbour-approach and crossing-traffic panels (needs the test set and the
-    density sidecar).
+    density sidecar); ``space_time`` the 3D lon, lat and time view of up to four case windows,
+    written as ``trajectory_3d.png`` in ``out`` and as ``space_time_html``.
     """
 
     skill: bool = False
     density: bool = False
     spatial: bool = False
     case_studies: bool = False
+    space_time: bool = False
+    space_time_html: Path = Path("reports/maps/trajectory_3d.html")
     skill_n_boot: int = SKILL_N_BOOT
 
 
@@ -749,6 +752,17 @@ def build_report(
                 region_models=region_models,
             )
 
+    if extras.space_time and case_cases:
+        _space_time_figures(
+            case_cases,
+            [c.name for c in chosen],
+            plot_models,
+            out,
+            extras.space_time_html,
+            records,
+            log,
+        )
+
     if "transformer" in forecasters.run_models:
         turn_index = next((c.index for c in chosen if c.name == "turn"), None)
         attn = write_attention_map(forecasters.run_models["transformer"], data, out, turn_index)
@@ -801,6 +815,40 @@ def _case_study_choices(
     else:
         out.append(crossing)
     return out
+
+
+SPACE_TIME_CASES: tuple[str, ...] = ("turn", "harbour", "crossing", "slowdown")
+SPACE_TIME_MAX_CASES = 4
+
+
+def _space_time_figures(
+    cases: Sequence[dict],
+    names: Sequence[str],
+    models: Sequence[str],
+    out: Path,
+    html_path: Path,
+    records: list[FigureRecord],
+    log: Log,
+) -> None:
+    """The 3D space-time view of a few cases: a PNG in ``out`` and an HTML in ``html_path``."""
+    picked = [c for c, n in zip(cases, names, strict=True) if n in SPACE_TIME_CASES]
+    picked = (picked or list(cases))[:SPACE_TIME_MAX_CASES]
+    picked_names = [str(c["name"]) for c in picked]
+    try:
+        space_time.trajectory_3d_html(picked, models, html_path)
+        log(f"{html_path} written")
+    except ValueError as exc:
+        log(f"3D view HTML not written: {exc}")
+    space_time.trajectory_3d_png(picked, models, out / "trajectory_3d.png")
+    records.append(
+        FigureRecord(
+            "trajectory_3d.png",
+            "3D space-time view: longitude, latitude and minutes from the anchor for "
+            f"{len(picked)} cases, history, truth and each model's forecast",
+            f"interactive version: {html_path} (plotly, loads from CDN); cases: "
+            + ", ".join(picked_names),
+        )
+    )
 
 
 def _skill_figures(

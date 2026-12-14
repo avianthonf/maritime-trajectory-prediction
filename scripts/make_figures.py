@@ -71,6 +71,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="run directories for the forecasts in the case panels, instead of runs/main_*",
     )
+    parser.add_argument(
+        "--space-time",
+        action="store_true",
+        help="3D space-time view of up to four cases: trajectory_3d.png and the HTML below",
+    )
+    parser.add_argument(
+        "--space-time-out",
+        type=Path,
+        default=Path("reports/maps/trajectory_3d.html"),
+        help="HTML path of the interactive 3D view (default: reports/maps/trajectory_3d.html)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -90,6 +101,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             density=args.density,
             spatial=args.spatial,
             case_studies=args.case_studies,
+            space_time=args.space_time,
+            space_time_html=args.space_time_out,
         ),
         model_runs=args.model_runs,
     )
