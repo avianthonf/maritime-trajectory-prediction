@@ -765,3 +765,42 @@ def test_skill_csv_excludes_reference_and_covers_segments(evaluated_skill) -> No
     assert (total == n_test).all()
     assert (frame["share_better_lo"] <= frame["share_better"] + 1e-12).all()
     assert (frame["share_better"] <= frame["share_better_hi"] + 1e-12).all()
+
+
+def test_vessel_v4_config_turns_on_every_new_key() -> None:
+    import yaml
+
+    repo = Path(__file__).resolve().parents[1] / "configs"
+    cfg = run.resolve_config(
+        yaml.safe_load((repo / "eval_vessel_v4.yaml").read_text(encoding="utf-8"))
+    )
+    assert cfg["data_dir"] == "data/processed/773ce47f2150/main"
+    assert cfg["out_dir"] == "runs/eval_vessel_v4"
+    assert cfg["kalman_params"] == "runs/kalman_vessel/kalman.json"
+    assert cfg["threads"] == 4
+    assert cfg["coverage_by_group"] is True and cfg["mondrian_by"] == "ship_group"
+    assert cfg["aci"] is True and cfg["reference_model"] == "cv"
+    assert cfg["density_breakdown"] is True
+    assert cfg["flag_variants"] is True
+    assert cfg["robust_summary"] is True
+    assert cfg["skill_vs"] == "cv"
+    names = [m["name"] for m in cfg["models"]]
+    assert names == [
+        "stay_still",
+        "cv",
+        "ctrv",
+        "kalman",
+        "gru",
+        "lstm",
+        "transformer",
+        "tcn",
+        "gru_mdn",
+    ]
+    run_dirs = [m["run_dir"] for m in cfg["models"] if m["kind"] == "run"]
+    assert run_dirs == [
+        "runs/v_gru_s0",
+        "runs/v_lstm_s0",
+        "runs/v_transformer_s0",
+        "runs/v_tcn_s0",
+        "runs/v_gru_mdn_s0",
+    ]
