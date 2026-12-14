@@ -44,8 +44,13 @@ import pyarrow.parquet as pq
 from aistraj.config import DataConfig, config_hash
 from aistraj.data.clean import clean_pipeline
 from aistraj.data.resample import resample_all
-from aistraj.data.splits import WINDOW_SPLITS, assign_split, check_no_leakage
-from aistraj.data.windows import make_windows, save_windows_npz
+from aistraj.data.splits import (
+    WINDOW_SPLITS,
+    assign_split,
+    assign_split_by_vessel,
+    check_no_leakage,
+)
+from aistraj.data.windows import FLAG_KEYS, make_windows, save_windows_npz
 
 log = logging.getLogger("build_dataset")
 
@@ -151,6 +156,12 @@ def _status_from_json(path: Path, day: str, *, cached: bool) -> DayStatus:
     )
 
 
+def _has_flags(npz_path: Path) -> bool:
+    """True if a cached day has the quality flags. Days cached before ADR 0027 do not."""
+    with np.load(npz_path, allow_pickle=False) as z:
+        return set(FLAG_KEYS) <= set(z.files)
+
+
 def _read_table(path: Path) -> pa.Table:
     return pq.read_table(path, columns=list(READ_COLUMNS), read_dictionary=list(DICTIONARY_COLUMNS))
 
@@ -185,7 +196,7 @@ def build_day(
     cache.mkdir(parents=True, exist_ok=True)
     npz_path = cache / f"{day}.npz"
     json_path = cache / f"{day}.json"
-    if npz_path.exists() and json_path.exists():
+    if npz_path.exists() and json_path.exists() and _has_flags(npz_path):
         return _status_from_json(json_path, day, cached=True)
 
     seconds: dict[str, float] = {"read": 0.0, "clean": 0.0, "resample": 0.0, "windows": 0.0}
@@ -217,7 +228,14 @@ def build_day(
         seconds["resample"] += time.perf_counter() - t
 
         t = time.perf_counter()
-        parts.append(make_windows(resampled, cfg.windows, interval_s=interval_s))
+        parts.append(
+            make_windows(
+                resampled,
+                cfg.windows,
+                interval_s=interval_s,
+                implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+            )
+        )
         del resampled
         seconds["windows"] += time.perf_counter() - t
     del table, shard_of
@@ -227,25 +245,21 @@ def build_day(
         win = _merge_windows(parts)
         clean_report = _sum_clean_reports(reports)
     else:  # a day with no rows: an empty window set with the usual keys
-        win = make_windows(pd.DataFrame(columns=["voyage_id"]), cfg.windows, interval_s=interval_s)
+        win = make_windows(
+            pd.DataFrame(columns=["voyage_id"]),
+            cfg.windows,
+            interval_s=interval_s,
+            implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+        )
         clean_report = {"input_rows": 0, "output_rows": 0}
     del parts
 
     arrays: dict[str, np.ndarray] = dict(win)
     # Voyage ids restart at 0 each day, so prefix the day to keep them unique across days.
     arrays["voyage_id"] = np.char.add(f"{day}/", np.asarray(win["voyage_id"]).astype(str))
-    fracs = (cfg.split.vessel_frac.train, cfg.split.vessel_frac.val, cfg.split.vessel_frac.test)
     labels: dict[str, dict[str, int]] = {}
     for period in PERIODS:
-        lab = assign_split(
-            win["t0"],
-            win["mmsi"],
-            period_ranges(cfg, period),
-            cfg=cfg.windows,
-            salt=cfg.split.hash_salt,
-            fracs=fracs,
-            interval_s=interval_s,
-        )
+        lab = window_split_labels(win, cfg, period)
         arrays[f"{LABEL_PREFIX}{period}"] = lab.astype("<U6")
         labels[period] = {s: int(np.count_nonzero(lab == s)) for s in WINDOW_SPLITS}
     seconds["windows"] += time.perf_counter() - t
@@ -268,6 +282,28 @@ def build_day(
     }
     _write_json_atomic(json_path, payload)
     return _status_from_json(json_path, day, cached=False)
+
+
+def window_split_labels(win: dict[str, np.ndarray], cfg: DataConfig, period: str) -> np.ndarray:
+    """Split label of every window of one period, by ``cfg.split.mode`` (ADR 0026).
+
+    ``vessel_date`` uses the vessel group and the date block of the period (ADR 0008).
+    ``vessel`` labels by vessel alone and ignores the period's date ranges.
+    """
+    if cfg.split.mode == "vessel":
+        sh = cfg.split.vessel_shares
+        shares = (sh.train, sh.val_es, sh.calib, sh.test)
+        return assign_split_by_vessel(win["mmsi"], shares, salt=cfg.split.hash_salt)
+    fracs = (cfg.split.vessel_frac.train, cfg.split.vessel_frac.val, cfg.split.vessel_frac.test)
+    return assign_split(
+        win["t0"],
+        win["mmsi"],
+        period_ranges(cfg, period),
+        cfg=cfg.windows,
+        salt=cfg.split.hash_salt,
+        fracs=fracs,
+        interval_s=cfg.resample.interval_s,
+    )
 
 
 def _build_day_args(args: tuple[str, Path, DataConfig, Path]) -> DayStatus:
