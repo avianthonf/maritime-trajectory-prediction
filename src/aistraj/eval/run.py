@@ -33,6 +33,8 @@ import torch
 from aistraj.data.windows import load_windows_npz
 from aistraj.eval.bootstrap import cluster_bootstrap_ci, paired_difference_ci
 from aistraj.eval.conformal import (
+    AdaptiveConformal,
+    AdaptiveRun,
     ConformalCalibrator,
     MondrianCalibrator,
     raw_gaussian_coverage,
@@ -84,6 +86,8 @@ DEFAULTS: dict[str, Any] = {
     "coverage_by_group": False,  # write coverage_by_group.csv (ADR 0029); off keeps old outputs
     "mondrian_by": None,  # null, "ship_group" or "speed_band": per-group thresholds (ADR 0029)
     "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
+    "aci": False,  # adaptive variant <model>_aci, time-ordered test set (ADR 0029)
+    "aci_gamma": 0.005,  # step size of the online miscoverage update (Gibbs and Candes 2021)
     "energy_samples": 100,
     "threads": 2,
 }
@@ -133,6 +137,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"mondrian_by must be null or one of {MONDRIAN_BY}")
     if int(out["mondrian_min_count"]) < 1:
         raise ValueError("mondrian_min_count must be at least 1")
+    if not float(out["aci_gamma"]) > 0.0:
+        raise ValueError("aci_gamma must be positive")
     if tuple(out["levels"]) != LEVELS:
         raise ValueError(f"levels must be {LEVELS}: summarize() fixes these levels")
     if out["reference_model"] not in names:
@@ -342,7 +348,7 @@ def coverage_rows(
     name: str,
     pred: Prediction,
     windows: Mapping[str, np.ndarray],
-    calibrator: ConformalCalibrator | MondrianCalibrator,
+    calibrator: ConformalCalibrator | MondrianCalibrator | AdaptiveRun,
     levels: tuple[float, ...],
     labels: np.ndarray | None = None,
 ) -> list[dict[str, Any]]:
@@ -767,6 +773,26 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 n_boot=int(cfg["bootstrap"]["n_boot"]),
                 seed=int(cfg["bootstrap"]["seed"]),
             )
+        if cfg["aci"]:
+            # Adaptive variant: the level moves with the realised outcomes, in time order. It is
+            # a different protocol from split conformal (see AdaptiveConformal).
+            stream = (
+                AdaptiveConformal(levels=levels, gamma=float(cfg["aci_gamma"]))
+                .fit(pred_cal.mu, pred_cal.cov, calib["Y"])
+                .run(pred_test.mu, pred_test.cov, test["Y"], times=test["t0"])
+            )
+            vname = f"{name}_aci"
+            coverage += coverage_rows(vname, pred_test, test, stream, levels)
+            if cfg["coverage_by_group"]:
+                group_coverage += coverage_by_group_rows(
+                    vname,
+                    pred_test,
+                    test,
+                    stream,
+                    levels,
+                    n_boot=int(cfg["bootstrap"]["n_boot"]),
+                    seed=int(cfg["bootstrap"]["seed"]),
+                )
         if cfg["mondrian_by"]:
             # The Mondrian variant shares the global calibrator's levels and the same test
             # predictions. Its coverage rows are written; its curve and error summaries are not.
@@ -868,6 +894,8 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
         "energy_samples": int(cfg["energy_samples"]),
         "mondrian_by": cfg["mondrian_by"],
         "mondrian_min_count": int(cfg["mondrian_min_count"]),
+        "aci": bool(cfg["aci"]),
+        "aci_gamma": float(cfg["aci_gamma"]),
         "kalman": kalman,
         "timings": timings,
         "bootstrap_s": bootstrap_s,

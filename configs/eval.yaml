@@ -22,6 +22,8 @@ models:
 coverage_by_group: false                 # true writes coverage_by_group.csv
 mondrian_by: null                        # null, ship_group or speed_band: per-group thresholds, as <model>_mondrian
 mondrian_min_count: 200                  # a group with fewer calibration windows uses the global threshold
+aci: false                               # true adds <model>_aci: adaptive conformal, a different protocol (ADR 0029)
+aci_gamma: 0.005                         # step size of the online level update
 
 levels: [0.5, 0.9]                       # fixed by summarize(); do not change
 coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
