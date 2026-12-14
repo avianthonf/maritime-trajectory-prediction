@@ -1,0 +1,8 @@
+# GRU learning-rate and batch-size sweep on the pilot build (reduced scale), 15 epochs each.
+# Run: uv run modal run scripts/modal_train.py --config configs/models/gru.yaml \
+#        --data-subdir pilot_b8df54efb1b3 --jobs configs/sweeps/gru_lr_pilot.yaml
+- {config: configs/models/gru.yaml, data_subdir: pilot_b8df54efb1b3, timeout_min: 20, sets: [name=sweep_gru_b256_lr1e-3, epochs=15, batch_size=256, lr=1.0e-3]}
+- {config: configs/models/gru.yaml, data_subdir: pilot_b8df54efb1b3, timeout_min: 20, sets: [name=sweep_gru_b256_lr2e-3, epochs=15, batch_size=256, lr=2.0e-3]}
+- {config: configs/models/gru.yaml, data_subdir: pilot_b8df54efb1b3, timeout_min: 20, sets: [name=sweep_gru_b1024_lr1e-3, epochs=15, batch_size=1024, lr=1.0e-3]}
+- {config: configs/models/gru.yaml, data_subdir: pilot_b8df54efb1b3, timeout_min: 20, sets: [name=sweep_gru_b1024_lr2e-3, epochs=15, batch_size=1024, lr=2.0e-3]}
+- {config: configs/models/gru.yaml, data_subdir: pilot_b8df54efb1b3, timeout_min: 20, sets: [name=sweep_gru_b1024_lr4e-3, epochs=15, batch_size=1024, lr=4.0e-3]}
