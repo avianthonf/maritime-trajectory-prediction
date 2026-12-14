@@ -806,3 +806,18 @@ def test_vessel_v4_config_turns_on_every_new_key() -> None:
         "runs/v_tcn_s0",
         "runs/v_gru_mdn_s0",
     ]
+
+
+def test_optional_report_sections_follow_the_csvs_present(
+    evaluated, evaluated_skill, evaluated_robust
+) -> None:
+    make = _load_script("make_results_md")
+    plain = make.build(evaluated["out"])
+    assert "## Skill" not in plain
+    assert "## Breakdown by density" not in plain
+    assert "## Robust" not in plain and "## Quality flags" not in plain
+    skill_text = make.build(evaluated_skill["out"])
+    assert "## Skill against `cv` per segment" in skill_text
+    assert "## Breakdown by density bin" in skill_text
+    assert "## Sanity checks" in skill_text
+    assert "## Robust" in make.build(evaluated_robust["out"])
