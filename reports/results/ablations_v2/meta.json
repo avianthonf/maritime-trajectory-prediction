@@ -1,0 +1,187 @@
+{
+  "created_utc": "2026-12-14T09:37:05+00:00",
+  "git_commit": "1be486218bf4636528c63e34365b5c4c23d03ffa",
+  "git_dirty": true,
+  "data_dir": "/home/user/wt/abl/data/processed/773ce47f2150/main",
+  "data_hash": "a59929d79a62",
+  "period": "main",
+  "config_hash": "773ce47f2150",
+  "n_calib_windows": 108553,
+  "n_calib_vessels": 237,
+  "n_test_windows": 157924,
+  "n_test_vessels": 417,
+  "max_test_windows": null,
+  "ship_groups": null,
+  "models": [
+    "stay_still",
+    "cv",
+    "reference_s0",
+    "reference_s1",
+    "reference_s2",
+    "history10_s0",
+    "history10_s1",
+    "history10_s2",
+    "history20_s0",
+    "history20_s1",
+    "history20_s2",
+    "nostatic_s0",
+    "nostatic_s1",
+    "nostatic_s2",
+    "loss_mse_s0",
+    "loss_mse_s1",
+    "loss_mse_s2",
+    "loss_nll_s0",
+    "loss_nll_s1",
+    "loss_nll_s2",
+    "loss_beta_nll_s0",
+    "loss_beta_nll_s1",
+    "loss_beta_nll_s2"
+  ],
+  "reference_model": "cv",
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "coverage_curve_levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "energy_samples": 0,
+  "mondrian_by": null,
+  "mondrian_min_count": 200,
+  "aci": false,
+  "aci_gamma": 0.005,
+  "kalman": null,
+  "timings": {
+    "stay_still": {
+      "predict_s": 0.0,
+      "summarise_s": 4.05,
+      "ms_per_window": 0.0
+    },
+    "cv": {
+      "predict_s": 0.048,
+      "summarise_s": 3.733,
+      "ms_per_window": 0.0002
+    },
+    "reference_s0": {
+      "predict_s": 47.455,
+      "summarise_s": 10.836,
+      "ms_per_window": 0.179
+    },
+    "reference_s1": {
+      "predict_s": 44.452,
+      "summarise_s": 10.922,
+      "ms_per_window": 0.1704
+    },
+    "reference_s2": {
+      "predict_s": 45.368,
+      "summarise_s": 10.859,
+      "ms_per_window": 0.1708
+    },
+    "history10_s0": {
+      "predict_s": 27.247,
+      "summarise_s": 9.425,
+      "ms_per_window": 0.1003
+    },
+    "history10_s1": {
+      "predict_s": 26.594,
+      "summarise_s": 8.899,
+      "ms_per_window": 0.0971
+    },
+    "history10_s2": {
+      "predict_s": 25.293,
+      "summarise_s": 11.135,
+      "ms_per_window": 0.0943
+    },
+    "history20_s0": {
+      "predict_s": 39.152,
+      "summarise_s": 10.196,
+      "ms_per_window": 0.146
+    },
+    "history20_s1": {
+      "predict_s": 35.016,
+      "summarise_s": 10.653,
+      "ms_per_window": 0.1269
+    },
+    "history20_s2": {
+      "predict_s": 36.003,
+      "summarise_s": 11.909,
+      "ms_per_window": 0.1419
+    },
+    "nostatic_s0": {
+      "predict_s": 46.161,
+      "summarise_s": 11.04,
+      "ms_per_window": 0.1692
+    },
+    "nostatic_s1": {
+      "predict_s": 43.698,
+      "summarise_s": 10.259,
+      "ms_per_window": 0.1618
+    },
+    "nostatic_s2": {
+      "predict_s": 48.803,
+      "summarise_s": 10.096,
+      "ms_per_window": 0.1786
+    },
+    "loss_mse_s0": {
+      "predict_s": 44.013,
+      "summarise_s": 10.056,
+      "ms_per_window": 0.1637
+    },
+    "loss_mse_s1": {
+      "predict_s": 42.738,
+      "summarise_s": 9.279,
+      "ms_per_window": 0.165
+    },
+    "loss_mse_s2": {
+      "predict_s": 42.897,
+      "summarise_s": 10.285,
+      "ms_per_window": 0.1693
+    },
+    "loss_nll_s0": {
+      "predict_s": 42.38,
+      "summarise_s": 9.079,
+      "ms_per_window": 0.1575
+    },
+    "loss_nll_s1": {
+      "predict_s": 43.427,
+      "summarise_s": 9.121,
+      "ms_per_window": 0.1698
+    },
+    "loss_nll_s2": {
+      "predict_s": 45.816,
+      "summarise_s": 10.046,
+      "ms_per_window": 0.1739
+    },
+    "loss_beta_nll_s0": {
+      "predict_s": 46.261,
+      "summarise_s": 8.388,
+      "ms_per_window": 0.1742
+    },
+    "loss_beta_nll_s1": {
+      "predict_s": 44.621,
+      "summarise_s": 8.221,
+      "ms_per_window": 0.1704
+    },
+    "loss_beta_nll_s2": {
+      "predict_s": 43.399,
+      "summarise_s": 10.054,
+      "ms_per_window": 0.1742
+    }
+  },
+  "bootstrap_s": 124.408,
+  "elapsed_s": 1209.172,
+  "sanity_all_pass": true
+}
