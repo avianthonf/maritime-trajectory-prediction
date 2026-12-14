@@ -1,19 +1,23 @@
 # Data card: DMA AIS windows, main period (2024-03-01 to 2024-03-28)
 
-- Dataset: processed AIS trajectory windows, config hash `b8df54efb1b3`, period `main`.
-- Built from git commit `3934f5a583055f45cc1a5da2dc2a39ef31494b3b` (clean tree) on 2026-12-13 (`data/processed/b8df54efb1b3/main/meta.json`).
-- Location: the files are git-ignored. They live in `data/processed/b8df54efb1b3/main/` of the main checkout, not in a worktree. Nothing in this card is committed as data.
-- Every number below comes from `meta.json`, from the daily window logs in `data/interim/windows/b8df54efb1b3/`, from `data/raw/manifest.json`, or from a command listed in section 10. Numbers that no file records are marked as placeholders.
+- Dataset: processed AIS trajectory windows, build hash `773ce47f2150`, period `main`, from
+  `configs/data_vessel.yaml` (split mode `vessel`, ADR 0026).
+- Built from git commit `b9456bb582407d6e4aac70d411925a547c48c657` (`git_dirty: false`), as recorded
+  in `data/processed/773ce47f2150/main/meta.json`. That file does not record a build time.
+- Location: the files are git-ignored. They live in `data/processed/773ce47f2150/main/` of the main
+  checkout, not in a worktree. Nothing in this card is committed as data.
+- Every number below comes from `meta.json`, from the daily window logs in
+  `data/interim/windows/773ce47f2150/`, from `data/raw/manifest.json`, or from a command listed in
+  section 10. Numbers that no file records are marked as placeholders.
 
 ## 1. Summary
 
-The dataset holds 542,065 fixed-length windows from 1,786 Class A vessels that were
-inside a box south of Denmark (lat 55.0 to 58.0 N, lon 10.3 to 13.0 E) during the
-28 days of March 2024. Each window has 30 minutes of 1-minute history and 30 minutes of
-future positions. The split is by vessel and by date, so no vessel appears in two
-splits. The data are one month of Class A traffic in one season. They are suitable for
-short-horizon (10, 20 and 30 minute) research on this region, and not for other
-regions, other seasons or navigation use.
+The dataset holds 1,113,614 fixed-length windows from 2,568 Class A vessels that were inside a box
+south of Denmark (lat 55.0 to 58.0 N, lon 10.3 to 13.0 E) during the 28 days of March 2024. Each
+window has 30 minutes of 1-minute history and 30 minutes of future positions. The split is by
+vessel, so no vessel appears in two splits. The splits share the 28 days (ADR 0026). The data are
+one month of Class A traffic in one season. They are suitable for short-horizon (10, 20 and
+30 minute) research on this region, and not for other regions, other seasons or navigation use.
 
 ## 2. Source and licence
 
@@ -47,7 +51,7 @@ directly comparable with the published numbers.
 
 The steps run per day, in the order of `src/aistraj/data/clean.py` (`clean_pipeline`).
 The removal counts below are summed over the 28 days from `meta.json` (`clean_totals`).
-They are the same as the sums of the per-day logs in `data/interim/windows/b8df54efb1b3/`.
+They are the same as the sums of the per-day logs in `data/interim/windows/773ce47f2150/`.
 
 | Step | Rule (config value) | Rows removed | Share of cleaning input |
 |---|---|---|---|
@@ -90,123 +94,126 @@ Later steps:
 5. **Split labels** are applied per window (section 5). Windows that fit no split are
    labelled `none` and are not written.
 
-Windows before the split: 1,113,614. Labelled as a split: 542,065 (48.7 %). Labelled
-`none`: 571,549 (51.3 %). The `none` windows are windows whose vessel belongs to another vessel group, and windows
-whose span does not lie inside the date range of their vessel's split. The files do not
-record these two causes separately.
+Windows before the split: 1,113,614 (`windows_total` in `meta.json`). In the vessel-only build every
+window takes the split of its vessel, so no window is labelled `none` (ADR 0026). The four split
+counts in `meta.json` sum to 1,113,614, and the per-day logs in `data/interim/windows/773ce47f2150/`
+sum to the same per-split counts.
 
 ## 5. Splits
 
-Rules (`src/aistraj/data/splits.py`; ADR 0008):
+Rules (`src/aistraj/data/splits.py`, function `vessel_split`; ADR 0026 for this build):
 
-- Vessels are assigned by a SHA-256 hash of the MMSI with salt `aistraj`: 70 % train,
-  15 % validation, 15 % test.
-- Validation vessels are split again, by a second hash, into `val_es` (early stopping)
-  and `calib` (conformal calibration). A vessel is in one of these only.
-- Dates (UTC): train 2024-03-01 to 03-18; validation 03-19 to 03-22; test 03-23 to 03-28.
-  A window is kept only when its whole span (history start to future end) is inside the
-  date range of its split.
+- Mode `vessel` (`configs/data_vessel.yaml`, `split.mode: "vessel"`). A SHA-256 hash of the MMSI,
+  salted with `aistraj` in its own namespace, puts each vessel in one of four splits by cumulative
+  vessel shares: `train` 70 %, `val_es` 5 %, `calib` 10 % and `test` 15 %. Every window takes the
+  split of its vessel. No window is labelled `none`.
+- The date blocks of the earlier mode (`vessel_date`, ADR 0008: train 1 to 18 March, validation
+  19 to 22 March, test 23 to 28 March) are not applied in this build. Every split spans 1 to 28
+  March, so the splits share days. The earlier mode stays available in `configs/data.yaml`.
 
-| Split | Days | Vessels | Windows | Share of windows | First t0 (UTC) | Last t0 (UTC) |
+| Split | Vessels | Windows | Share of windows | Share of vessels | First t0 (UTC) | Last t0 (UTC) |
 |---|---|---|---|---|---|---|
-| train | 03-01 to 03-18 (18) | 1,440 | 475,991 | 87.8 % | 2024-03-01 00:29 | 2024-03-18 23:29 |
-| val_es | 03-19 to 03-22 (4) | 93 | 13,417 | 2.5 % | 2024-03-19 00:29 | 2024-03-22 23:29 |
-| calib | 03-19 to 03-22 (4) | 78 | 15,558 | 2.9 % | 2024-03-19 00:29 | 2024-03-22 23:29 |
-| test | 03-23 to 03-28 (6) | 175 | 37,099 | 6.8 % | 2024-03-23 00:29 | 2024-03-28 23:29 |
-| **Total** | | **1,786** | **542,065** | 100 % | | |
+| train | 1,808 | 800,052 | 71.8 % | 70.4 % | 2024-03-01 00:29 | 2024-03-28 23:29 |
+| val_es | 106 | 47,085 | 4.2 % | 4.1 % | 2024-03-01 00:29 | 2024-03-28 23:29 |
+| calib | 237 | 108,553 | 9.7 % | 9.2 % | 2024-03-01 00:29 | 2024-03-28 23:29 |
+| test | 417 | 157,924 | 14.2 % | 16.2 % | 2024-03-01 00:29 | 2024-03-28 23:29 |
+| **Total** | **2,568** | **1,113,614** | 100 % | 100 % | | |
 
-Checks run on 2026-12-13 (section 10):
+The vessel shares are close to the targets. The test split has 16.2 % of the vessels against a
+target of 15 %, because the hash is applied to a finite set of vessels.
 
-- Shared vessels: 0 for each of the 6 pairs of splits. The 1,786 vessel IDs in the four
-  split files are distinct.
-- Every vessel hashes to the split it is in (for `val_es` and `calib`, the second hash
-  as well).
-- The build calls `check_no_leakage` before it writes the split files, and `meta.json`
-  records `"leakage_check": "passed"`.
-- Window counts in the files equal the counts in `meta.json`.
+Checks run on 2026-12-14 against build `773ce47f2150` (section 10):
 
-Windows overlap: consecutive anchors are 5 minutes apart and each window spans 60
-minutes. The windows are therefore not independent samples, and the window counts overstate
-the number of independent observations.
+- Shared vessels: 0 for each of the 6 pairs of splits.
+- Every vessel hashes to the split it is in: 0 mismatches, using `vessel_split` with shares
+  0.70, 0.05, 0.10 and 0.15.
+- The build calls `check_no_leakage` before it writes the split files, and `meta.json` records
+  `"leakage_check": "passed"`.
+- Window counts in the split files equal the counts in `meta.json`, and the per-day logs sum to
+  the same counts.
+
+Windows overlap: consecutive anchors are 5 minutes apart and each window spans 60 minutes. The
+windows are therefore not independent samples, and the window counts overstate the number of
+independent observations. Vessels that share the same weather and traffic on a given day appear in
+every split (ADR 0026, consequences).
 
 ## 6. Distributions per split
 
 ### 6.1 Ship groups (share of windows)
 
-The group comes from the `Ship type` text of the anchor fix. Types outside the listed
-groups, and missing values, are `other` (`src/aistraj/data/windows.py`, `SHIP_TYPE_GROUPS`).
+The group comes from the `Ship type` text of the anchor fix. Types outside the listed groups, and
+missing values, are `other` (`src/aistraj/data/windows.py`, `SHIP_TYPE_GROUPS`).
 
 | Ship group | train | val_es | calib | test |
 |---|---|---|---|---|
-| cargo | 39.9 % | 43.1 % | 27.8 % | 28.5 % |
-| tanker | 20.0 % | 24.8 % | 16.7 % | 21.5 % |
-| passenger | 9.9 % | 2.1 % | 16.1 % | 10.2 % |
-| fishing | 14.4 % | 14.3 % | 26.6 % | 21.3 % |
-| tug_service | 8.6 % | 8.5 % | 5.9 % | 12.7 % |
-| hsc | 1.3 % | 3.0 % | 1.1 % | 0 % (no windows) |
-| other | 5.9 % | 4.1 % | 5.8 % | 5.7 % |
+| cargo | 37.6 % | 59.8 % | 42.4 % | 41.5 % |
+| tanker | 19.5 % | 12.4 % | 22.0 % | 19.3 % |
+| passenger | 10.0 % | 7.6 % | 10.5 % | 8.8 % |
+| fishing | 16.6 % | 10.2 % | 15.5 % | 14.2 % |
+| tug_service | 9.5 % | 7.1 % | 6.0 % | 7.9 % |
+| hsc | 1.6 % | 0 % (no windows) | 0.1 % | 0.3 % |
+| other | 5.2 % | 3.0 % | 3.6 % | 8.1 % |
 
-Source: `meta.json`, `splits.<split>.ship_group_fraction`. The values were checked
-against the split files. Rounded values may not sum to 100 %.
+Source: `meta.json`, `splits.<split>.ship_group_fraction`. The values were checked against the split
+files. Rounded values may not sum to 100 %.
 
 ### 6.2 Speed and constant-velocity baseline error
 
-The constant-velocity (CV) error is the distance in metres between `Y` and `Y_cv` at
-each evaluation horizon. The baseline is a straight line at the anchor's speed. The stay-still
-baseline is not computed in any file (placeholder: not recorded).
+The constant-velocity (CV) error is the distance in metres between `Y` and `Y_cv` at each evaluation
+horizon, computed in the build. The baseline is a straight line at the anchor's speed. The
+stay-still baseline is not computed in any file (placeholder: not recorded). These values are
+planar offsets from the build, so they differ slightly from the haversine errors in
+`reports/RESULTS.md` (for example, the test mean at +10 min is 347.4 m here and 346.5 m there).
 
 | Split | Median SOG at anchor (kn) | CV median error at 10 / 20 / 30 min (m) | CV mean error at 10 / 20 / 30 min (m) |
 |---|---|---|---|
-| train | 9.86 | 101.9 / 362.3 / 790.6 | 382.3 / 1,149.9 / 2,108.7 |
-| val_es | 10.10 | 95.9 / 333.6 / 759.8 | 321.6 / 1,009.1 / 1,942.4 |
-| calib | 9.00 | 88.4 / 303.9 / 653.7 | 283.3 / 882.7 / 1,700.1 |
-| test | 9.73 | 100.9 / 370.8 / 822.2 | 418.9 / 1,255.6 / 2,267.7 |
+| train | 9.7 | 101.2 / 365.3 / 801.4 | 389.5 / 1,178.6 / 2,169.3 |
+| val_es | 10.0 | 84.6 / 286.4 / 613.9 | 249.9 / 783.0 / 1,504.8 |
+| calib | 10.3 | 96.9 / 339.5 / 740.9 | 329.2 / 998.9 / 1,857.5 |
+| test | 10.3 | 96.2 / 335.8 / 740.9 | 347.4 / 1,050.5 / 1,967.6 |
 
-Source: `meta.json`, `splits.<split>.median_sog0_kn`, `cv_error_median_m`,
-`cv_error_mean_m`. The error grows with the horizon in every split (10 < 20 < 30 min),
-as `CLAUDE.md` section h requires.
+Source: `meta.json`, `splits.<split>.median_sog0_kn`, `cv_error_median_m`, `cv_error_mean_m`. The error
+grows with the horizon in every split (10 < 20 < 30 min), as `CLAUDE.md` section h requires.
 
 ## 7. Known limitations and biases
 
-- **One month, one season.** March 2024 only. The test split covers 23 to 28 March, so
-  the test results reflect late-March traffic only (ADR 0008). Seasonal and weather
-  effects are not sampled.
-- **Class A only.** Class B, leisure craft and small vessels are not in the data. The
-  traffic mix is therefore commercial-heavy.
-- **Region.** The box cuts traffic at its edges. Only fixes inside the box are kept, so
-  a vessel that leaves the box is cut off, and waters east of 13.0 E are outside the
-  data. Reports of GPS jamming in the Baltic (research note 01, section 5) concern waters
-  outside this box, and their effect on the data here has not been checked.
-- **Split imbalance.** Vessels are split by hash, not by traffic. Train holds 80.6 % of
-  vessels but 87.8 % of windows. Test holds 9.8 % of vessels and 6.8 % of windows. The
-  `calib` and `test` splits differ in ship-group mix (for example, fishing 26.6 % in
-  calib and 21.3 % in test, and no HSC windows in test) and in median speed and
-  baseline error (section 6). Results on test should not be read as representative of
-  calib, or of train.
-- **Ship type is self-reported.** The `Ship type` text is taken from the transmitting
-  ship. We have not checked it against any register. `Undefined` and `Unknown` are
-  placed in `other` together with every other type not in the group list. `other` is
-  4.1 to 5.9 % of windows in each split.
-- **AIS gaps and interpolation.** Voyages are split at gaps above 10 minutes. Gaps below
-  that are bridged by linear interpolation onto the 1-minute grid. The interpolation
-  error has not been measured (ADR 0005, Consequences). Positions in the data are AIS
-  reports, not ground truth.
-- **Duplicates are common.** 41.3 % of the rows entering cleaning were removed as
-  duplicates (section 4). ADR 0004 reported 27.3 % exact consecutive duplicates on a
-  1.05 million row slice of one 2026 day. The definitions differ, so the two figures are
-  not directly comparable, and the reason for the gap is not known.
-- **Units and time zone are not verified.** The DMA README gives no units for SOG, COG
-  and ROT. The code treats SOG as knots and COG as degrees (`KN_TO_MS` in
-  `windows.py`). The timestamp is read as UTC (`ingest.py` docstring). Neither is checked
-  against the DMA specification or a known event (research note 01, section 5, item 10).
-  Day boundaries depend on the UTC assumption.
-- **Stationary windows are dropped** (median SOG below 1 kn over the history). The count
-  is not recorded, so the population of stopped vessels cannot be sized from the files.
+- **One month, one season.** March 2024 only. Every split covers 1 to 28 March, and the splits
+  share the days (ADR 0026). The test results therefore show generalisation to unseen vessels in
+  the same month, not to later months. Seasonal and weather effects are not sampled.
+- **Class A only.** Class B, leisure craft and small vessels are not in the data. The traffic mix is
+  therefore commercial-heavy.
+- **Region.** The box cuts traffic at its edges. Only fixes inside the box are kept, so a vessel that
+  leaves the box is cut off, and waters east of 13.0 E are outside the data. Reports of GPS jamming in
+  the Baltic (research note 01, section 5) concern waters outside this box, and their effect on the
+  data here has not been checked.
+- **Split imbalance.** Vessels are split by hash, not by traffic. Train holds 70.4 % of vessels and
+  71.8 % of windows. Test holds 16.2 % of vessels and 14.2 % of windows. The ship-group mix differs
+  between the splits (section 6.1). HSC is 1.6 % of train windows, 0.1 % of calib, 0.3 % of test and
+  absent from val_es. Results on one split should not be assumed to hold for another.
+- **Quality flags are rare.** On the test split, 6 of 157,924 windows (0.004 %) have an implied
+  speed above the cleaning limit (`flag_jump`). None have a reported SOG that disagrees with the
+  positions (`flag_speed_mismatch`). The source is `reports/results/flags.json`.
+- **Ship type is self-reported.** The `Ship type` text is taken from the transmitting ship. We have
+  not checked it against any register. `Undefined` and `Unknown` are placed in `other` together with
+  every other type not in the group list. `other` is 3.0 to 8.1 % of windows in each split.
+- **AIS gaps and interpolation.** Voyages are split at gaps above 10 minutes. Gaps below that are
+  bridged by linear interpolation onto the 1-minute grid. The interpolation error has not been
+  measured (ADR 0005, Consequences). Positions in the data are AIS reports, not ground truth.
+- **Duplicates are common.** 41.3 % of the rows entering cleaning were removed as duplicates
+  (section 4). ADR 0004 reported 27.3 % exact consecutive duplicates on a 1.05 million row slice of
+  one 2026 day. The definitions differ, so the two figures are not directly comparable, and the
+  reason for the gap is not known.
+- **Units and time zone are not verified.** The DMA README gives no units for SOG, COG and ROT. The
+  code treats SOG as knots and COG as degrees (`KN_TO_MS` in `windows.py`). The timestamp is read as
+  UTC (`ingest.py` docstring). Neither is checked against the DMA specification or a known event
+  (research note 01, section 5, item 10). Day boundaries depend on the UTC assumption.
+- **Stationary windows are dropped** (median SOG below 1 kn over the history). The count is not
+  recorded, so the population of stopped vessels cannot be sized from the files.
 - **Windows are not independent** (section 5).
 - **Licence.** The terms are unverified (section 2).
-- **Pilot build.** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty
-  tree (`git_dirty: true`, commit `7cb6942c9fcdf48b097f64c516db3e08a0836285`). None of
-  the numbers in this card come from the pilot.
+- **Pilot build.** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty tree
+  (`git_dirty: true`, commit `7cb6942c9fcdf48b097f64c516db3e08a0836285`). None of the numbers in this
+  card come from the pilot.
 
 ## 8. Intended use
 
@@ -223,14 +230,16 @@ as `CLAUDE.md` section h requires.
 ```bash
 uv sync
 uv run python scripts/download_ais.py --config configs/download.yaml          # daily zips to parquet
-uv run python scripts/build_dataset.py --config configs/data.yaml --period main
+uv run python scripts/build_dataset.py --config configs/data_vessel.yaml --period main
 ```
 
-`configs/download.yaml` covers the full study period, 2024-03-01 to 03-28. The data were
-fetched in two runs: the pilot week (03-01 to 03-07) first, then 03-08 to 03-28 with
-`--dates`. The downloader skips days already in the manifest, so the config alone
-reproduces all 28 days. The build log is
-`data/interim/build_main.log`. The download log is `data/raw/download_main.log`.
+`configs/download.yaml` covers the full study period, 2024-03-01 to 03-28. The data were fetched in
+two runs: the pilot week (03-01 to 03-07) first, then 03-08 to 03-28 with `--dates`. The downloader
+skips days already in the manifest, so the config alone reproduces all 28 days. `configs/data_vessel.yaml`
+gives build `773ce47f2150` (vessel split, ADR 0026). `configs/data.yaml` with the same command gives
+`b8df54efb1b3` (vessel-and-date split, ADR 0008). The build log is `data/interim/build_main.log` and the download log is
+`data/raw/download_main.log`. Neither file was found in the main checkout on 2026-12-14, so their
+location is a placeholder until the logs are located or regenerated.
 
 ## 10. Where each number comes from
 
@@ -239,54 +248,53 @@ Run from the repository root of the main checkout, where the git-ignored data li
 | Numbers | Source | Command |
 |---|---|---|
 | Rows read and kept (ingest), days done | `data/raw/manifest.json` | `python3 -c "import json;d=json.load(open('data/raw/manifest.json'))['days'];print(len(d), sum(v['rows_read'] for v in d.values()), sum(v['rows_kept'] for v in d.values()))"` |
-| Cleaning counts, output rows, voyages | `meta.json` `clean_totals` | `python3 -c "import json;print(json.load(open('data/processed/b8df54efb1b3/main/meta.json'))['clean_totals'])"` |
-| Windows before split, per day | `data/interim/windows/b8df54efb1b3/<day>.json` | `python3 -c "import json,glob;print(sum(json.load(open(f))['windows'] for f in glob.glob('data/interim/windows/b8df54efb1b3/2024-03-*.json')))"` |
-| Split counts, vessels, ship groups, median SOG, CV errors | `meta.json` `splits` | `python3 -c "import json;m=json.load(open('data/processed/b8df54efb1b3/main/meta.json'));[print(k,v['windows'],v['vessels'],v['median_sog0_kn'],v['cv_error_median_m']) for k,v in m['splits'].items()]"` |
+| Cleaning counts, output rows, voyages | `meta.json` `clean_totals` | `python3 -c "import json;print(json.load(open('data/processed/773ce47f2150/main/meta.json'))['clean_totals'])"` |
+| Windows before split, per day, per split | `data/interim/windows/773ce47f2150/<day>.json`, key `labels.main` | `python3 -c "import json,glob;print(sum(json.load(open(f))['windows'] for f in glob.glob('data/interim/windows/773ce47f2150/2024-03-*.json')))"` |
+| Split counts, vessels, ship groups, median SOG, CV errors | `meta.json` `splits` | `python3 -c "import json;m=json.load(open('data/processed/773ce47f2150/main/meta.json'));[print(k,v['windows'],v['vessels'],v['median_sog0_kn'],v['cv_error_median_m']) for k,v in m['splits'].items()]"` |
+| Quality flag counts and rates (test) | `reports/results/flags.json` | `cat reports/results/flags.json` |
 | Shared vessels, first and last t0, ship-group shares, hash check | split `.npz` files (read-only) | see the command below |
 
-The last row is one read-only command. It loads each split file, prints the window and
-vessel counts, the first and last `t0` (UTC), the ship-group shares, the number of MMSIs
-shared between each pair of splits, and the number of vessels whose hash does not match
-their split. Run it after `uv sync`, with `D` set to the main checkout's data directory:
+The last row is one read-only command. It loads each split file, prints the window and vessel counts,
+the first and last `t0` (UTC), the ship-group shares, the number of MMSIs shared between each pair of
+splits, and the number of vessels whose hash does not match their split under `vessel_split`. Run it
+after `uv sync`, with `D` set to the main checkout's data directory:
 
 ```bash
-D=/home/user/maritime-trajectory-prediction/data/processed/b8df54efb1b3/main
+D=/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main
 uv run python -c "
 import numpy as np
-from aistraj.data.splits import vessel_group, calibration_half
+from aistraj.data.splits import vessel_split
 D='$D'
+shares=(0.70,0.05,0.10,0.15)
 names=['train','val_es','calib','test']
 sets={}; bad=0
 for s in names:
     z=np.load(f'{D}/{s}.npz', allow_pickle=False)
     m=z['mmsi']; t=z['t0']; g=z['ship_group']
     sets[s]=set(np.unique(m).tolist())
-    for v in sets[s]:
-        grp=vessel_group(v)
-        ok = grp==s if s in ('train','test') else (grp=='val' and calibration_half(v)==s)
-        bad += (not ok)
+    bad += sum(vessel_split(v,shares)!=s for v in sets[s])
     print(s, len(m), len(sets[s]), np.datetime64(int(t.min()),'ns'), np.datetime64(int(t.max()),'ns'))
     u,c=np.unique(g,return_counts=True)
     print('  ', {str(k):round(int(n)/len(m),4) for k,n in zip(u,c)})
 for i,a in enumerate(names):
     for b in names[i+1:]: print('shared',a,b,len(sets[a]&sets[b]))
-print('vessels hashing to wrong split:', bad)
+print('vessels hashing to a different split:', bad)
 "
 ```
 
-Its output on 2026-12-13 matched the split table in section 5 and the ship-group table
-in section 6.1 (for example, train 475,991 windows and 1,440 vessels; zero shared
-vessels in all six pairs; zero vessels hashing to the wrong split).
+Its output on 2026-12-14 for build `773ce47f2150` gave train 800,052 windows and 1,808 vessels, val_es
+47,085 and 106, calib 108,553 and 237, and test 157,924 and 417. Every split's first and last `t0`
+is 2024-03-01 00:29 and 2024-03-28 23:29. Zero vessels are shared across the six pairs, and zero
+vessels hash to a different split. These counts match section 5 and `meta.json`.
 
-Derived percentages (for example, 41.3 % duplicates = 68,760,094 / 166,310,138) are
-arithmetic on the counts above.
+Derived percentages (for example, 41.3 % duplicates = 68,760,094 / 166,310,138) are arithmetic on the
+counts above.
 
 ## 11. Open items
 
 - Read the DMA conditions-of-use text and fill in section 2 (placeholder).
-- Record the number of windows dropped by the 1 kn stationary filter (placeholder,
-  section 4).
+- Record the number of windows dropped by the 1 kn stationary filter (placeholder, section 4).
 - Record the date-override command used for the main download (placeholder, section 9).
 - Measure the interpolation error on held-out fixes (ADR 0005).
-- Check the timestamp time zone and the SOG and COG units against a known event
-  (research note 01, section 5).
+- Check the timestamp time zone and the SOG and COG units against a known event (research note 01,
+  section 5).

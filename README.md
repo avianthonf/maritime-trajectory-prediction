@@ -8,57 +8,80 @@ data.
 
 The project forecasts vessel positions 10, 20 and 30 minutes ahead. The data are one month
 of Class A AIS position reports (March 2024) from a box south of Denmark, covering the
-Kattegat and the Øresund (lat 55.0 to 58.0 N, lon 10.3 to 13.0 E). Three deep sequence
-models are compared: a GRU encoder-decoder, an LSTM encoder-decoder and a non-autoregressive
-Transformer. They are compared with four simple references: stay still, constant velocity
-(CV), constant turn rate (CTRV) and a Kalman filter. Split conformal calibration turns each
-model's forecast into 50% and 90% regions. On the test split, the three deep models have a
-lower mean error than CV at all three horizons (paired 95% CIs exclude zero). Their 90%
-regions cover 88.7% to 90.6% of test windows. CV covers 84.0% to 86.0%.
+Kattegat and the Øresund (lat 55.0 to 58.0 N, lon 10.3 to 13.0 E). Five deep sequence
+models are compared: a GRU encoder-decoder, an LSTM encoder-decoder, a non-autoregressive
+Transformer, a temporal convolutional network (TCN) and a GRU with a mixture-density head
+(GRU+MDN). A three-seed GRU+MDN ensemble is the main deep forecast. The models are compared
+with four simple references: stay still, constant velocity (CV), constant turn rate (CTRV) and a
+Kalman filter. Split conformal calibration turns each forecast into 50% and 90% regions.
+
+On the test split (157,924 windows from 417 vessels), every deep model and the ensemble has a
+lower mean error than CV at all three horizons, and the paired 95% CIs exclude zero. The
+ensemble's mean error is 11.6%, 14.1% and 16.0% lower than CV's at +10, +20 and +30 min. CV has
+the lower median error at +10 and +20 min, and the ensemble has the lower median at +30 min. On
+straight tracks CV has the lower median at all three horizons. A past-only gate that sends
+straight tracks to CV does not close this gap (ADR 0035). The 90% conformal regions of the deep
+models and the ensemble cover 89.5% to 90.8% of test windows, against a nominal 90%.
 
 ## Headline results
 
-Source: [`reports/RESULTS.md`](reports/RESULTS.md). Errors are haversine displacement errors in
-metres on the test split. The mean is shown with its 95% CI from a vessel-cluster bootstrap
-(1000 resamples). The CI is a percentile interval (ADR 0013).
+Source: [`reports/RESULTS.md`](reports/RESULTS.md) (evaluation `configs/eval_vessel_v5.yaml`). Errors are
+haversine displacement errors in metres on the test split. The mean and median are shown with
+95% CIs from a vessel-cluster bootstrap (1000 resamples). The CI is a percentile interval
+(ADR 0013). Values are from `reports/results/bootstrap.csv`.
 
 | Model | +10 min mean [95% CI] | +10 min median [95% CI] | +20 min mean [95% CI] | +20 min median [95% CI] | +30 min mean [95% CI] | +30 min median [95% CI] |
 |---|---|---|---|---|---|---|
-| `stay_still` | 2,648 [2,397, 2,911] | 2,915 [2,511, 3,202] | 5,153 [4,643, 5,695] | 5,618 [4,706, 6,318] | 7,522 [6,716, 8,381] | 8,196 [6,847, 9,375] |
-| `cv` | 418 [323, 523] | 101 [86, 125] | 1,252 [973, 1,569] | 370 [304, 499] | 2,262 [1,812, 2,784] | 820 [652, 1,103] |
-| `ctrv` | 519 [409, 643] | 153 [131, 189] | 1,562 [1,298, 1,875] | 604 [504, 786] | 2,723 [2,354, 3,124] | 1,294 [1,090, 1,579] |
-| `kalman` | 444 [345, 556] | 120 [104, 148] | 1,289 [1,005, 1,612] | 415 [340, 546] | 2,305 [1,853, 2,836] | 884 [718, 1,157] |
-| `gru` | 350 [283, 421] | 114 [99, 138] | 932 [800, 1,067] | 366 [316, 431] | 1,602 [1,425, 1,781] | 724 [637, 816] |
-| `lstm` | 345 [283, 411] | 115 [99, 137] | 931 [799, 1,065] | 365 [319, 424] | 1,589 [1,412, 1,766] | 706 [628, 798] |
-| `transformer` | 354 [288, 422] | 113 [95, 140] | 946 [818, 1,081] | 366 [314, 434] | 1,615 [1,441, 1,803] | 716 [625, 808] |
+| `stay_still` | 2,899 [2,720, 3,100] | 3,138 [2,989, 3,294] | 5,683 [5,316, 6,081] | 6,189 [5,872, 6,509] | 8,371 [7,840, 8,974] | 9,167 [8,669, 9,658] |
+| `cv` | 347 [292, 410] | 96 [90, 104] | 1,048 [897, 1,221] | 335 [307, 371] | 1,963 [1,705, 2,248] | 739 [669, 838] |
+| `ctrv` | 446 [382, 523] | 146 [137, 159] | 1,416 [1,257, 1,605] | 566 [523, 622] | 2,631 [2,393, 2,920] | 1,256 [1,160, 1,375] |
+| `kalman` | 369 [313, 435] | 110 [103, 119] | 1,084 [930, 1,260] | 367 [338, 408] | 2,009 [1,748, 2,300] | 792 [717, 896] |
+| `gru` | 315 [273, 365] | 109 [102, 118] | 921 [822, 1,033] | 346 [320, 381] | 1,684 [1,538, 1,845] | 718 [660, 800] |
+| `lstm` | 315 [274, 364] | 107 [99, 115] | 921 [824, 1,031] | 342 [317, 376] | 1,681 [1,536, 1,846] | 708 [651, 784] |
+| `transformer` | 318 [275, 367] | 102 [94, 111] | 934 [832, 1,045] | 344 [318, 380] | 1,712 [1,561, 1,879] | 723 [664, 810] |
+| `tcn` | 307 [267, 356] | 105 [98, 115] | 900 [806, 1,006] | 350 [323, 385] | 1,662 [1,526, 1,821] | 733 [672, 811] |
+| `gru_mdn` (seed 0) | 312 [271, 360] | 107 [99, 116] | 918 [817, 1,029] | 344 [318, 377] | 1,680 [1,533, 1,847] | 712 [652, 790] |
+| `ensemble` (3 GRU+MDN seeds) | 306 [266, 352] | 105 [98, 113] | 900 [805, 1,009] | 342 [316, 377] | 1,648 [1,505, 1,800] | 707 [649, 787] |
 
-90% conformal coverage on the test split, at the same horizons (nominal 90%):
+90% conformal coverage on the test split, at the same horizons (nominal 90%), from
+`reports/results/coverage.csv`:
 
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
-| `cv` | 84.5% | 84.0% | 86.0% |
-| `gru` | 88.7% | 89.3% | 90.1% |
-| `lstm` | 89.2% | 89.3% | 90.3% |
-| `transformer` | 88.8% | 89.5% | 90.6% |
+| `cv` | 90.0% | 89.4% | 89.7% |
+| `gru` | 90.0% | 90.3% | 89.9% |
+| `lstm` | 90.6% | 90.7% | 90.6% |
+| `transformer` | 90.2% | 90.8% | 90.6% |
+| `tcn` | 89.7% | 89.9% | 90.3% |
+| `gru_mdn` (seed 0) | 89.6% | 89.8% | 89.5% |
+| `ensemble` | 89.7% | 90.1% | 89.8% |
 
-Test split: 37,099 windows from 175 vessels, dated 2024-03-23 to 2024-03-28. Calibration split:
-15,558 windows from 78 vessels, dated 2024-03-19 to 2024-03-22. Splits are by vessel (a hash
-of the MMSI) and by date. No vessel appears in two splits. See
-[`docs/data_card.md`](docs/data_card.md) and ADR 0008.
+Test split: 157,924 windows from 417 vessels, covering 1 to 28 March 2024. Calibration split:
+108,553 windows from 237 vessels. Train has 800,052 windows from 1,808 vessels, and early
+stopping (`val_es`) has 47,085 windows from 106 vessels. The split is by vessel only: a hash of
+the MMSI puts each vessel in one split (ADR 0026). No vessel appears in two splits. The earlier
+vessel-and-date split (ADR 0008) is kept as an option. See [`docs/data_card.md`](docs/data_card.md).
 
-Not every sanity check in `reports/RESULTS.md` passes. The conformal coverage check (within
-5 points of nominal) fails for CV, CTRV and the Kalman filter. See Limitations below.
+All four sanity checks in `reports/results/sanity.json` pass. They are: baselines beat stay still;
+error grows with the horizon; conformal coverage is within 5 points of nominal; no vessel is
+shared between splits. See Limitations below for what the results do not show.
 
 ## Hero figure
 
-![Mean displacement error at +10, +20 and +30 minutes for all seven models, with 95% bootstrap bands](reports/figures/error_vs_horizon.png)
+![Mean displacement error at +10, +20 and +30 minutes for the models in the main evaluation, with 95% bootstrap bands](reports/figures/error_vs_horizon.png)
 
-Mean displacement error at +10, +20 and +30 minutes for all seven models, with 95% bootstrap
-bands (made by `scripts/make_figures.py`).
+Mean displacement error at +10, +20 and +30 minutes, with 95% bootstrap bands (made by
+`scripts/make_figures.py`; see [`reports/figures/README.md`](reports/figures/README.md)).
 
 A single voyage with every model's forecast is animated in
 [`reports/figures/case_voyage.gif`](reports/figures/case_voyage.gif). The full list of figures
 is in [`reports/figures/README.md`](reports/figures/README.md).
+
+Interactive views (open the HTML files in a browser; the 3D view loads plotly from a CDN):
+
+- [`reports/maps/cases.html`](reports/maps/cases.html): the case panels on a map.
+- [`reports/maps/trajectory_3d.html`](reports/maps/trajectory_3d.html): a 3D space-time view of four cases.
+- [`reports/maps/trips.html`](reports/maps/trips.html): an animated map of one busy test period.
 
 ## Quickstart (CPU, about 10 seconds on the sample)
 
@@ -114,42 +137,38 @@ uv run pre-commit run --all-files  # the pre-commit hooks
 ## Full pipeline
 
 The pipeline needs the DMA archive for March 2024 (28 daily zip files). The download step
-is resumable. Commands are listed in the order they run. Replace `<hash>` with the config hash
-of the data build. The committed configs give `b8df54efb1b3`.
+is resumable. Commands are listed in the order they run. The vessel-only build
+(`configs/data_vessel.yaml`, ADR 0026) gives the build hash `773ce47f2150`, and the
+results use that build. The earlier vessel-and-date build (`configs/data.yaml`) gives
+`b8df54efb1b3`.
 
 | Step | Command | Time (measured or given) |
 |---|---|---|
 | 1. Download and ingest the daily archives | `uv run python scripts/download_ais.py --config configs/download.yaml` | Depends on the network. Not timed here. |
-| 2. Build the split windows | `uv run python scripts/build_dataset.py --period main` | About 5 min after the download (project brief) |
-| 3. Fit the Kalman noise terms on train | `uv run python scripts/fit_kalman.py --train data/processed/<hash>/main/train.npz --out runs/kalman/kalman.json` | Not timed here |
-| 4. Train each deep model | `uv run python scripts/train.py --config configs/models/gru.yaml --data-dir data/processed/<hash>/main --set name=main_gru --set threads=2` | About 8 to 10 min per epoch per model on 2 threads (project brief). A run stops after 5 epochs without improvement in validation ADE, or at 30 epochs. |
-| 4b. Other models | Same as step 4 with `configs/models/lstm.yaml` (`name=main_lstm`) and `configs/models/transformer.yaml` (`name=main_transformer`) | As step 4 |
-| 5. Evaluate all models on test | `uv run python scripts/evaluate.py --config configs/eval.yaml --set data_dir=data/processed/<hash>/main` | About 28 min (project brief) |
+| 2. Build the split windows | `uv run python scripts/build_dataset.py --config configs/data_vessel.yaml --period main` | About 5 min after the download (project brief) |
+| 3. Fit the Kalman noise terms on train | `uv run python scripts/fit_kalman.py --train data/processed/773ce47f2150/main/train.npz --out runs/kalman/kalman.json` | Not timed here |
+| 4. Train each deep model (CPU) | `uv run python scripts/train.py --config configs/models/gru.yaml --data-dir data/processed/773ce47f2150/main --set name=main_gru --set threads=2` | About 8 to 10 min per epoch per model on 2 threads (project brief). A run stops after 5 epochs without improvement in validation ADE, or at 30 epochs. |
+| 4b. Other models | Same as step 4 with `configs/models/lstm.yaml` (`name=main_lstm`), `configs/models/transformer.yaml` (`name=main_transformer`), `configs/models/tcn.yaml` and `configs/models/gru_mdn.yaml` | As step 4 |
+| 5. Evaluate all models on test | `uv run python scripts/evaluate.py --config configs/eval_vessel_v5.yaml` | Not timed here |
 | 6. Write the results tables | `uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md` | Not timed here |
-| 7. Make the figures | `OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results reports/results --runs runs --data-dir data/processed/<hash>/main --out reports/figures --no-map` | Not timed here |
+| 7. Make the figures | `OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_vessel_v5 --runs runs --data-dir data/processed/773ce47f2150/main --out runs/figs_v5 --map-out runs/figs_v5/maps/cases.html --case-studies --skill --density --spatial --space-time --space-time-out runs/figs_v5/maps/trajectory_3d.html --trips --trips-out runs/figs_v5/maps/trips.html --model-runs runs/v_gru_s0 runs/v_lstm_s0 runs/v_transformer_s0 runs/v_tcn_s0 runs/v_gru_mdn_s0` | Not timed here |
 
 Notes on the pipeline:
 
-- `configs/eval.yaml` lists only the four baselines. The three deep-model entries are
-  commented out in that file. Enable them, with `run_dir` set to `runs/main_gru`,
-  `runs/main_lstm` and `runs/main_transformer`, before step 5.
-- The committed tables in `reports/results/` are a copy of the main evaluation run
-  (`runs/eval_main_v2`, not committed). `make_figures.py` reads the run folder because the
-  case figures also need the per-window errors, which are too large to commit.
+- The converged models behind the results were trained on Modal T4 GPUs. `scripts/modal_train.py`
+  runs `scripts/train.py` on a Modal GPU, with checkpoints on a Modal Volume (ADR 0032). Seeds 0,
+  1 and 2 were trained for GRU, LSTM, Transformer, TCN and GRU+MDN. The cost is in
+  `docs/modal_costs.md`. Step 4 is the CPU route for a short run.
+- `configs/eval_vessel_v5.yaml` names the run folders `runs/v_*` that step 4 (or the Modal runs)
+  write. Those folders are not committed. The committed tables in `reports/results/` are the
+  outputs of that evaluation and of the other configs listed below.
+- Other evaluation configs: `configs/eval_vessel_v5_seeds.yaml` (the per-seed results in
+  `reports/results/seeds/`), `configs/eval_ablations_v2.yaml` (the v2 ablations in
+  `reports/results/ablations_v2/`). The past-only gate is run with `scripts/hybrid_gate.py`, which
+  takes the three GRU+MDN seed folders (results in `reports/results/hybrid/`).
 - Steps 2 and 4 are resumable. A re-run skips finished days, finished periods and finished runs.
-- Run-by-run results for the ablations (`configs/ablations/`) are produced by
-  `scripts/run_ablations.py`. They are not in `reports/RESULTS.md`.
-
-### Demo app
-
-```bash
-uv run streamlit run app/streamlit_app.py --server.headless true --server.port 8599
-```
-
-Open <http://localhost:8599/>. The app needs a processed `test.npz`, from step 2, or the
-quickstart sample from `make quickstart`. It shows the quickstart GRU in `runs/quickstart/` by
-default. Set `AISTRAJ_RUNS` to an empty string for the four baselines only. See
-[`app/README.md`](app/README.md) for the environment variables.
+- The ablation configs are in `configs/ablations/` and `configs/sweeps/`. The summary is in
+  `reports/RESULTS.md` and `reports/results/ablations_v2/`.
 
 ## Syllabus mapping
 
@@ -161,7 +180,7 @@ default. Set `AISTRAJ_RUNS` to an empty string for the four baselines only. See
 | Module 2 | Adam and AdamW | `src/aistraj/train/loop.py` (`torch.optim.AdamW`, with linear warm-up then cosine decay) |
 | Module 2 | Initialisation, including the zero-init residual head | `src/aistraj/models/seq2seq.py` (`_init_weights`: the mean rows start at zero, so the untrained model predicts constant velocity); `src/aistraj/models/transformer.py` (`_init_weights`, same rule for the head) |
 | Module 3 | Transformer encoder-decoder with an attention map | `src/aistraj/models/transformer.py` (`TransformerForecaster`, `return_attention`); `src/aistraj/viz/figures.py` (`attention_map`); figure `reports/figures/attention_map.png` |
-| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Results: [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md) (fine-tuned 2,886 m vs scratch 3,231 m vs CV 4,515 m mean error at +30 min, 8 passenger test vessels). |
+| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Results (older build `b8df54efb1b3`): [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md) (fine-tuned 2,886 m vs scratch 3,231 m vs CV 4,515 m mean error at +30 min, 8 passenger test vessels). |
 | Module 4 | GRU and LSTM seq2seq | `src/aistraj/models/seq2seq.py` (`RNNSeq2Seq`, with `cell="gru"` or `cell="lstm"`); `configs/models/gru.yaml`, `configs/models/lstm.yaml`; ADR [0010](docs/decisions/0010-deep-models.md) |
 | Module 4 | Teacher forcing schedule | `src/aistraj/train/loop.py` (`teacher_forcing_ratio`: linear decay from `tf_start` to 0 over `tf_decay_epochs`); `src/aistraj/models/seq2seq.py` (teacher forcing per sample and step). The code default is `tf_start: 0.5`. The model configs set `tf_start: 0.0`, a free-running decoder. The comment in `configs/models/gru.yaml` says teacher forcing hurt with the robust loss (ADR [0021](docs/decisions/0021-robust-mean-loss.md)). |
 
@@ -175,23 +194,27 @@ default. Set `AISTRAJ_RUNS` to an empty string for the four baselines only. See
 | `tests/` | pytest tests. Slow tests carry the `slow` marker. |
 | `data/sample/` | Tiny committed sample used by the tests. All other data is git-ignored. |
 | `app/` | Streamlit demo |
-| `reports/` | `report.md` and `report.pdf` (the written report), `slides.md` (Marp deck), `RESULTS.md`, `results/` (CSVs, including `ablations/` and `transfer/`) and `figures/` |
+| `reports/` | `report.md` and `report.pdf` (the written report), `slides.md` (Marp deck), `RESULTS.md`, `results/` (CSVs, including `seeds/`, `ablations/`, `ablations_v2/`, `hybrid/` and `transfer/`), `figures/` and `maps/` (interactive HTML) |
 | `docs/` | `data_card.md`, `environment.md`, `gpu.md`, `escalations.md`, `research/`, `decisions/` (ADRs) |
 
 ## Limitations
 
-- **Conformal coverage on CV, CTRV and the Kalman filter is off by more than 5 points.** The
-  90% coverage of CV is 84.0% to 86.0%. The sanity check's maximum deviation is 6.00 points
-  for CV, 5.36 for CTRV and 5.48 for the Kalman filter. The deep models stay within 3.5 points.
-  The cause is a shift between the calibration days (2024-03-19 to 03-22) and the test
-  days (2024-03-23 to 03-28): the mean CV error at +10 min is about 283 m on the calibration
-  split and 418 m on the test split, so thresholds fitted on calibration are too tight on test.
-- **0.4% of test windows have a reported speed near zero while the vessel was moving.**
-  148 of 37,099 test windows have a reported SOG under 1 kn at the anchor, while the vessel moved
-  faster than 5 kn over the preceding 5 minutes (`reports/figures/README.md`). These windows
-  are kept in the results. Their effect on the error figures has not been separated out.
-- **Short, CPU-only training.** The GRU and LSTM trained for 5 epochs and the Transformer for 4
-  (from each run's `metrics.csv`). Longer training may change the deep-model results.
+- **The test is on the same month.** The split is by vessel only (ADR 0026), so the test
+  vessels share all 28 days with the training vessels. The results do not test how the models
+  generalise to a later month. That test is planned.
+- **Median gap on straight tracks.** On straight segments CV has the lower median error at
+  +10, +20 and +30 min (73 against 81 m at +10 min for the ensemble). The mean is also lower
+  for CV at +20 and +30 min. The past-only gate does not close the gap (ADR 0035). See
+  [`reports/RESULTS.md`](reports/RESULTS.md).
+- **Windows with a near-zero reported speed.** 323 of 157,924 test windows (0.20%) have a reported
+  SOG under 1 kn at the anchor, while the vessel moved faster than 5 kn over the preceding 5
+  minutes (`reports/figures/README.md`). These windows are kept in the results.
+- **Quality flags are rare.** Six test windows (0.004%) fail the implied-speed check, and none fail
+  the SOG check (`reports/results/flags.json`). The unflagged subset moves each mean by at most 1 m
+  (`reports/results/summary_unflagged.csv`).
+- **Three seeds per model.** The seed spread is small next to the gap to CV, but three seeds give
+  no formal test of the differences between the deep models. The ablations use three seeds per arm
+  and no intervals.
 - **One region and one month.** The data cover the Kattegat and Øresund box in March 2024, for
   Class A vessels only. Results may not hold for other waters, seasons or vessel classes.
   The DMA terms of use have not been read (see `docs/data_card.md`, section 2).
@@ -201,11 +224,14 @@ default. Set `AISTRAJ_RUNS` to an empty string for the four baselines only. See
 ## Documents
 
 - [`reports/RESULTS.md`](reports/RESULTS.md): all result tables, the paired differences from CV,
-  coverage, breakdowns by ship group, speed band and manoeuvre, and the sanity checks.
+  coverage, breakdowns by ship group, speed band, manoeuvre and density, the robust summaries, the
+  seed, ablation and past-only gate sections, and the sanity checks.
 - [`reports/report.md`](reports/report.md): the written report. The PDF build is [`reports/report.pdf`](reports/report.pdf).
 - [`reports/slides.md`](reports/slides.md): the presentation deck (Marp).
-- [`reports/results/ablations/RESULTS.md`](reports/results/ablations/RESULTS.md): ablation results (history length, static features, loss, uncertainty method).
+- [`reports/results/ablations_v2/`](reports/results/ablations_v2/): the final ablations, three seeds per arm (history length, static features, loss). Summary in `reports/RESULTS.md`.
+- [`reports/results/ablations/RESULTS.md`](reports/results/ablations/RESULTS.md): the earlier ablations at reduced scale (history length, static features, loss, uncertainty method).
+- [`reports/results/hybrid/`](reports/results/hybrid/) and [ADR 0035](docs/decisions/0035-past-only-cv-gate.md): the past-only CV gate, a negative result.
 - [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md): transfer learning results.
-- [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0025).
+- [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0035).
 - [`docs/data_card.md`](docs/data_card.md): data source, processing, splits and counts.
 - [`docs/environment.md`](docs/environment.md): measured compute environment and sizing budgets.
