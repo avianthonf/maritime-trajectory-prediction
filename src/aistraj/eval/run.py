@@ -29,6 +29,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import torch
+from scipy.stats import trim_mean
 
 from aistraj.data.windows import load_windows_npz
 from aistraj.eval.bootstrap import cluster_bootstrap_ci, paired_difference_ci
@@ -92,6 +93,7 @@ DEFAULTS: dict[str, Any] = {
     "aci_gamma": 0.005,  # step size of the online miscoverage update (Gibbs and Candes 2021)
     "density_breakdown": False,  # breakdown_density.csv from density_test.parquet (ADR 0030)
     "flag_variants": False,  # summary_unflagged.csv and flags.json (ADR 0027)
+    "robust_summary": False,  # summary_robust.csv: quantiles and trimmed mean of the error
     "energy_samples": 100,
     "threads": 2,
 }
@@ -205,6 +207,49 @@ def load_density(data_dir: Path, windows: Mapping[str, np.ndarray]) -> np.ndarra
 
 
 FLAG_NAMES = ("flag_jump", "flag_speed_mismatch", "flagged")  # ADR 0027
+ROBUST_TRIM = 0.05  # each tail of the errors is cut by this share for the trimmed mean
+ROBUST_HORIZONS = (10, 20, 30)  # the columns of per_window_errors, in minutes
+
+
+def robust_stats(err) -> dict[str, float]:
+    """Count, mean, median, p90, p95, p99 and the trimmed mean of 1-D errors in metres.
+
+    The trimmed mean drops ``int(ROBUST_TRIM * n)`` of the smallest and of the largest errors
+    (``scipy.stats.trim_mean``) before averaging. The quantiles use numpy's default linear
+    interpolation.
+    """
+    x = np.asarray(err, dtype=np.float64)
+    return {
+        "n": int(x.size),
+        "mean": float(x.mean()),
+        "median": float(np.median(x)),
+        "p90": float(np.percentile(x, 90)),
+        "p95": float(np.percentile(x, 95)),
+        "p99": float(np.percentile(x, 99)),
+        "trimmed_mean_5pct": float(trim_mean(x, ROBUST_TRIM)),
+    }
+
+
+def robust_rows(per_window: Mapping[str, np.ndarray], flagged: np.ndarray) -> list[dict[str, Any]]:
+    """Robust error statistics per model and horizon, on all windows and on unflagged ones.
+
+    ``per_window[name]`` is [N, 3] with the errors at 10, 20 and 30 minutes, and ``flagged``
+    is the [N] quality flag of each window (ADR 0027).
+    """
+    flagged = np.asarray(flagged, dtype=bool)
+    rows: list[dict[str, Any]] = []
+    for name, err in per_window.items():
+        for j, horizon in enumerate(ROBUST_HORIZONS):
+            for subset, keep in (("all", np.ones_like(flagged)), ("unflagged", ~flagged)):
+                rows.append(
+                    {
+                        "model": name,
+                        "horizon": horizon,
+                        "subset": subset,
+                        **robust_stats(err[keep, j]),
+                    }
+                )
+    return rows
 
 
 def take_windows(arrays: Mapping[str, np.ndarray], keep: np.ndarray) -> dict[str, Any]:
@@ -939,6 +984,9 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     )
     pd.DataFrame(boot).to_csv(out_dir / "bootstrap.csv", index=False)
     bootstrap_s = round(time.perf_counter() - t_boot, 3)
+    if cfg["robust_summary"]:
+        robust = robust_rows(per_window, np.asarray(test["flagged"], dtype=bool))
+        pd.DataFrame(robust).to_csv(out_dir / "summary_robust.csv", index=False)
 
     split_mmsi = {
         "train": split_vessels(data_dir / "train.npz"),

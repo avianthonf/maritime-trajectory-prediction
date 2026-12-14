@@ -628,3 +628,69 @@ def test_flags_json_counts_and_rates(evaluated_flags) -> None:
     assert flags["flag_speed_mismatch"]["rate"] == pytest.approx(
         int((np.arange(n) % 9 == 0).sum()) / n
     )
+
+
+def test_robust_stats_match_numpy_and_a_hand_example() -> None:
+    rng = np.random.default_rng(3)
+    x = rng.gamma(2.0, 100.0, size=1000)
+    stats = run.robust_stats(x)
+    assert stats["n"] == 1000
+    assert stats["mean"] == pytest.approx(x.mean())
+    assert stats["median"] == pytest.approx(np.median(x))
+    for key, q in (("p90", 90), ("p95", 95), ("p99", 99)):
+        assert stats[key] == pytest.approx(np.percentile(x, q))
+    # int(0.05 * 1000) = 50 values are cut from each tail.
+    s = np.sort(x)
+    assert stats["trimmed_mean_5pct"] == pytest.approx(s[50:-50].mean())
+    # Hand example: 20 values, so one is cut from each end: the mean of 2..19 is 10.5.
+    small = run.robust_stats(np.arange(1.0, 21.0))
+    assert small["trimmed_mean_5pct"] == pytest.approx(10.5)
+    assert small["median"] == pytest.approx(10.5) and small["p90"] == pytest.approx(18.1)
+
+
+@pytest.fixture(scope="module")
+def evaluated_robust(tmp_path_factory) -> dict:
+    root = tmp_path_factory.mktemp("eval_robust")
+    data = _write_splits(root)
+    flagged = _flag_test_split(data)
+    cfg = _config(root, data)
+    cfg["robust_summary"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "flagged": flagged}
+
+
+def test_summary_robust_matches_per_window_errors(evaluated_robust) -> None:
+    out = evaluated_robust["out"]
+    flagged = evaluated_robust["flagged"]
+    frame = pd.read_csv(out / "summary_robust.csv")
+    assert list(frame.columns) == [
+        "model",
+        "horizon",
+        "subset",
+        "n",
+        "mean",
+        "median",
+        "p90",
+        "p95",
+        "p99",
+        "trimmed_mean_5pct",
+    ]
+    assert len(frame) == len(BASELINE_MODELS) * 3 * 2
+    assert set(frame["subset"]) == {"all", "unflagged"}
+    errors = np.load(out / "per_window_errors.npz")
+    for model in BASELINE_MODELS:
+        name = model["name"]
+        for j, horizon in enumerate((10, 20, 30)):
+            for subset, keep in (("all", np.ones_like(flagged)), ("unflagged", ~flagged)):
+                row = frame[
+                    (frame["model"] == name)
+                    & (frame["horizon"] == horizon)
+                    & (frame["subset"] == subset)
+                ].iloc[0]
+                x = errors[name][keep, j]
+                assert row["n"] == x.size
+                assert row["p95"] == pytest.approx(np.percentile(x, 95))
+                assert row["median"] == pytest.approx(np.median(x))
+                assert row["trimmed_mean_5pct"] == pytest.approx(
+                    run.robust_stats(x)["trimmed_mean_5pct"]
+                )
