@@ -84,3 +84,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0028 | [TCN encoder and mixture density head](0028-tcn-and-mixture-head.md) | Accepted |
 | 0029 | [Conditional coverage, Mondrian conformal and delayed adaptive conformal](0029-conditional-coverage.md) | Accepted |
 | 0030 | [Traffic density: neighbouring vessels around each window anchor](0030-traffic-density.md) | Accepted |
+| 0031 | [Evaluation extensions: density, unflagged subset, robust summary, skill against a reference](0031-evaluation-extensions.md) | Accepted |

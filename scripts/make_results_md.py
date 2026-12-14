@@ -212,6 +212,169 @@ def sanity_section(sanity: dict) -> str:
     return "\n".join(out)
 
 
+def density_section(results: Path) -> str | None:
+    """Breakdown by density bin (ADR 0030). Skipped when breakdown_density.csv is absent."""
+    path = results / "breakdown_density.csv"
+    if not path.exists():
+        return None
+    return breakdown_table(path, "density bin", "density_bin")
+
+
+def unflagged_section(results: Path) -> str | None:
+    """Flag rates, and the unflagged subset next to the full test set (ADR 0027)."""
+    if not (results / "summary_unflagged.csv").exists() or not (results / "flags.json").exists():
+        return None
+    flags = json.loads((results / "flags.json").read_text(encoding="utf-8"))
+    out = ["## Quality flags and the unflagged subset", ""]
+    out.append(
+        f"Test windows: {flags['n_test_windows']:,}; unflagged: {flags['n_unflagged_windows']:,}. "
+        "The conformal radii are the same for both, fitted on the full calib split."
+    )
+    out.append("")
+    labels = (
+        ("flag_jump", "implied speed above the cleaning limit"),
+        ("flag_speed_mismatch", "reported SOG disagrees with positions"),
+        ("flagged", "either flag"),
+    )
+    rows = [[label, f"{flags[key]['count']:,}", _pct(flags[key]["rate"])] for key, label in labels]
+    out.append(_table(["Flag", "Windows", "Share of test"], rows))
+    out.append("")
+    unflagged = pd.read_csv(results / "summary_unflagged.csv")
+    full = pd.read_csv(results / "summary.csv")
+    rows = []
+    for _, r in unflagged[unflagged["horizon"].astype(str).isin(HORIZONS)].iterrows():
+        base = full[
+            (full["model"] == r["model"]) & (full["horizon"].astype(str) == str(r["horizon"]))
+        ].iloc[0]
+        rows.append(
+            [
+                f"`{r['model']}`",
+                f"+{r['horizon']}",
+                _f(base["mean_err_m"]),
+                _f(r["mean_err_m"]),
+                _f(base["median_err_m"]),
+                _f(r["median_err_m"]),
+                _pct(r["coverage_90"]),
+            ]
+        )
+    out.append(
+        _table(
+            [
+                "Model",
+                "Horizon",
+                "Mean m (all)",
+                "Mean m (unflagged)",
+                "Median m (all)",
+                "Median m (unflagged)",
+                "Conformal 90% coverage (unflagged)",
+            ],
+            rows,
+        )
+    )
+    out.append("")
+    return "\n".join(out)
+
+
+def robust_section(results: Path) -> str | None:
+    """Quantiles and trimmed mean of the displacement error (summary_robust.csv)."""
+    path = results / "summary_robust.csv"
+    if not path.exists():
+        return None
+    df = pd.read_csv(path)
+    out = ["## Robust error summary", ""]
+    out.append(
+        "Displacement error in metres at each horizon. `all` is every test window; `unflagged` "
+        "drops the windows with a quality flag. The trimmed mean drops 5 % of the errors from "
+        "each tail."
+    )
+    out.append("")
+    rows = [
+        [
+            f"`{r['model']}`",
+            f"+{r['horizon']}",
+            str(r["subset"]),
+            f"{int(r['n']):,}",
+            _f(r["mean"]),
+            _f(r["median"]),
+            _f(r["p90"]),
+            _f(r["p95"]),
+            _f(r["p99"]),
+            _f(r["trimmed_mean_5pct"]),
+        ]
+        for _, r in df.iterrows()
+    ]
+    out.append(
+        _table(
+            [
+                "Model",
+                "Horizon",
+                "Subset",
+                "Windows",
+                "Mean",
+                "Median",
+                "p90",
+                "p95",
+                "p99",
+                "Trimmed mean",
+            ],
+            rows,
+        )
+    )
+    out.append("")
+    return "\n".join(out)
+
+
+def skill_section(results: Path) -> str | None:
+    """Per-window skill against the reference model, per segment (skill.csv, audit item 9)."""
+    path = results / "skill.csv"
+    if not path.exists():
+        return None
+    df = pd.read_csv(path)
+    if df.empty:
+        return None
+    ref = str(df["reference"].iloc[0])
+    out = [f"## Skill against `{ref}` per segment", ""]
+    out.append(
+        f"Skill per window is 1 - err_model / err_{ref}. Windows where the {ref} error is below "
+        "1 m are dropped, and their count is in the table. `Share better` is the share of windows "
+        f"where the model's error is below the {ref} error. `Median diff` is the median model "
+        f"error minus the median {ref} error. Brackets are 95 % vessel-cluster intervals "
+        "(ADR 0013)."
+    )
+    out.append("")
+    rows = []
+    for _, r in df.iterrows():
+        segment = "all" if r["segment_kind"] == "all" else f"{r['segment_kind']}: {r['segment']}"
+        rows.append(
+            [
+                f"`{r['model']}`",
+                f"+{r['horizon']}",
+                segment,
+                f"{int(r['n_windows']):,} ({int(r['n_dropped_ref_below_1m']):,} dropped)",
+                _f(r["median_skill"], 2),
+                f"{_pct(r['share_better'])} "
+                f"[{_pct(r['share_better_lo'])}, {_pct(r['share_better_hi'])}]",
+                f"{_f(r['median_diff_m'])} [{_f(r['median_diff_lo'])}, {_f(r['median_diff_hi'])}]",
+            ]
+        )
+    out.append(
+        _table(
+            [
+                "Model",
+                "Horizon",
+                "Segment",
+                "Windows",
+                "Median skill",
+                "Share better [95% CI]",
+                "Median diff m [95% CI]",
+            ],
+            rows,
+        )
+    )
+    out.append("")
+    return "\n".join(out)
+
+
 def build(results: Path) -> str:
     meta = json.loads((results / "meta.json").read_text(encoding="utf-8"))
     sanity = json.loads((results / "sanity.json").read_text(encoding="utf-8"))
@@ -227,8 +390,13 @@ def build(results: Path) -> str:
         breakdown_table(results / "breakdown_ship_group.csv", "ship group", "ship_group"),
         breakdown_table(results / "breakdown_speed_band.csv", "speed band (kn)", "speed_band"),
         breakdown_table(results / "breakdown_manoeuvre.csv", "manoeuvre", "manoeuvre"),
-        sanity_section(sanity),
     ]
+    # Optional sections, each present only when its CSV was written (evaluate config keys).
+    for section in (density_section, unflagged_section, robust_section, skill_section):
+        text = section(results)
+        if text:
+            parts.append(text)
+    parts.append(sanity_section(sanity))
     return "\n".join(parts)
 
 

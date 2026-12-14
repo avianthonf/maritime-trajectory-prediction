@@ -98,3 +98,76 @@ def paired_difference_ci(
     if a.shape != b.shape:
         raise ValueError("err_a and err_b must have the same shape")
     return cluster_bootstrap_ci(a - b, clusters, n_boot=n_boot, ci=ci, seed=seed, stat=np.mean)
+
+
+def paired_median_difference_ci(
+    err_a,
+    err_b,
+    clusters,
+    n_boot: int = 1000,
+    ci: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float, float]:
+    """Median of ``err_a`` minus median of ``err_b``, with a vessel-cluster bootstrap CI.
+
+    The draws are those of ``cluster_bootstrap_ci``: vessels are drawn with replacement and
+    every window of a drawn vessel is kept, so a resample can hold a different number of
+    windows from the original. Both models use the same draws, so the difference is paired, as
+    in ``paired_difference_ci``. The median of a resample is taken over its expanded window
+    list, with the same middle-value rule as ``np.median``. A negative estimate means model A
+    has the smaller median error.
+    """
+    a = np.asarray(err_a, dtype=np.float64)
+    b = np.asarray(err_b, dtype=np.float64)
+    if a.ndim != 1 or a.shape != b.shape:
+        raise ValueError("err_a and err_b must be one-dimensional and the same length")
+    if a.size == 0:
+        raise ValueError("no windows to resample")
+    if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
+        raise ValueError("errors must be finite")
+    labels = np.asarray(clusters)
+    if labels.shape != a.shape:
+        raise ValueError("clusters must have the same length as the errors")
+    if not 0.0 < ci < 1.0:
+        raise ValueError("ci must be in (0, 1)")
+    if n_boot < 1:
+        raise ValueError("n_boot must be at least 1")
+
+    uniq, codes = np.unique(labels, return_inverse=True)
+    codes = codes.reshape(-1)
+    n_clusters = len(uniq)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, n_clusters, size=(n_boot, n_clusters))
+    # weights[r, c] is how many times vessel c was drawn in resample r.
+    flat = (np.arange(n_boot)[:, None] * n_clusters + draws).ravel()
+    weights = np.bincount(flat, minlength=n_boot * n_clusters).reshape(n_boot, n_clusters)
+
+    order_a = np.argsort(a, kind="stable")
+    order_b = np.argsort(b, kind="stable")
+    sa, ca = a[order_a], codes[order_a]
+    sb, cb = b[order_b], codes[order_b]
+
+    boots = np.empty(n_boot, dtype=np.float64)
+    for r in range(n_boot):
+        boots[r] = _resampled_median(sa, ca, weights[r]) - _resampled_median(sb, cb, weights[r])
+
+    estimate = float(np.median(a) - np.median(b))
+    alpha = (1.0 - ci) / 2.0
+    lo, hi = np.quantile(boots, [alpha, 1.0 - alpha])
+    return estimate, float(lo), float(hi)
+
+
+def _resampled_median(
+    sorted_vals: np.ndarray, sorted_codes: np.ndarray, weights: np.ndarray
+) -> float:
+    """Median of the expanded resample, given the values sorted and each window's vessel.
+
+    The window at sorted position j appears ``weights[code]`` times in the resample. The
+    cumulative count locates the expanded positions of the middle value(s) without building
+    the expanded array.
+    """
+    cum = np.cumsum(weights[sorted_codes])
+    total = int(cum[-1])
+    lo = np.searchsorted(cum, (total - 1) // 2, side="right")
+    hi = np.searchsorted(cum, total // 2, side="right")
+    return 0.5 * (float(sorted_vals[lo]) + float(sorted_vals[hi]))
