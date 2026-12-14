@@ -22,6 +22,7 @@ windows:
   eval_horizons_min: [10, 20, 30]
   stride_min: 5
   min_median_sog_kn: 1.0
+  speed_mismatch_kn: 10.0
 
 split:
   # "vessel_date" (ADR 0008, default) or "vessel" (ADR 0026). Only "vessel" uses vessel_shares.

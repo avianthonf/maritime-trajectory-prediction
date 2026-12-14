@@ -50,7 +50,7 @@ from aistraj.data.splits import (
     assign_split_by_vessel,
     check_no_leakage,
 )
-from aistraj.data.windows import make_windows, save_windows_npz
+from aistraj.data.windows import FLAG_KEYS, make_windows, save_windows_npz
 
 log = logging.getLogger("build_dataset")
 
@@ -156,6 +156,12 @@ def _status_from_json(path: Path, day: str, *, cached: bool) -> DayStatus:
     )
 
 
+def _has_flags(npz_path: Path) -> bool:
+    """True if a cached day has the quality flags. Days cached before ADR 0027 do not."""
+    with np.load(npz_path, allow_pickle=False) as z:
+        return set(FLAG_KEYS) <= set(z.files)
+
+
 def _read_table(path: Path) -> pa.Table:
     return pq.read_table(path, columns=list(READ_COLUMNS), read_dictionary=list(DICTIONARY_COLUMNS))
 
@@ -190,7 +196,7 @@ def build_day(
     cache.mkdir(parents=True, exist_ok=True)
     npz_path = cache / f"{day}.npz"
     json_path = cache / f"{day}.json"
-    if npz_path.exists() and json_path.exists():
+    if npz_path.exists() and json_path.exists() and _has_flags(npz_path):
         return _status_from_json(json_path, day, cached=True)
 
     seconds: dict[str, float] = {"read": 0.0, "clean": 0.0, "resample": 0.0, "windows": 0.0}
@@ -222,7 +228,14 @@ def build_day(
         seconds["resample"] += time.perf_counter() - t
 
         t = time.perf_counter()
-        parts.append(make_windows(resampled, cfg.windows, interval_s=interval_s))
+        parts.append(
+            make_windows(
+                resampled,
+                cfg.windows,
+                interval_s=interval_s,
+                implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+            )
+        )
         del resampled
         seconds["windows"] += time.perf_counter() - t
     del table, shard_of
@@ -232,7 +245,12 @@ def build_day(
         win = _merge_windows(parts)
         clean_report = _sum_clean_reports(reports)
     else:  # a day with no rows: an empty window set with the usual keys
-        win = make_windows(pd.DataFrame(columns=["voyage_id"]), cfg.windows, interval_s=interval_s)
+        win = make_windows(
+            pd.DataFrame(columns=["voyage_id"]),
+            cfg.windows,
+            interval_s=interval_s,
+            implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+        )
         clean_report = {"input_rows": 0, "output_rows": 0}
     del parts
 

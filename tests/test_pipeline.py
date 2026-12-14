@@ -108,6 +108,7 @@ def test_build_day_writes_windows_labels_and_report(
         "hist_lon",
         "split__pilot",
         "split__main",
+        *pl.FLAG_KEYS,
     }
     assert keys == expected
     n = status.windows
@@ -385,3 +386,23 @@ def test_vessel_date_windows_and_labels_match_the_main_build(
     # Golden value computed on origin/main (before split.mode existed). vessel_date must
     # keep producing the same windows and labels, so existing builds stay reproducible.
     assert _labels_digest(tmp_path, cfg, daily_dir) == VESSEL_DATE_DIGEST
+
+
+def test_day_cache_without_flags_is_rebuilt(
+    tmp_path: Path, cfg: DataConfig, daily_dir: Path
+) -> None:
+    # A day cached before ADR 0027 has no flag arrays. It must be rebuilt, not reused.
+    day = SAMPLE_DAYS[0]
+    cache = tmp_path / "cache"
+    first = pl.build_day(day, daily_dir / f"{day}.parquet", cfg, cache)
+    npz = cache / f"{day}.npz"
+    with np.load(npz, allow_pickle=False) as z:
+        legacy = {k: z[k] for k in z.files if k not in pl.FLAG_KEYS}
+    np.savez(cache / f"{day}.tmp.npz", **legacy)
+    os.replace(cache / f"{day}.tmp.npz", npz)
+
+    again = pl.build_day(day, daily_dir / f"{day}.parquet", cfg, cache)
+    assert again.cached is False
+    assert again.windows == first.windows > 0
+    with np.load(npz, allow_pickle=False) as z:
+        assert set(pl.FLAG_KEYS) <= set(z.files)

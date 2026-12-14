@@ -60,6 +60,8 @@ class WindowConfig:
     eval_horizons_min: tuple[int, ...] = (10, 20, 30)
     stride_min: int = 5
     min_median_sog_kn: float = 1.0
+    # ``flag_speed_mismatch`` threshold: median |reported SOG - implied speed| in knots (ADR 0027).
+    speed_mismatch_kn: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,7 @@ def load_data_config(path: str | Path = DEFAULT_DATA_CONFIG) -> DataConfig:
 _HASH_OPTIONAL_FIELDS: tuple[tuple[str, str], ...] = (
     ("split", "mode"),
     ("split", "vessel_shares"),
+    ("windows", "speed_mismatch_kn"),
 )
 
 

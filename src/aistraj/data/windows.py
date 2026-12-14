@@ -17,12 +17,15 @@ import pandas as pd
 from aistraj.config import WindowConfig
 from aistraj.geo import (
     from_heading_frame,
+    haversine_m,
     latlon_to_local,
     local_to_latlon,
     to_heading_frame,
 )
 
 KN_TO_MS = 0.514444
+# Per-window quality flags (ADR 0027). They mark a window and never drop one.
+FLAG_KEYS: tuple[str, ...] = ("flag_jump", "flag_speed_mismatch", "flagged")
 
 # DMA ship types grouped into the seven classes used as static model inputs.
 # Any type not listed here (including Military, Pleasure, Sailing, Other, Undefined
@@ -81,6 +84,49 @@ def _static_features(length: np.ndarray, width: np.ndarray, groups: list[str]) -
     ).astype(np.float32)
 
 
+def quality_flags(
+    hist_lat: np.ndarray,
+    hist_lon: np.ndarray,
+    hist_sog: np.ndarray,
+    fut_lat: np.ndarray,
+    fut_lon: np.ndarray,
+    *,
+    interval_s: int,
+    implied_speed_max_kn: float,
+    speed_mismatch_kn: float,
+) -> dict[str, np.ndarray]:
+    """Quality flags of each window (ADR 0027), from positions and reported SOG.
+
+    ``hist_*`` are (N, H) arrays whose last column is the anchor t0, ``fut_*`` are (N, Hz).
+    ``flag_jump``: some step of the span (history, then target) implies a speed above
+    ``implied_speed_max_kn``. ``flag_speed_mismatch``: the median over the history of
+    |reported SOG - position-implied speed| is above ``speed_mismatch_kn``. The implied speed
+    of a history point is that of the step ending at it, so the first point has no value.
+    ``flagged`` is the OR of the two. Nothing is dropped here.
+    """
+    n = hist_lat.shape[0]
+    lat = np.concatenate([hist_lat, fut_lat], axis=1)
+    lon = np.concatenate([hist_lon, fut_lon], axis=1)
+    if lat.shape[1] < 2:
+        jump = np.zeros(n, dtype=bool)
+        mismatch = np.zeros(n, dtype=bool)
+    else:
+        dist_m = haversine_m(lat[:, :-1], lon[:, :-1], lat[:, 1:], lon[:, 1:])
+        implied_kn = dist_m / interval_s / KN_TO_MS
+        jump = (implied_kn > implied_speed_max_kn).any(axis=1)
+        h = hist_lat.shape[1]
+        if h >= 2:
+            gap = np.abs(hist_sog[:, 1:] - implied_kn[:, : h - 1])
+            mismatch = np.median(gap, axis=1) > speed_mismatch_kn
+        else:
+            mismatch = np.zeros(n, dtype=bool)
+    return {
+        "flag_jump": jump,
+        "flag_speed_mismatch": mismatch,
+        "flagged": jump | mismatch,
+    }
+
+
 def _voyage_windows(
     seg: pd.DataFrame,
     t_ns: np.ndarray,
@@ -89,6 +135,7 @@ def _voyage_windows(
     H: int,
     Hz: int,
     stride: int,
+    implied_speed_max_kn: float,
 ) -> dict[str, np.ndarray] | None:
     n = len(seg)
     if n < H + Hz:
@@ -148,6 +195,16 @@ def _voyage_windows(
     length = seg["length"].to_numpy(np.float64)[anchors]
     width = seg["width"].to_numpy(np.float64)[anchors]
 
+    flags = quality_flags(
+        hist_lat,
+        hist_lon,
+        hist_sog,
+        fut_lat,
+        fut_lon,
+        interval_s=interval_s,
+        implied_speed_max_kn=implied_speed_max_kn,
+        speed_mismatch_kn=cfg.speed_mismatch_kn,
+    )
     return {
         "X_seq": x_seq,
         "X_static": _static_features(length, width, groups),
@@ -165,17 +222,24 @@ def _voyage_windows(
         "future_lon": fut_lon,
         "hist_lat": hist_lat,
         "hist_lon": hist_lon,
+        **flags,
     }
 
 
 def make_windows(
-    df: pd.DataFrame, cfg: WindowConfig | None = None, *, interval_s: int = 60
+    df: pd.DataFrame,
+    cfg: WindowConfig | None = None,
+    *,
+    interval_s: int = 60,
+    implied_speed_max_kn: float = 40.0,
 ) -> dict[str, np.ndarray]:
     """Build history/future windows for every voyage in a resampled frame.
 
     ``df`` must have each voyage contiguous and ordered by ``ts``, with exactly
     ``interval_s`` seconds between rows (the resample step, ``ResampleConfig.interval_s``).
-    ``cfg`` defaults to ``WindowConfig()``. Raises ``ValueError`` otherwise.
+    ``cfg`` defaults to ``WindowConfig()``. ``implied_speed_max_kn`` is the cleaning limit
+    (``CleanConfig.implied_speed_max_kn``) used by the ``flag_jump`` flag. Raises
+    ``ValueError`` otherwise.
     """
     cfg = cfg or WindowConfig()
     H = _steps(cfg.history_min, interval_s)
@@ -201,7 +265,9 @@ def make_windows(
         t_seg = t_all[s:e]
         if len(t_seg) > 1 and not np.all(np.diff(t_seg) == expected_gap):
             raise ValueError(f"voyage {vid[s]!r} is not sampled every {interval_s} s")
-        out = _voyage_windows(df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride)
+        out = _voyage_windows(
+            df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride, implied_speed_max_kn
+        )
         if out is not None:
             parts.append(out)
     if not parts:
@@ -230,6 +296,8 @@ def _empty(H: int, Hz: int) -> dict[str, np.ndarray]:
         out[key] = np.empty(0, dtype=np.float64)
     out["voyage_id"] = np.empty(0, dtype=object)
     out["ship_group"] = np.empty(0, dtype=object)
+    for key in FLAG_KEYS:
+        out[key] = np.empty(0, dtype=bool)
     return out
 
 
@@ -259,6 +327,14 @@ def save_windows_npz(path: str, arrays: dict[str, np.ndarray]) -> None:
 
 
 def load_windows_npz(path: str) -> dict[str, np.ndarray]:
-    """Load arrays written by ``save_windows_npz``. No pickles are used."""
+    """Load arrays written by ``save_windows_npz``. No pickles are used.
+
+    Files written before the quality flags (ADR 0027) have no flag arrays. They load with
+    every flag False, so an old build still works, and its windows count as unflagged.
+    """
     with np.load(path, allow_pickle=False) as npz:
-        return {k: npz[k] for k in npz.files}
+        out = {k: npz[k] for k in npz.files}
+    if "mmsi" in out:
+        for key in FLAG_KEYS:
+            out.setdefault(key, np.zeros(len(out["mmsi"]), dtype=bool))
+    return out
