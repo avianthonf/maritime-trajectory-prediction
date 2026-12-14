@@ -21,7 +21,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from aistraj.viz.report import build_report
+from aistraj.viz.report import Extras, build_report
 
 
 def _command(argv: Sequence[str]) -> str:
@@ -44,6 +44,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[0.9],
         help="conformal levels drawn in the case panels (default: 0.9; use 0.5 0.9 for both)",
     )
+    parser.add_argument(
+        "--skill",
+        action="store_true",
+        help="skill against CV: skill_vs_cv.png and skill_vs_cv_by_segment.png (needs skill.csv)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -58,6 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
         region_levels=tuple(args.case_levels),
+        extras=Extras(skill=args.skill),
     )
     for rec in records:
         path = args.out / rec.file

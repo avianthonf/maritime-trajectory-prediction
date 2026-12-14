@@ -26,8 +26,9 @@ import numpy as np
 import pandas as pd
 
 from aistraj.eval.conformal import ConformalCalibrator
+from aistraj.eval.run import load_density, window_groups
 from aistraj.models.baselines import KalmanCV
-from aistraj.viz import animate, figures, maps, style
+from aistraj.viz import animate, figures, maps, skill, style
 from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
 
 KN_TO_MS = 0.514444
@@ -56,6 +57,18 @@ ATTENTION_CHUNK = 256
 PLOT_HORIZON_MIN = 30
 
 Log = Callable[[str], None]
+SKILL_N_BOOT = 1000  # vessel-cluster draws for the interval of the median skill (ADR 0031)
+
+
+@dataclass(frozen=True)
+class Extras:
+    """Optional figures, each behind a flag of ``scripts/make_figures.py``. All off by default.
+
+    ``skill`` draws the skill against CV (needs skill.csv and the test set, for the intervals);
+    """
+
+    skill: bool = False
+    skill_n_boot: int = SKILL_N_BOOT
 
 
 @dataclass(frozen=True)
@@ -91,6 +104,7 @@ class EvalOutputs:
     mmsi: np.ndarray | None = None
     meta: dict = field(default_factory=dict)
     calibrators: dict[str, ConformalCalibrator] = field(default_factory=dict)
+    skill: pd.DataFrame | None = None  # skill.csv (ADR 0031), None if the run did not write it
 
     @property
     def models(self) -> list[str]:
@@ -112,10 +126,16 @@ def load_eval_outputs(results: Path) -> EvalOutputs:
     summary["horizon"] = summary["horizon"].astype(str)
     curve = pd.read_csv(_require(results / "coverage_curve.csv"))
     breakdowns = {}
-    for key in ("ship_group", "speed_band", "manoeuvre"):
-        path = results / f"breakdown_{key}.csv"
+    for key, stem in (
+        ("ship_group", "ship_group"),
+        ("speed_band", "speed_band"),
+        ("manoeuvre", "manoeuvre"),
+    ):
+        path = results / f"breakdown_{stem}.csv"
         if path.is_file():
             breakdowns[key] = pd.read_csv(path)
+    skill_path = results / "skill.csv"
+    skill_df = skill.load_skill(skill_path) if skill_path.is_file() else None
     boot_path = results / "bootstrap.csv"
     bootstrap = None
     if boot_path.is_file():
@@ -126,6 +146,7 @@ def load_eval_outputs(results: Path) -> EvalOutputs:
         coverage_curve=curve,
         breakdowns=breakdowns,
         bootstrap=bootstrap,
+        skill=skill_df,
     )
     npz_path = results / "per_window_errors.npz"
     if npz_path.is_file():
@@ -509,6 +530,7 @@ def build_report(
     command: str,
     log: Log = print,
     region_levels: Sequence[float] = (0.9,),
+    extras: Extras | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
@@ -554,6 +576,7 @@ def build_report(
     else:
         log("per_window_errors.npz missing: error CDFs skipped")
 
+    extras = extras or Extras()
     for key, title in (
         ("ship_group", "ship group"),
         ("speed_band", "speed band (kn)"),
@@ -592,6 +615,10 @@ def build_report(
         return records
 
     data = {k: v for k, v in np.load(Path(data_dir) / "test.npz", allow_pickle=False).items()}
+    if (Path(data_dir) / "density_test.parquet").is_file():
+        data["density_bin"] = load_density(Path(data_dir), data)
+    else:
+        log("density_test.parquet missing: density segments unavailable for skill")
     fig = figures.coverage_heatmap(data["lat0"], data["lon0"])
     _save(fig, out, "coverage_heatmap_test.png")
     records.append(
@@ -639,6 +666,9 @@ def build_report(
         log(f"case reference model (best at +30 min): {best}")
     else:
         log("per-window errors or best model missing: case panels skipped")
+
+    if extras.skill:
+        _skill_figures(ev, data, out, records, extras.skill_n_boot, log)
 
     forecasters, calibrators = _forecasters(ev, run_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
@@ -699,6 +729,56 @@ def build_report(
 
     write_readme(out, records, chosen, best or "", map_out, command, notes)
     return records
+
+
+def _skill_figures(
+    ev: EvalOutputs,
+    data: Mapping[str, np.ndarray],
+    out: Path,
+    records: list[FigureRecord],
+    n_boot: int,
+    log: Log,
+) -> None:
+    """Skill against CV: the hero figure and the by-segment small multiples (ADR 0031).
+
+    The 95 % interval on the median skill is a vessel-cluster bootstrap over the per-window
+    errors (``aistraj.viz.skill``), because skill.csv carries none for the median itself.
+    """
+    if ev.skill is None:
+        log("skill.csv missing: skill figures skipped")
+        return
+    if not ev.errors or "cv" not in ev.errors:
+        log("per_window_errors.npz with a cv reference missing: skill figures skipped")
+        return
+    table = skill.skill_with_ci(
+        ev.skill,
+        ev.errors,
+        window_groups(data),
+        np.asarray(data["mmsi"]),
+        n_boot=n_boot,
+        seed=0,
+    )
+    models = [m for m in _model_order(table["model"].astype(str).unique()) if m != "cv"]
+    fig = skill.skill_vs_cv(table, models)
+    _save(fig, out, "skill_vs_cv.png")
+    records.append(
+        FigureRecord(
+            "skill_vs_cv.png",
+            "Median skill against constant velocity at +10, +20 and +30 min, all test windows, "
+            "95 % vessel-cluster bands; right panel: share of windows better than CV",
+            "skill = 1 - err_model / err_cv per window; windows with CV error under 1 m "
+            f"dropped; {n_boot} vessel-cluster draws",
+        )
+    )
+    fig = skill.skill_vs_cv_by_segment(table, models)
+    _save(fig, out, "skill_vs_cv_by_segment.png")
+    records.append(
+        FigureRecord(
+            "skill_vs_cv_by_segment.png",
+            "Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands",
+            "segments as in skill.csv; panel title gives the windows at +30 min",
+        )
+    )
 
 
 def finished_runs(runs: Path, log: Log = print) -> list[Path]:
