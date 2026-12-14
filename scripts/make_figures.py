@@ -59,6 +59,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="grid maps over the coastline: error_map_30min.png and skill_map_30min.png",
     )
+    parser.add_argument(
+        "--case-studies",
+        action="store_true",
+        help="harbour-approach and crossing-traffic case panels (needs the density sidecar)",
+    )
+    parser.add_argument(
+        "--model-runs",
+        type=Path,
+        nargs="+",
+        default=None,
+        help="run directories for the forecasts in the case panels, instead of runs/main_*",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -73,7 +85,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
         region_levels=tuple(args.case_levels),
-        extras=Extras(skill=args.skill, density=args.density, spatial=args.spatial),
+        extras=Extras(
+            skill=args.skill,
+            density=args.density,
+            spatial=args.spatial,
+            case_studies=args.case_studies,
+        ),
+        model_runs=args.model_runs,
     )
     for rec in records:
         path = args.out / rec.file

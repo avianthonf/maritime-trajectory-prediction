@@ -36,6 +36,8 @@ KN_TO_MS = 0.514444
 MAX_COMMITTED_BYTES = 1_000_000
 CASE_NAMES: tuple[str, ...] = ("straight", "turn", "slowdown", "failure")
 CASE_TITLES: dict[str, str] = {
+    "harbour": "Harbour approach: slowing into a port",
+    "crossing": "Crossing traffic in dense water",
     "sog_mismatch": "Reported SOG ≈ 0 while moving",
     "stopped_turn": "Turn from a stop at the anchor (reported SOG matches the track)",
 }
@@ -67,12 +69,15 @@ class Extras:
 
     ``skill`` draws the skill against CV (needs skill.csv and the test set, for the intervals);
     ``density`` the error by traffic density bin (needs breakdown_density.csv); ``spatial`` the
-    median error and skill maps of the best model over the coastline (needs the test set).
+    median error and skill maps of the best model over the coastline (needs the test set);
+    ``case_studies`` the harbour-approach and crossing-traffic panels (needs the test set and the
+    density sidecar).
     """
 
     skill: bool = False
     density: bool = False
     spatial: bool = False
+    case_studies: bool = False
     skill_n_boot: int = SKILL_N_BOOT
 
 
@@ -537,6 +542,7 @@ def build_report(
     log: Log = print,
     region_levels: Sequence[float] = (0.9,),
     extras: Extras | None = None,
+    model_runs: Sequence[Path] | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
@@ -683,6 +689,8 @@ def build_report(
             choices.get("turn") is None or unchecked.index != choices["turn"].index
         ):
             chosen.append(replace(unchecked, name="stopped_turn", rule=STOPPED_TURN_RULE))
+        if extras.case_studies:
+            chosen.extend(_case_study_choices(data, kin, err30, chosen, log))
         log(f"case reference model (best at +30 min): {best}")
     else:
         log("per-window errors or best model missing: case panels skipped")
@@ -692,7 +700,10 @@ def build_report(
     if extras.spatial:
         _spatial_figures(ev, data, out, records, best, log)
 
-    forecasters, calibrators = _forecasters(ev, run_dirs, log)
+    # --model-runs replaces the training runs for the forecasts only; the validation curves
+    # still come from runs/main_*.
+    forecaster_dirs = list(model_runs) if model_runs else run_dirs
+    forecasters, calibrators = _forecasters(ev, forecaster_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
     # Regions are drawn only for the best model at +30 min and for the CV baseline.
     region_models = [m for m in dict.fromkeys([best, "cv"]) if m]
@@ -730,7 +741,13 @@ def build_report(
                 )
             )
         if map_out is not None:
-            _write_map(case_cases, _drawable(case_cases, plot_models), map_out, log)
+            _write_map(
+                case_cases,
+                _drawable(case_cases, plot_models),
+                map_out,
+                log,
+                region_models=region_models,
+            )
 
     if "transformer" in forecasters.run_models:
         turn_index = next((c.index for c in chosen if c.name == "turn"), None)
@@ -751,6 +768,39 @@ def build_report(
 
     write_readme(out, records, chosen, best or "", map_out, command, notes)
     return records
+
+
+def _case_study_choices(
+    data: Mapping[str, np.ndarray],
+    kin: Mapping[str, np.ndarray],
+    err30: np.ndarray,
+    chosen: Sequence[CaseChoice],
+    log: Log,
+) -> list[CaseChoice]:
+    """The harbour-approach and crossing-traffic windows, not already in a panel (ADR 0031).
+
+    The selectors live in ``aistraj.viz.case_studies``, which imports ``CaseChoice`` from this
+    module, so they are imported here to avoid a cycle.
+    """
+    from aistraj.viz import case_studies
+
+    taken = [c.index for c in chosen]
+    out: list[CaseChoice] = []
+    harbour = case_studies.select_harbour(data, kin, err30, exclude=taken)
+    if harbour is None:
+        log("no window fits the harbour rule: panel skipped")
+    else:
+        out.append(harbour)
+        taken.append(harbour.index)
+    if "density_bin" not in data:
+        log("density labels missing: crossing panel skipped")
+        return out
+    crossing = case_studies.select_crossing(data, kin, err30, data["density_bin"], exclude=taken)
+    if crossing is None:
+        log("no window fits the crossing rule: panel skipped")
+    else:
+        out.append(crossing)
+    return out
 
 
 def _skill_figures(
@@ -923,10 +973,16 @@ def _drawable(cases: Sequence[Mapping], models: Sequence[str]) -> list[str]:
     ]
 
 
-def _write_map(cases: Sequence[dict], models: Sequence[str], map_out: Path, log: Log) -> None:
+def _write_map(
+    cases: Sequence[dict],
+    models: Sequence[str],
+    map_out: Path,
+    log: Log,
+    region_models: Sequence[str] | None = None,
+) -> None:
     if not cases:
         return
-    maps.forecast_map(cases, list(models), map_out)
+    maps.forecast_map(cases, list(models), map_out, region_models=region_models)
     size = map_out.stat().st_size
     if size >= MAX_COMMITTED_BYTES:
         map_out.unlink()
