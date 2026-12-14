@@ -2,6 +2,9 @@
 
 Operating rules for Claude sessions working in this repository. Read this first.
 
+**Phase 2 is in progress.** Read `docs/handoff.md` next: it holds the current state, the
+audit punch list and the Modal budget rules.
+
 ## (a) Project
 
 Vessel trajectory prediction from AIS data (Danish Maritime Authority, DMA). The project
