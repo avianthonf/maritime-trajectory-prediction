@@ -321,3 +321,120 @@ def test_combine_ensemble_is_moment_matched_mixture() -> None:
     # Mean member covariance 4 I plus the spread of the means: variance 1 along x, 0 along y.
     assert np.allclose(out.cov, [[[[5.0, 0.0], [0.0, 4.0]]]])
     assert np.allclose(run.combine_ensemble([a]).cov, a.cov)
+
+
+@pytest.fixture(scope="module")
+def evaluated_by_group(tmp_path_factory) -> dict:
+    """The same synthetic run with ``coverage_by_group`` on (ADR 0029)."""
+    root = tmp_path_factory.mktemp("eval_groups")
+    data = _write_splits(root)
+    cfg = _config(root, data)
+    cfg["coverage_by_group"] = True
+    result = run.evaluate(cfg)
+    return {"out": Path(result["out_dir"]), "meta": result["meta"]}
+
+
+def test_coverage_by_group_is_written_only_when_enabled(evaluated, evaluated_by_group) -> None:
+    assert not (evaluated["out"] / "coverage_by_group.csv").exists()
+    assert (evaluated_by_group["out"] / "coverage_by_group.csv").exists()
+
+
+def test_coverage_by_group_columns_and_interval_order(evaluated_by_group) -> None:
+    frame = pd.read_csv(evaluated_by_group["out"] / "coverage_by_group.csv")
+    assert list(frame.columns) == [
+        "model",
+        "level",
+        "horizon",
+        "group_kind",
+        "group",
+        "n_windows",
+        "n_vessels",
+        "coverage",
+        "coverage_lo",
+        "coverage_hi",
+        "area_median_km2",
+    ]
+    assert set(frame["group_kind"]) == {"ship_group", "speed_band", "manoeuvre"}
+    assert set(frame["model"]) == {m["name"] for m in BASELINE_MODELS}
+    assert (
+        (frame["coverage_lo"] <= frame["coverage"]) & (frame["coverage"] <= frame["coverage_hi"])
+    ).all()
+    assert (frame["n_vessels"] <= frame["n_windows"]).all()
+    assert (frame["area_median_km2"] > 0).all()
+
+
+def test_group_sums_match_overall_coverage(evaluated, evaluated_by_group) -> None:
+    """Windows in each group kind add up to the test set, and their weighted coverage
+    reproduces the overall conformal coverage in coverage.csv."""
+    groups = pd.read_csv(evaluated_by_group["out"] / "coverage_by_group.csv")
+    overall = pd.read_csv(evaluated["out"] / "coverage.csv")
+    n_test = evaluated_by_group["meta"]["n_test_windows"]
+    for kind in ("ship_group", "manoeuvre"):
+        # Every window has a label for these two kinds, so the groups must cover the test set.
+        part = groups[groups["group_kind"] == kind]
+        for (model, level, horizon), block in part.groupby(["model", "level", "horizon"]):
+            assert block["n_windows"].sum() == n_test
+            weighted = (block["n_windows"] * block["coverage"]).sum() / block["n_windows"].sum()
+            row = overall[
+                (overall["model"] == model)
+                & (overall["level"] == level)
+                & (overall["horizon"] == horizon)
+            ]
+            assert weighted == pytest.approx(float(row["conformal_cov"].iloc[0]), abs=1e-9)
+
+
+def test_mondrian_variant_rows_and_fallback_table(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    cfg = _config(tmp_path, data)
+    cfg["mondrian_by"] = "ship_group"
+    cfg["mondrian_min_count"] = 3  # the synthetic calibration has 5 windows per vessel
+    result = run.evaluate(cfg)
+    out = Path(result["out_dir"])
+    coverage = pd.read_csv(out / "coverage.csv")
+    names = set(coverage["model"])
+    assert {f"{m['name']}_mondrian" for m in BASELINE_MODELS} <= names
+    groups = pd.read_csv(out / "mondrian_groups.csv")
+    assert set(groups["group_kind"]) == {"ship_group"}
+    # Calibration has one ship group ("tanker") with many windows, so it is calibrated alone.
+    tanker = groups[groups["group"] == "tanker"].iloc[0]
+    assert not bool(tanker["global_fallback"])
+    # Test windows are "passenger", which has no calibration windows: global fallback.
+    passenger = groups[groups["group"] == "passenger"]
+    assert passenger["global_fallback"].all() and (passenger["n_cal_windows"] == 0).all()
+    # Sanity check 3 now covers the variants too.
+    sanity = json.loads((out / "sanity.json").read_text(encoding="utf-8"))
+    assert sanity["checks"][2]["id"] == 3
+
+
+def test_aci_variant_rows_are_written(tmp_path) -> None:
+    data = _write_splits(tmp_path)
+    cfg = _config(tmp_path, data)
+    cfg["aci"] = True
+    cfg["aci_gamma"] = 0.01
+    result = run.evaluate(cfg)
+    coverage = pd.read_csv(Path(result["out_dir"]) / "coverage.csv")
+    aci = coverage[coverage["model"].str.endswith("_aci")]
+    assert set(aci["model"]) == {f"{m['name']}_aci" for m in BASELINE_MODELS}
+    # Two levels and three horizons per variant, as for the base models.
+    assert len(aci) == len(BASELINE_MODELS) * 3 * 2
+    assert aci["conformal_cov"].between(0.0, 1.0).all()
+    assert result["meta"]["aci"] is True and result["meta"]["aci_gamma"] == 0.01
+
+
+def test_eval_configs_resolve_and_flags_default_off() -> None:
+    import yaml
+
+    repo = Path(__file__).resolve().parents[1] / "configs"
+    base = run.resolve_config(yaml.safe_load((repo / "eval.yaml").read_text(encoding="utf-8")))
+    assert base["coverage_by_group"] is False
+    assert base["mondrian_by"] is None
+    assert base["aci"] is False
+
+    v3 = run.resolve_config(
+        yaml.safe_load((repo / "eval_main_v3.yaml").read_text(encoding="utf-8"))
+    )
+    assert v3["coverage_by_group"] is True
+    assert v3["mondrian_by"] == "ship_group" and v3["mondrian_min_count"] == 200
+    assert v3["aci"] is True and v3["aci_gamma"] == 0.005
+    names = [m["name"] for m in v3["models"]]
+    assert names == ["stay_still", "cv", "ctrv", "kalman", "gru", "lstm", "transformer"]

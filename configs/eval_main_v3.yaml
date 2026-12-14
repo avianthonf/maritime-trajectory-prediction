@@ -1,0 +1,39 @@
+# Main evaluation with conditional coverage and shift-aware conformal variants (ADR 0029).
+# Read by scripts/evaluate.py. Same models as the main evaluation (reports/report.md): the four
+# baselines and the three deep models, each with its checkpoint at runs/<name>. The deep-model
+# runs are the main-run checkpoints, not committed. Run it only after training has written them.
+#
+#   uv run python scripts/evaluate.py --config configs/eval_main_v3.yaml
+#
+# Each deep model gets three coverage variants in coverage.csv: the base name (split conformal),
+# <name>_mondrian (per-group thresholds, ship_group) and <name>_aci (adaptive, time-ordered
+# test set, a different protocol). coverage_by_group.csv has the per-group table.
+
+data_dir: data/processed/b8df54efb1b3/main
+out_dir: runs/eval_main_v3
+kalman_params: runs/kalman_main/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: kalman, kind: baseline, baseline: kalman}
+  - {name: gru, kind: run, run_dir: runs/gru, mc_samples: 0}
+  - {name: lstm, kind: run, run_dir: runs/lstm, mc_samples: 0}
+  - {name: transformer, kind: run, run_dir: runs/transformer, mc_samples: 0}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # the paired difference is taken against this model
+max_test_windows: null                   # null uses every test window
+energy_samples: 100                      # 0 skips the energy score
+threads: 2
+
+coverage_by_group: true                  # coverage_by_group.csv
+mondrian_by: ship_group                  # per-group thresholds; speed_band is the other option
+mondrian_min_count: 200
+aci: true                                # adaptive variant, aci_gamma below
+aci_gamma: 0.005
