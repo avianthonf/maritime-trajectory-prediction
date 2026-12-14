@@ -1,11 +1,15 @@
-"""Vessel- and time-disjoint splits for windows.
+"""Vessel-disjoint splits for windows, in two modes (ADR 0008, ADR 0026).
 
-A vessel is assigned to one group (train, val or test) by hashing its MMSI. A window
-then belongs to a split only if its vessel is in that group AND its whole span (history
-start to future end) lies inside that split's date range. Windows that fail either test
-are labelled "none" and dropped. Validation vessels are further divided, also by hash,
-into "val_es" (early stopping) and "calib" (conformal calibration), so a vessel never
-contributes to both.
+``vessel_date`` (ADR 0008): a vessel is assigned to one group (train, val or test) by hashing
+its MMSI. A window then belongs to a split only if its vessel is in that group AND its whole
+span (history start to future end) lies inside that split's date range. Windows that fail
+either test are labelled "none" and dropped. Validation vessels are further divided, also by
+hash, into "val_es" (early stopping) and "calib" (conformal calibration).
+
+``vessel`` (ADR 0026): one hash of the MMSI gives every vessel one of the four window splits
+directly, by cumulative shares. No window is dropped and the date ranges are not used.
+
+In both modes a vessel never contributes to two splits.
 """
 
 from __future__ import annotations
@@ -22,6 +26,9 @@ DEFAULT_SALT = "aistraj"
 DEFAULT_FRACS = (0.70, 0.15, 0.15)
 VESSEL_GROUPS = ("train", "val", "test")
 WINDOW_SPLITS = ("train", "val_es", "calib", "test")
+
+VESSEL_MODE_SPLITS = ("train", "val_es", "calib", "test")
+_VESSEL_MODE_NAMESPACE = "vessel-mode"
 
 _NS_PER_DAY = 86_400 * 1_000_000_000
 _EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
@@ -114,6 +121,48 @@ def assign_split(
             labels[selected] = halves[selected].astype("<U6")
         else:
             labels[selected] = name
+    return labels
+
+
+def vessel_split(
+    mmsi: int,
+    shares: tuple[float, float, float, float],
+    salt: str = DEFAULT_SALT,
+) -> str:
+    """Return "train", "val_es", "calib" or "test" for a vessel (``vessel`` mode, ADR 0026).
+
+    ``shares`` are the vessel fractions in that order and must sum to 1. The hash lies in its
+    own namespace, so these groups are not correlated with the ``vessel_date`` groups.
+    """
+    u = _unit_interval(f"{salt}:{_VESSEL_MODE_NAMESPACE}:{int(mmsi)}")
+    edge = 0.0
+    for name, share in zip(VESSEL_MODE_SPLITS, shares, strict=True):
+        edge += share
+        if u < edge:
+            return name
+    return VESSEL_MODE_SPLITS[-1]  # guards the float sum being a hair under 1
+
+
+def assign_split_by_vessel(
+    mmsi,
+    shares: tuple[float, float, float, float],
+    *,
+    salt: str = DEFAULT_SALT,
+) -> np.ndarray:
+    """Label every window by its vessel alone: "train", "val_es", "calib" or "test".
+
+    No window is labelled "none" in this mode. ``mmsi`` may be an array of any shape.
+    """
+    if len(shares) != len(VESSEL_MODE_SPLITS) or abs(sum(shares) - 1.0) > 1e-9:
+        raise ValueError(f"shares must be four fractions summing to 1, got {shares}")
+    m = np.atleast_1d(np.asarray(mmsi, dtype=np.int64))
+    cache: dict[int, str] = {}
+    labels = np.empty(m.shape, dtype="<U6")
+    for idx, vessel in np.ndenumerate(m):
+        key = int(vessel)
+        if key not in cache:
+            cache[key] = vessel_split(key, shares, salt)
+        labels[idx] = cache[key]
     return labels
 
 

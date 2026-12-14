@@ -17,6 +17,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_CONFIG = REPO_ROOT / "configs" / "data.yaml"
+SPLIT_MODES: tuple[str, ...] = ("vessel_date", "vessel")
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,8 @@ class WindowConfig:
     eval_horizons_min: tuple[int, ...] = (10, 20, 30)
     stride_min: int = 5
     min_median_sog_kn: float = 1.0
+    # ``flag_speed_mismatch`` threshold: median |reported SOG - implied speed| in knots (ADR 0027).
+    speed_mismatch_kn: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -85,9 +88,32 @@ class DateRanges:
 
 
 @dataclass(frozen=True)
-class SplitConfig:
-    """Vessel-level split: vessels are assigned to splits, never windows."""
+class VesselShares:
+    """Share of vessels per window split when ``SplitConfig.mode == "vessel"``. Sums to 1."""
 
+    train: float = 0.70
+    val_es: float = 0.05
+    calib: float = 0.10
+    test: float = 0.15
+
+    def __post_init__(self) -> None:
+        total = self.train + self.val_es + self.calib + self.test
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"vessel_shares must sum to 1, got {total}")
+
+
+@dataclass(frozen=True)
+class SplitConfig:
+    """Vessel-level split: vessels are assigned to splits, never windows.
+
+    ``mode`` selects how windows get a split (ADR 0026). ``"vessel_date"`` (ADR 0008) keeps a
+    window only when its vessel's group matches the window's date block, and labels the rest
+    "none". ``"vessel"`` labels every window by its vessel alone, using ``vessel_shares``; the
+    date ranges are then not used for the labels.
+    """
+
+    mode: str = "vessel_date"
+    vessel_shares: VesselShares = field(default_factory=VesselShares)
     vessel_frac: SplitFractions = field(default_factory=SplitFractions)
     days: DateRanges = field(default_factory=DateRanges)
     pilot_days: DateRanges = field(
@@ -98,6 +124,10 @@ class SplitConfig:
         )
     )
     hash_salt: str = "aistraj"
+
+    def __post_init__(self) -> None:
+        if self.mode not in SPLIT_MODES:
+            raise ValueError(f"split.mode must be one of {SPLIT_MODES}, got {self.mode!r}")
 
 
 @dataclass(frozen=True)
@@ -144,6 +174,9 @@ def load_data_config(path: str | Path = DEFAULT_DATA_CONFIG) -> DataConfig:
     split_kw["vessel_frac"] = SplitFractions(
         **_strict(SplitFractions, split_raw["vessel_frac"], "split.vessel_frac")
     )
+    split_kw["vessel_shares"] = VesselShares(
+        **_strict(VesselShares, split_raw.get("vessel_shares", {}), "split.vessel_shares")
+    )
     split_kw["days"] = _date_ranges(split_raw["days"], "split.days")
     split_kw["pilot_days"] = _date_ranges(split_raw["pilot_days"], "split.pilot_days")
 
@@ -155,10 +188,31 @@ def load_data_config(path: str | Path = DEFAULT_DATA_CONFIG) -> DataConfig:
     )
 
 
+# Fields added after the main build (hash b8df54efb1b3) are left out of the hash while they hold
+# their default. Then every config that existed before the field did keeps its hash and its
+# cached and built data stays valid (ADR 0026). A non-default value is hashed as usual.
+_HASH_OPTIONAL_FIELDS: tuple[tuple[str, str], ...] = (
+    ("split", "mode"),
+    ("split", "vessel_shares"),
+    ("windows", "speed_mismatch_kn"),
+)
+
+
+def _hash_payload(obj: Any) -> dict[str, Any]:
+    payload = asdict(obj)
+    if isinstance(obj, DataConfig):
+        defaults = asdict(DataConfig())
+        for section, name in _HASH_OPTIONAL_FIELDS:
+            if payload[section][name] == defaults[section][name]:
+                del payload[section][name]
+    return payload
+
+
 def config_hash(obj: Any) -> str:
     """Return a 12-character sha256 of the sorted JSON of a config dataclass.
 
-    Used as a cache key: a change to any field, however nested, changes the hash.
+    Used as a cache key: a change to any field, however nested, changes the hash. The
+    exception is a field listed in ``_HASH_OPTIONAL_FIELDS`` while it holds its default.
     """
-    payload = json.dumps(asdict(obj), sort_keys=True)
+    payload = json.dumps(_hash_payload(obj), sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]

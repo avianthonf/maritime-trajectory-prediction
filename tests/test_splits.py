@@ -161,3 +161,63 @@ def test_assigned_splits_never_leak_across_vessels() -> None:
     labels = s.assign_split(t0, mm, DAY_RANGES)
     assert set(labels.tolist()) >= {"train", "val_es", "calib", "test"}
     s.check_no_leakage(labels, mm)
+
+
+# --- vessel mode (ADR 0026) -------------------------------------------------------------
+
+SHARES = (0.70, 0.05, 0.10, 0.15)
+
+
+def _random_mmsis(n: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return rng.choice(np.arange(200_000_000, 800_000_000), size=n, replace=False)
+
+
+def test_vessel_mode_shares_are_near_target() -> None:
+    mmsis = _random_mmsis(40_000, seed=11)
+    labels = s.assign_split_by_vessel(mmsis, SHARES)
+    for name, target in zip(s.VESSEL_MODE_SPLITS, SHARES, strict=True):
+        frac = float(np.mean(labels == name))
+        assert abs(frac - target) <= 0.01, (name, frac)
+
+
+def test_vessel_mode_labels_every_window_and_never_none() -> None:
+    # windows of the same vessel on any date get the same label; none is ever produced
+    mmsis = np.array([1, 1, 2, 3, 3, 3])
+    labels = s.assign_split_by_vessel(mmsis, SHARES)
+    assert set(labels.tolist()) <= set(s.VESSEL_MODE_SPLITS)
+    assert labels[0] == labels[1] and labels[3] == labels[4] == labels[5]
+
+
+def test_vessel_mode_is_deterministic_and_salted() -> None:
+    mmsis = _random_mmsis(2000, seed=5)
+    a = s.assign_split_by_vessel(mmsis, SHARES)
+    b = s.assign_split_by_vessel(mmsis, SHARES)
+    c = s.assign_split_by_vessel(mmsis, SHARES, salt="other")
+    assert a.tolist() == b.tolist()
+    assert a.tolist() != c.tolist()
+
+
+def test_vessel_mode_leakage_free_on_random_vessels() -> None:
+    mmsis = _random_mmsis(5000, seed=2)
+    mm = np.tile(mmsis, 4)  # four windows per vessel
+    labels = s.assign_split_by_vessel(mm, SHARES)
+    s.check_no_leakage(labels, mm)
+    assert set(labels.tolist()) == set(s.VESSEL_MODE_SPLITS)
+
+
+def test_vessel_mode_rejects_shares_that_do_not_sum_to_one() -> None:
+    with pytest.raises(ValueError, match="summing to 1"):
+        s.assign_split_by_vessel([1, 2], (0.7, 0.05, 0.10, 0.20))
+
+
+def test_vessel_mode_vessel_split_returns_known_names() -> None:
+    names = {s.vessel_split(int(m), SHARES) for m in range(1, 500)}
+    assert names <= set(s.VESSEL_MODE_SPLITS)
+
+
+def test_unknown_split_mode_is_rejected() -> None:
+    from aistraj.config import SplitConfig
+
+    with pytest.raises(ValueError, match="split.mode"):
+        SplitConfig(mode="weekly")
