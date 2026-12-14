@@ -44,7 +44,12 @@ import pyarrow.parquet as pq
 from aistraj.config import DataConfig, config_hash
 from aistraj.data.clean import clean_pipeline
 from aistraj.data.resample import resample_all
-from aistraj.data.splits import WINDOW_SPLITS, assign_split, check_no_leakage
+from aistraj.data.splits import (
+    WINDOW_SPLITS,
+    assign_split,
+    assign_split_by_vessel,
+    check_no_leakage,
+)
 from aistraj.data.windows import make_windows, save_windows_npz
 
 log = logging.getLogger("build_dataset")
@@ -234,18 +239,9 @@ def build_day(
     arrays: dict[str, np.ndarray] = dict(win)
     # Voyage ids restart at 0 each day, so prefix the day to keep them unique across days.
     arrays["voyage_id"] = np.char.add(f"{day}/", np.asarray(win["voyage_id"]).astype(str))
-    fracs = (cfg.split.vessel_frac.train, cfg.split.vessel_frac.val, cfg.split.vessel_frac.test)
     labels: dict[str, dict[str, int]] = {}
     for period in PERIODS:
-        lab = assign_split(
-            win["t0"],
-            win["mmsi"],
-            period_ranges(cfg, period),
-            cfg=cfg.windows,
-            salt=cfg.split.hash_salt,
-            fracs=fracs,
-            interval_s=interval_s,
-        )
+        lab = window_split_labels(win, cfg, period)
         arrays[f"{LABEL_PREFIX}{period}"] = lab.astype("<U6")
         labels[period] = {s: int(np.count_nonzero(lab == s)) for s in WINDOW_SPLITS}
     seconds["windows"] += time.perf_counter() - t
@@ -268,6 +264,28 @@ def build_day(
     }
     _write_json_atomic(json_path, payload)
     return _status_from_json(json_path, day, cached=False)
+
+
+def window_split_labels(win: dict[str, np.ndarray], cfg: DataConfig, period: str) -> np.ndarray:
+    """Split label of every window of one period, by ``cfg.split.mode`` (ADR 0026).
+
+    ``vessel_date`` uses the vessel group and the date block of the period (ADR 0008).
+    ``vessel`` labels by vessel alone and ignores the period's date ranges.
+    """
+    if cfg.split.mode == "vessel":
+        sh = cfg.split.vessel_shares
+        shares = (sh.train, sh.val_es, sh.calib, sh.test)
+        return assign_split_by_vessel(win["mmsi"], shares, salt=cfg.split.hash_salt)
+    fracs = (cfg.split.vessel_frac.train, cfg.split.vessel_frac.val, cfg.split.vessel_frac.test)
+    return assign_split(
+        win["t0"],
+        win["mmsi"],
+        period_ranges(cfg, period),
+        cfg=cfg.windows,
+        salt=cfg.split.hash_salt,
+        fracs=fracs,
+        interval_s=cfg.resample.interval_s,
+    )
 
 
 def _build_day_args(args: tuple[str, Path, DataConfig, Path]) -> DayStatus:
