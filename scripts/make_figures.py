@@ -82,6 +82,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Path("reports/maps/trajectory_3d.html"),
         help="HTML path of the interactive 3D view (default: reports/maps/trajectory_3d.html)",
     )
+    parser.add_argument(
+        "--trips",
+        action="store_true",
+        help="animated map of one busy test period, with three highlighted forecasts (HTML below)",
+    )
+    parser.add_argument(
+        "--trips-out",
+        type=Path,
+        default=Path("reports/maps/trips.html"),
+        help="HTML path of the animated map (default: reports/maps/trips.html)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -103,6 +114,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             case_studies=args.case_studies,
             space_time=args.space_time,
             space_time_html=args.space_time_out,
+            trips=args.trips,
+            trips_html=args.trips_out,
         ),
         model_runs=args.model_runs,
     )

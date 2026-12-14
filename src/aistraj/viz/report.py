@@ -28,7 +28,7 @@ import pandas as pd
 from aistraj.eval.conformal import ConformalCalibrator
 from aistraj.eval.run import SKILL_MIN_REF_M, load_density, window_groups
 from aistraj.models.baselines import KalmanCV
-from aistraj.viz import animate, figures, maps, skill, space_time, spatial, style
+from aistraj.viz import animate, figures, maps, skill, space_time, spatial, style, trips
 from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
 from aistraj.viz.style import MODEL_LABELS
 
@@ -72,7 +72,8 @@ class Extras:
     median error and skill maps of the best model over the coastline (needs the test set);
     ``case_studies`` the harbour-approach and crossing-traffic panels (needs the test set and the
     density sidecar); ``space_time`` the 3D lon, lat and time view of up to four case windows,
-    written as ``trajectory_3d.png`` in ``out`` and as ``space_time_html``.
+    written as ``trajectory_3d.png`` in ``out`` and as ``space_time_html``; ``trips`` the animated
+    map of one busy test period, written to ``trips_html`` (needs the test set and the best model).
     """
 
     skill: bool = False
@@ -81,6 +82,8 @@ class Extras:
     case_studies: bool = False
     space_time: bool = False
     space_time_html: Path = Path("reports/maps/trajectory_3d.html")
+    trips: bool = False
+    trips_html: Path = Path("reports/maps/trips.html")
     skill_n_boot: int = SKILL_N_BOOT
 
 
@@ -763,6 +766,18 @@ def build_report(
             log,
         )
 
+    if extras.trips and ev.errors and best in ev.errors:
+        _trips_figure(
+            data,
+            ev.errors[best][:, 2],
+            forecasters,
+            ev.calibrators,
+            plot_models,
+            extras.trips_html,
+            records,
+            log,
+        )
+
     if "transformer" in forecasters.run_models:
         turn_index = next((c.index for c in chosen if c.name == "turn"), None)
         attn = write_attention_map(forecasters.run_models["transformer"], data, out, turn_index)
@@ -847,6 +862,39 @@ def _space_time_figures(
             f"{len(picked)} cases, history, truth and each model's forecast",
             f"interactive version: {html_path} (plotly, loads from CDN); cases: "
             + ", ".join(picked_names),
+        )
+    )
+
+
+def _trips_figure(
+    data: Mapping[str, np.ndarray],
+    err_30_m: np.ndarray,
+    forecasters: Forecasters,
+    calibrators: Mapping[str, ConformalCalibrator],
+    models: Sequence[str],
+    html_path: Path,
+    records: list[FigureRecord],
+    log: Log,
+) -> None:
+    """The animated trips map: a busy test period, with the three worst +30 min windows forecast."""
+    background, highlight = trips.select_windows(data, err_30_m=err_30_m)
+    cases = predict_cases(data, highlight, forecasters, calibrators)
+    tracks = trips.background_tracks(data, background)
+    hl = trips.highlight_tracks(cases, models)
+    try:
+        trips.trips_html(tracks, hl, html_path)
+    except ValueError as exc:
+        log(f"trips map not written: {exc}")
+        return
+    log(f"{html_path} written")
+    records.append(
+        FigureRecord(
+            html_path.name,
+            "Animated map of one busy test period: a sample of "
+            f"{len(background)} tracks, with the forecasts of {len(cases)} highlighted windows",
+            "interactive HTML (folium, OpenStreetMap tiles); each dot is a vessel, one minute of "
+            "data per step; the forecast starts at each highlighted window's anchor; windows: "
+            + ", ".join(str(c["name"]) for c in cases),
         )
     )
 

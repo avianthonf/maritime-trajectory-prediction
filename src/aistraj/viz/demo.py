@@ -359,6 +359,7 @@ def build_case(
         predictions[key] = {"lat": lat, "lon": lon, "cov": cov, "thresholds": thresholds}
     return {
         "name": window_label(data, index),
+        "t0_ns": int(data["t0"][index]),
         "hist_lat": np.asarray(data["hist_lat"][index], dtype=np.float64),
         "hist_lon": np.asarray(data["hist_lon"][index], dtype=np.float64),
         "truth_lat": np.asarray(data["future_lat"][index], dtype=np.float64),
