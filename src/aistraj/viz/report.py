@@ -26,10 +26,11 @@ import numpy as np
 import pandas as pd
 
 from aistraj.eval.conformal import ConformalCalibrator
-from aistraj.eval.run import load_density, window_groups
+from aistraj.eval.run import SKILL_MIN_REF_M, load_density, window_groups
 from aistraj.models.baselines import KalmanCV
-from aistraj.viz import animate, figures, maps, skill, style
+from aistraj.viz import animate, figures, maps, skill, spatial, style
 from aistraj.viz.demo import BatchForecast, Forecasters, build_case, load_run_dirs
+from aistraj.viz.style import MODEL_LABELS
 
 KN_TO_MS = 0.514444
 MAX_COMMITTED_BYTES = 1_000_000
@@ -65,11 +66,13 @@ class Extras:
     """Optional figures, each behind a flag of ``scripts/make_figures.py``. All off by default.
 
     ``skill`` draws the skill against CV (needs skill.csv and the test set, for the intervals);
-    ``density`` the error by traffic density bin (needs breakdown_density.csv).
+    ``density`` the error by traffic density bin (needs breakdown_density.csv); ``spatial`` the
+    median error and skill maps of the best model over the coastline (needs the test set).
     """
 
     skill: bool = False
     density: bool = False
+    spatial: bool = False
     skill_n_boot: int = SKILL_N_BOOT
 
 
@@ -686,6 +689,8 @@ def build_report(
 
     if extras.skill:
         _skill_figures(ev, data, out, records, extras.skill_n_boot, log)
+    if extras.spatial:
+        _spatial_figures(ev, data, out, records, best, log)
 
     forecasters, calibrators = _forecasters(ev, run_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
@@ -794,6 +799,51 @@ def _skill_figures(
             "skill_vs_cv_by_segment.png",
             "Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands",
             "segments as in skill.csv; panel title gives the windows at +30 min",
+        )
+    )
+
+
+def _spatial_figures(
+    ev: EvalOutputs,
+    data: Mapping[str, np.ndarray],
+    out: Path,
+    records: list[FigureRecord],
+    best: str | None,
+    log: Log,
+) -> None:
+    """Median +30 min error and skill against CV per grid cell, over the coastline (ADR 0031).
+
+    Each window sits at its anchor. The error map is the best model's error; the skill map is
+    the per-window skill of the same model against CV, with windows whose CV error is under 1 m
+    dropped.
+    """
+    if best is None or not ev.errors or best not in ev.errors or "cv" not in ev.errors:
+        log("per-window errors for the best model and cv missing: spatial maps skipped")
+        return
+    label = MODEL_LABELS.get(best, best)
+    lat, lon = data["lat0"], data["lon0"]
+    err = ev.errors[best][:, 2]
+    fig = spatial.error_map(lat, lon, err, horizon_min=30, model_label=label)
+    _save(fig, out, "error_map_30min.png")
+    records.append(
+        FigureRecord(
+            "error_map_30min.png",
+            f"Median +30 min displacement error of {label}, per 0.05 deg cell over the coastline",
+            f"windows placed at the anchor; cells with at least {spatial.MIN_COUNT} windows",
+        )
+    )
+    ref = ev.errors["cv"][:, 2]
+    keep = ref >= SKILL_MIN_REF_M
+    with np.errstate(divide="ignore", invalid="ignore"):
+        skill_vals = np.where(keep, 1.0 - err / ref, np.nan)
+    fig = spatial.skill_map(lat, lon, skill_vals, horizon_min=30, model_label=label)
+    _save(fig, out, "skill_map_30min.png")
+    records.append(
+        FigureRecord(
+            "skill_map_30min.png",
+            f"Median +30 min skill of {label} against constant velocity, per 0.05 deg cell",
+            f"skill = 1 - err_{best} / err_cv per window, CV error under 1 m dropped; "
+            f"cells with at least {spatial.MIN_COUNT} windows; blue is better than CV",
         )
     )
 

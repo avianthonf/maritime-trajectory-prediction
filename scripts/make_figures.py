@@ -54,6 +54,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="error by traffic density: error_by_density.png (needs breakdown_density.csv)",
     )
+    parser.add_argument(
+        "--spatial",
+        action="store_true",
+        help="grid maps over the coastline: error_map_30min.png and skill_map_30min.png",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     raw = sys.argv[1:] if argv is None else list(argv)
 
@@ -68,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
         region_levels=tuple(args.case_levels),
-        extras=Extras(skill=args.skill, density=args.density),
+        extras=Extras(skill=args.skill, density=args.density, spatial=args.spatial),
     )
     for rec in records:
         path = args.out / rec.file
