@@ -1,0 +1,62 @@
+# Converged ablations on the vessel-only test split (ADR 0025 arms, trained with the ADR 0032
+# recipe). Read by scripts/evaluate.py:
+#
+#   OMP_NUM_THREADS=2 uv run python scripts/evaluate.py --config configs/eval_ablations_v2.yaml
+#
+# Models: the stay-still and constant-velocity baselines, and 21 runs: 7 arms x 3 seeds at
+# runs/abl2_<arm>_s<seed>/best.pt. Arms: reference, history10, history20, nostatic, loss_mse,
+# loss_nll, loss_beta_nll. Checkpoints are not committed.
+#
+# Test set: the full split, data/processed/773ce47f2150/main (157,924 windows, 417 vessels).
+# No subsample is taken: one checkpoint predicts it in about 30 s on 2 threads, so all 23
+# models fit the budget. The energy score is off (energy_samples 0): it is not in the brief
+# and is the slowest step on CPU. No MC dropout, no ensembles, no Kalman.
+#
+# Per-window errors go to per_window_errors.npz in out_dir. scripts/ablation_paired.py reads it
+# to write paired.csv (each arm against the reference arm, seed-averaged). That file is not
+# committed: only the CSVs are.
+
+data_dir: data/processed/773ce47f2150/main
+out_dir: reports/results/ablations_v2
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: reference_s0, kind: run, run_dir: runs/abl2_reference_s0, mc_samples: 0}
+  - {name: reference_s1, kind: run, run_dir: runs/abl2_reference_s1, mc_samples: 0}
+  - {name: reference_s2, kind: run, run_dir: runs/abl2_reference_s2, mc_samples: 0}
+  - {name: history10_s0, kind: run, run_dir: runs/abl2_history10_s0, mc_samples: 0}
+  - {name: history10_s1, kind: run, run_dir: runs/abl2_history10_s1, mc_samples: 0}
+  - {name: history10_s2, kind: run, run_dir: runs/abl2_history10_s2, mc_samples: 0}
+  - {name: history20_s0, kind: run, run_dir: runs/abl2_history20_s0, mc_samples: 0}
+  - {name: history20_s1, kind: run, run_dir: runs/abl2_history20_s1, mc_samples: 0}
+  - {name: history20_s2, kind: run, run_dir: runs/abl2_history20_s2, mc_samples: 0}
+  - {name: nostatic_s0, kind: run, run_dir: runs/abl2_nostatic_s0, mc_samples: 0}
+  - {name: nostatic_s1, kind: run, run_dir: runs/abl2_nostatic_s1, mc_samples: 0}
+  - {name: nostatic_s2, kind: run, run_dir: runs/abl2_nostatic_s2, mc_samples: 0}
+  - {name: loss_mse_s0, kind: run, run_dir: runs/abl2_loss_mse_s0, mc_samples: 0}
+  - {name: loss_mse_s1, kind: run, run_dir: runs/abl2_loss_mse_s1, mc_samples: 0}
+  - {name: loss_mse_s2, kind: run, run_dir: runs/abl2_loss_mse_s2, mc_samples: 0}
+  - {name: loss_nll_s0, kind: run, run_dir: runs/abl2_loss_nll_s0, mc_samples: 0}
+  - {name: loss_nll_s1, kind: run, run_dir: runs/abl2_loss_nll_s1, mc_samples: 0}
+  - {name: loss_nll_s2, kind: run, run_dir: runs/abl2_loss_nll_s2, mc_samples: 0}
+  - {name: loss_beta_nll_s0, kind: run, run_dir: runs/abl2_loss_beta_nll_s0, mc_samples: 0}
+  - {name: loss_beta_nll_s1, kind: run, run_dir: runs/abl2_loss_beta_nll_s1, mc_samples: 0}
+  - {name: loss_beta_nll_s2, kind: run, run_dir: runs/abl2_loss_beta_nll_s2, mc_samples: 0}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # bootstrap.csv pairs against cv; paired.csv uses the reference arm
+max_test_windows: null                   # null: the full test split
+ship_groups: null
+energy_samples: 0                        # 0 skips the energy score (see the header)
+threads: 2
+
+coverage_by_group: false
+mondrian_by: null
+aci: false
+density_breakdown: false
+flag_variants: false
+robust_summary: false
+skill_vs: null
