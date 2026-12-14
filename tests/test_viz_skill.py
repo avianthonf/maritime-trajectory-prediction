@@ -15,7 +15,7 @@ import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 
 from aistraj.eval.run import skill_rows, window_groups  # noqa: E402
-from aistraj.viz import report, skill, style  # noqa: E402
+from aistraj.viz import figures, report, skill, style  # noqa: E402
 
 N = 240
 N_VESSELS = 24
@@ -148,3 +148,34 @@ def test_skill_figures_are_skipped_without_skill_table(tmp_path, synthetic_eval)
     report._skill_figures(outputs, ev["data"], tmp_path, records, 20, messages.append)
     assert records == []
     assert any("skill.csv missing" in m for m in messages)
+
+
+def _density_breakdown() -> pd.DataFrame:
+    rows = []
+    for model, scale in (("cv", 1.0), ("gru", 0.8)):
+        for bin_name, count in (("low", 900), ("medium", 300), ("high", 60)):
+            row = {"model": model, "density_bin": bin_name, "count": count, "vessels": 5}
+            for h in (10, 20, 30):
+                row[f"mean_err_{h}_m"] = scale * h * 40.0
+                row[f"median_err_{h}_m"] = scale * h * 30.0
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def test_error_by_density_figure_orders_bins_and_saves(tmp_path):
+    style.apply_style()
+    fig = figures.error_by_density(_density_breakdown())
+    assert len(fig.axes) >= 3
+    labels = [t.get_text() for t in fig.axes[0].get_xticklabels()]
+    assert labels[0].startswith("low") and labels[-1].startswith("high")
+    assert "(n=900)" in labels[0]
+    out = style.savefig(fig, tmp_path / "error_by_density.png")
+    import matplotlib.pyplot as plt
+
+    plt.close(fig)
+    assert out.stat().st_size < style.MAX_FIGURE_BYTES
+
+
+def test_error_by_density_needs_the_density_columns():
+    with pytest.raises(ValueError, match="no column"):
+        figures.error_by_density(_density_breakdown().drop(columns=["mean_err_30_m"]))

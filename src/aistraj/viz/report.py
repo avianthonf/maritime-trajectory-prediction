@@ -65,9 +65,11 @@ class Extras:
     """Optional figures, each behind a flag of ``scripts/make_figures.py``. All off by default.
 
     ``skill`` draws the skill against CV (needs skill.csv and the test set, for the intervals);
+    ``density`` the error by traffic density bin (needs breakdown_density.csv).
     """
 
     skill: bool = False
+    density: bool = False
     skill_n_boot: int = SKILL_N_BOOT
 
 
@@ -130,6 +132,7 @@ def load_eval_outputs(results: Path) -> EvalOutputs:
         ("ship_group", "ship_group"),
         ("speed_band", "speed_band"),
         ("manoeuvre", "manoeuvre"),
+        ("density_bin", "density"),  # breakdown_density.csv (ADR 0030)
     ):
         path = results / f"breakdown_{stem}.csv"
         if path.is_file():
@@ -577,6 +580,20 @@ def build_report(
         log("per_window_errors.npz missing: error CDFs skipped")
 
     extras = extras or Extras()
+    if extras.density:
+        if "density_bin" in ev.breakdowns:
+            fig = figures.error_by_density(ev.breakdowns["density_bin"])
+            _save(fig, out, "error_by_density.png")
+            records.append(
+                FigureRecord(
+                    "error_by_density.png",
+                    "Mean displacement error at +10, +20 and +30 min by traffic density "
+                    "bin (ADR 0030), per model, with window counts",
+                )
+            )
+        else:
+            log("breakdown_density.csv missing: error_by_density skipped")
+
     for key, title in (
         ("ship_group", "ship group"),
         ("speed_band", "speed band (kn)"),
