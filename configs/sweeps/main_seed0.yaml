@@ -1,4 +1,4 @@
-# Converged training, seed 0, all five deep models on the vessel-only build (ADR 0031).
+# Converged training, seed 0, all five deep models on the vessel-only build (ADR 0026 split, ADR 0032 recipe).
 # Run: uv run modal run scripts/modal_train.py --config configs/models/gru.yaml \
 #        --data-subdir vessel_773ce47f2150 --jobs configs/sweeps/main_seed0.yaml
 # Re-running resumes each job from last.pt on the Modal volume.
