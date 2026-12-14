@@ -54,11 +54,15 @@ from aistraj.train.data import WindowDataset, make_loader, split_path
 
 LOSSES = ("nll", "beta_nll", "mse", "ade", "huber")
 ROBUST_LOSSES = ("ade", "huber")
+# A mixture head (ADR 0028) trains on its mixture NLL. "huber" adds a Huber term on the mixture
+# mean, so the point forecast does not collapse. "nll" is the pure mixture NLL.
+MDN_LOSSES = ("huber", "nll", "mse")
+POINT_FORECASTS = ("mean", "mode")
 SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
 # Keys added after runs existed. They leave the hash when unset, so the hash of every
 # earlier config stays the same. Once set, they are hashed like any other key.
-HASH_OPTIONAL_UNSET = frozenset({"train_fraction", "init_from"})
+HASH_OPTIONAL_UNSET = frozenset({"train_fraction", "init_from", "mdn_point"})
 _DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
 EVAL_HORIZONS_MIN = (10, 20, 30)
 
@@ -75,6 +79,7 @@ DEFAULTS: dict[str, Any] = {
     "ship_groups": None,
     "train_fraction": None,  # seeded subsample of the filtered train windows (ADR 0016)
     "init_from": None,  # best.pt of another run: start weights for a fresh run (ADR 0016)
+    "mdn_point": None,  # mixture point forecast for ADE: mean | mode (None = mean; ADR 0028)
     "model": {"name": None, "kwargs": {}},
     "batch_size": 256,
     "lr": 1e-3,
@@ -119,6 +124,15 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("config needs data_dir (the directory with <split>.npz files)")
     if out["loss"] not in LOSSES:
         raise ValueError(f"loss must be one of {LOSSES}, got {out['loss']!r}")
+    head = head_of(out)
+    if head not in heads.HEADS:
+        raise ValueError(f"model head must be one of {heads.HEADS}, got {head!r}")
+    if head == "mdn" and out["loss"] not in MDN_LOSSES:
+        raise ValueError(f"loss {out['loss']!r} is not defined for the mdn head: use {MDN_LOSSES}")
+    if out["mdn_point"] is not None and out["mdn_point"] not in POINT_FORECASTS:
+        raise ValueError(f"mdn_point must be one of {POINT_FORECASTS} or null")
+    if out["mdn_point"] is not None and head != "mdn":
+        raise ValueError("mdn_point is only used with model.kwargs.head: mdn")
     if out["select_metric"] not in SELECT_METRICS:
         raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
     if out["train_fraction"] is not None and not 0.0 < float(out["train_fraction"]) <= 1.0:
@@ -128,6 +142,17 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(out["device"], str) or not _DEVICE_SPEC.fullmatch(out["device"]):
         raise ValueError(f"device must be auto, cpu, cuda or cuda:N, got {out['device']!r}")
     return out
+
+
+def head_of(cfg: Mapping[str, Any]) -> str:
+    """The output head named by ``model.kwargs.head``: ``gaussian`` (default) or ``mdn``."""
+    return str((cfg.get("model") or {}).get("kwargs", {}).get("head") or "gaussian")
+
+
+def mdn_components_of(cfg: Mapping[str, Any]) -> int:
+    """Number of mixture components named by ``model.kwargs.mdn_components`` (default 3)."""
+    kwargs = (cfg.get("model") or {}).get("kwargs") or {}
+    return int(kwargs.get("mdn_components", heads.MDN_COMPONENTS))
 
 
 def resolve_device(spec: str | torch.device) -> torch.device:
@@ -197,9 +222,25 @@ def loss_kind_for_epoch(cfg: Mapping[str, Any], epoch: int) -> str:
     return str(cfg["loss"])
 
 
+def _mixture(raw: torch.Tensor, y_cv: torch.Tensor, cfg: Mapping[str, Any]) -> heads.Mixture:
+    return heads.mdn_from_raw(
+        raw, y_cv, mdn_components_of(cfg), cfg["sigma_floor_m"], cfg["sigma_scale_m"]
+    )
+
+
 def batch_loss(
     raw: torch.Tensor, y_cv: torch.Tensor, y: torch.Tensor, kind: str, cfg: Mapping[str, Any]
 ) -> torch.Tensor:
+    if head_of(cfg) == "mdn":
+        params = _mixture(raw, y_cv, cfg)
+        mean = heads.mixture_mean(params)
+        if kind == "mse":
+            return heads.mse_loss(mean, y)
+        nll = heads.mixture_nll_loss(params, y)
+        if kind == "nll":
+            return nll
+        # Huber on the mixture mean keeps the point forecast from collapsing (ADR 0028).
+        return cfg["sigma_weight"] * nll + heads.huber_loss(mean, y, cfg["huber_delta_m"])
     mu, sigma, rho = heads.gaussian_from_raw(raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"])
     if kind == "mse":
         return heads.mse_loss(mu, y)
@@ -218,6 +259,20 @@ def batch_loss(
     return heads.beta_nll_loss(mu, sigma, rho, y, beta=cfg["beta"])
 
 
+def _validation_terms(
+    raw: torch.Tensor, y_cv: torch.Tensor, y: torch.Tensor, cfg: Mapping[str, Any]
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """``(mean, point, nll)`` for one batch: the mean used for MSE, the point forecast for ADE
+    and the mean NLL over the batch (a scalar tensor)."""
+    if head_of(cfg) == "mdn":
+        params = _mixture(raw, y_cv, cfg)
+        mean = heads.mixture_mean(params)
+        point = heads.point_forecast(params, cfg["mdn_point"] or "mean")
+        return mean, point, heads.mixture_nll_loss(params, y)
+    mu, sigma, rho = heads.gaussian_from_raw(raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"])
+    return mu, mu, heads.nll_loss(mu, sigma, rho, y)
+
+
 @torch.no_grad()
 def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, float]:
     """Validation metrics. NLL and MSE are per element, ADE is in metres."""
@@ -229,13 +284,11 @@ def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, floa
     for batch in loader:
         x_seq, x_static, y, y_cv, _ = (t.to(device) for t in batch)
         raw = model(x_seq, x_static)
-        mu, sigma, rho = heads.gaussian_from_raw(
-            raw, y_cv, cfg["sigma_floor_m"], cfg["sigma_scale_m"]
-        )
+        mean, point, nll = _validation_terms(raw, y_cv, y, cfg)
         b, t = y.shape[0], y.shape[1]
-        nll_sum += heads.nll_loss(mu, sigma, rho, y).item() * b * t
-        mse_sum += heads.mse_loss(mu, y).item() * b * t
-        err = torch.linalg.norm(mu - y, dim=-1).double().sum(dim=0).cpu().numpy()
+        nll_sum += nll.item() * b * t
+        mse_sum += heads.mse_loss(mean, y).item() * b * t
+        err = torch.linalg.norm(point - y, dim=-1).double().sum(dim=0).cpu().numpy()
         horizon_err = err if horizon_err is None else horizon_err + err
         n_windows += b
         n_steps = t

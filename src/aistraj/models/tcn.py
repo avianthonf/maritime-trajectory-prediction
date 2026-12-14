@@ -20,10 +20,14 @@ ignored, because nothing here is autoregressive.
 
 from __future__ import annotations
 
+from typing import Literal
+
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils.parametrizations import weight_norm
+
+from aistraj.models import heads
 
 OUT_DIM = 5
 KERNEL = 3
@@ -68,11 +72,18 @@ class TCNForecaster(nn.Module):
         dropout: float = 0.1,
         horizon: int = 30,
         use_static: bool = True,
+        head: Literal["gaussian", "mdn"] = "gaussian",
+        mdn_components: int = heads.MDN_COMPONENTS,
     ) -> None:
         super().__init__()
+        if head not in ("gaussian", "mdn"):
+            raise ValueError(f"head must be 'gaussian' or 'mdn', got {head!r}")
         self.channels = channels
         self.horizon = horizon
         self.use_static = use_static
+        self.head_kind = head
+        self.mdn_components = mdn_components
+        self.out_dim = OUT_DIM if head == "gaussian" else heads.mdn_out_dim(mdn_components)
 
         # Input standardisation statistics, as in seq2seq.RNNSeq2Seq. They are buffers, so
         # they are saved with the weights. The identity default leaves inputs unchanged
@@ -89,7 +100,7 @@ class TCNForecaster(nn.Module):
         self.head = nn.Sequential(
             nn.LayerNorm(channels),
             nn.Dropout(dropout),
-            nn.Linear(channels, horizon * OUT_DIM),
+            nn.Linear(channels, horizon * self.out_dim),
         )
         self._init_weights()
 
@@ -103,10 +114,18 @@ class TCNForecaster(nn.Module):
         last = self.head[-1]
         nn.init.normal_(last.weight, std=1e-3)
         nn.init.zeros_(last.bias)
+        # The flat head output is (horizon, out_dim) row-major, so the rows of every horizon
+        # step are a column slice of the (horizon, out_dim, channels) view.
+        weight = last.weight.view(self.horizon, self.out_dim, self.channels)
         with torch.no_grad():
-            # The flat head output is (horizon, OUT_DIM) row-major, so the mean rows of every
-            # horizon step are the first two columns of the (horizon, OUT_DIM, channels) view.
-            last.weight.view(self.horizon, OUT_DIM, self.channels)[:, :2].zero_()
+            if self.head_kind == "gaussian":
+                weight[:, :2].zero_()
+            else:
+                k = self.mdn_components
+                weight[:, heads.mdn_untrained_rows(k)].zero_()
+                last.bias.view(self.horizon, self.out_dim)[:, heads.mdn_mean_rows(k)].copy_(
+                    heads.mdn_mean_bias(k)
+                )
 
     @torch.no_grad()
     def set_input_stats(
@@ -141,4 +160,4 @@ class TCNForecaster(nn.Module):
         summary = self.encode(x_seq)[:, :, -1]
         if self.use_static:
             summary = summary + self.static_proj(x_static)
-        return self.head(summary).view(-1, self.horizon, OUT_DIM)
+        return self.head(summary).view(-1, self.horizon, self.out_dim)

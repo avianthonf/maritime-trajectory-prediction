@@ -1,0 +1,41 @@
+# GRU encoder-decoder with a 3-component bivariate Gaussian mixture head (ADR 0028).
+# Mirrors gru.yaml. Only the head differs: loss huber is the mixture NLL plus Huber on the
+# mixture mean, and the ADE point forecast is the mixture mean (mdn_point: mean).
+# data_dir is a placeholder: pass --data-dir with the processed hash directory.
+name: gru_mdn
+data_dir: data/processed/main
+seed: 0
+threads: null           # null: os.cpu_count() (ADR 0010, nproc)
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
+history_min: null       # null: full 30-minute history
+max_windows: null       # seeded subsample of train windows (ADR 0015); null = all
+ship_groups: null
+
+model:
+  name: gru_seq2seq
+  kwargs:
+    hidden: 128
+    layers: 2
+    dropout: 0.1
+    use_static: true
+    head: mdn           # gaussian | mdn (ADR 0028)
+    mdn_components: 3
+
+batch_size: 256
+lr: 1.0e-3
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+epochs: 30
+patience: 5
+loss: huber             # mdn: huber = mixture NLL + Huber on the mixture mean; also nll, mse
+huber_delta_m: 500.0
+sigma_weight: 1.0       # weight of the mixture NLL in the huber loss
+beta: 0.5
+warmup_mse_epochs: 0
+mdn_point: mean         # point forecast for ADE: mean | mode
+tf_start: 0.0           # free-running decoder, as in gru.yaml
+tf_decay_epochs: 10
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 60

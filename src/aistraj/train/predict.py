@@ -41,6 +41,21 @@ def _tensors(data: WindowDataset | Mapping[str, Any]) -> tuple[Tensor, Tensor, T
     raise TypeError("data must be a WindowDataset or a mapping with X_seq, X_static and Y_cv")
 
 
+def _moments(model: nn.Module, xs: Tensor, xst: Tensor, ycv: Tensor) -> tuple[Tensor, Tensor]:
+    """Gaussian ``(mu, cov)`` for one batch, in float64.
+
+    For a mixture head (ADR 0028) this is the moment-matched single Gaussian, so the
+    conformal calibration sees the same ``(mu, cov)`` shapes as for the single-Gaussian head.
+    """
+    raw = model(xs, xst)
+    if getattr(model, "head_kind", "gaussian") == "mdn":
+        params = heads.mdn_from_raw(raw, ycv, model.mdn_components)
+        mu, cov = heads.mixture_moments(params)
+        return mu.double(), cov.double()
+    mu, sigma, rho = heads.gaussian_from_raw(raw, ycv)
+    return mu.double(), heads.cov_from(sigma, rho).double()
+
+
 def predict(
     model: nn.Module,
     data: WindowDataset | Mapping[str, Any],
@@ -82,15 +97,13 @@ def predict(
             sl = slice(start, start + batch_size)
             xs, xst, ycv = x_seq[sl].to(dev), x_static[sl].to(dev), y_cv[sl].to(dev)
             if mc_samples == 0:
-                mu, sigma, rho = heads.gaussian_from_raw(model(xs, xst), ycv)
-                mu_b = mu.double()
-                cov_b = heads.cov_from(sigma, rho).double()
+                mu_b, cov_b = _moments(model, xs, xst, ycv)
             else:
                 mus, covs = [], []
                 for _ in range(mc_samples):
-                    mu, sigma, rho = heads.gaussian_from_raw(model(xs, xst), ycv)
-                    mus.append(mu.double())
-                    covs.append(heads.cov_from(sigma, rho).double())
+                    mu, cov = _moments(model, xs, xst, ycv)
+                    mus.append(mu)
+                    covs.append(cov)
                 mu_stack = torch.stack(mus)  # (S, B, T, 2)
                 mu_b = mu_stack.mean(dim=0)
                 deviation = mu_stack - mu_b

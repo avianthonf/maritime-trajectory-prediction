@@ -1,5 +1,9 @@
 """GRU or LSTM encoder-decoder with an autoregressive decoder (ADR 0010).
 
+With ``head="mdn"`` the output is a K-component mixture per minute (ADR 0028): the raw
+tensor is (B, T, 6K) and the decoder feeds back the mixture mean instead of the single-head
+mean. Everything else is unchanged.
+
 Contract (shared with the training code):
 
 - ``forward(x_seq, x_static, target_resid=None, teacher_forcing=0.0)`` takes
@@ -18,6 +22,8 @@ from typing import Literal
 
 import torch
 from torch import nn
+
+from aistraj.models import heads
 
 OUT_DIM = 5
 RESID_DIM = 2
@@ -38,15 +44,22 @@ class RNNSeq2Seq(nn.Module):
         dropout: float = 0.1,
         horizon: int = 30,
         use_static: bool = True,
+        head: Literal["gaussian", "mdn"] = "gaussian",
+        mdn_components: int = heads.MDN_COMPONENTS,
     ) -> None:
         super().__init__()
         if cell not in ("gru", "lstm"):
             raise ValueError(f"cell must be 'gru' or 'lstm', got {cell!r}")
+        if head not in ("gaussian", "mdn"):
+            raise ValueError(f"head must be 'gaussian' or 'mdn', got {head!r}")
         self.cell = cell
         self.hidden = hidden
         self.layers = layers
         self.horizon = horizon
         self.use_static = use_static
+        self.head_kind = head
+        self.mdn_components = mdn_components
+        out_dim = OUT_DIM if head == "gaussian" else heads.mdn_out_dim(mdn_components)
 
         rnn_cls = nn.GRU if cell == "gru" else nn.LSTM
         inter_layer_dropout = dropout if layers > 1 else 0.0
@@ -84,7 +97,7 @@ class RNNSeq2Seq(nn.Module):
         self.head = nn.Sequential(
             nn.LayerNorm(hidden),
             nn.Dropout(dropout),
-            nn.Linear(hidden, OUT_DIM),
+            nn.Linear(hidden, out_dim),
         )
         self._init_weights()
 
@@ -111,7 +124,20 @@ class RNNSeq2Seq(nn.Module):
         nn.init.normal_(self.head[-1].weight, std=1e-3)
         nn.init.zeros_(self.head[-1].bias)
         with torch.no_grad():
-            self.head[-1].weight[:RESID_DIM].zero_()
+            if self.head_kind == "gaussian":
+                self.head[-1].weight[:RESID_DIM].zero_()
+            else:
+                # Mixture: zero the logits and means, then give each component a symmetric
+                # offset. The components separate, and the mixture mean stays at CV.
+                k = self.mdn_components
+                self.head[-1].weight[heads.mdn_untrained_rows(k)].zero_()
+                self.head[-1].bias[heads.mdn_mean_rows(k)].copy_(heads.mdn_mean_bias(k))
+
+    def _feedback(self, raw_k: torch.Tensor) -> torch.Tensor:
+        """Residual the decoder feeds back: the point mean of this step, shape (B, 2)."""
+        if self.head_kind == "gaussian":
+            return raw_k[:, :RESID_DIM]
+        return heads.mdn_mean_residual(raw_k, self.mdn_components)
 
     @torch.no_grad()
     def set_input_stats(
@@ -160,7 +186,7 @@ class RNNSeq2Seq(nn.Module):
             dec_out, state = self.decoder(inp, state)
             raw_k = self.head(dec_out.squeeze(1))
             outputs.append(raw_k)
-            mean_k = raw_k[:, :RESID_DIM]
+            mean_k = self._feedback(raw_k)
             if use_teacher:
                 # Bernoulli per sample: True keeps the true residual for the next step.
                 use_true = torch.rand(batch, 1, device=x_seq.device) < teacher_forcing
