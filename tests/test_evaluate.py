@@ -419,3 +419,22 @@ def test_aci_variant_rows_are_written(tmp_path) -> None:
     assert len(aci) == len(BASELINE_MODELS) * 3 * 2
     assert aci["conformal_cov"].between(0.0, 1.0).all()
     assert result["meta"]["aci"] is True and result["meta"]["aci_gamma"] == 0.01
+
+
+def test_eval_configs_resolve_and_flags_default_off() -> None:
+    import yaml
+
+    repo = Path(__file__).resolve().parents[1] / "configs"
+    base = run.resolve_config(yaml.safe_load((repo / "eval.yaml").read_text(encoding="utf-8")))
+    assert base["coverage_by_group"] is False
+    assert base["mondrian_by"] is None
+    assert base["aci"] is False
+
+    v3 = run.resolve_config(
+        yaml.safe_load((repo / "eval_main_v3.yaml").read_text(encoding="utf-8"))
+    )
+    assert v3["coverage_by_group"] is True
+    assert v3["mondrian_by"] == "ship_group" and v3["mondrian_min_count"] == 200
+    assert v3["aci"] is True and v3["aci_gamma"] == 0.005
+    names = [m["name"] for m in v3["models"]]
+    assert names == ["stay_still", "cv", "ctrv", "kalman", "gru", "lstm", "transformer"]
