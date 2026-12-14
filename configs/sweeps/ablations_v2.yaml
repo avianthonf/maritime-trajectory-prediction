@@ -1,0 +1,25 @@
+# Ablations at the converged recipe (ADR 0032): 300k train windows, 20 cosine epochs, patience 8,
+# 3 seeds per arm, vessel-only build. Each arm changes one thing against reference (ADR 0025).
+# Run: uv run modal run scripts/modal_train.py --config configs/ablations/reference.yaml \
+#        --data-subdir vessel_773ce47f2150 --jobs configs/sweeps/ablations_v2.yaml
+- {config: configs/ablations/reference.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_reference_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/reference.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_reference_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/reference.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_reference_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history10.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history10_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history10.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history10_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history10.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history10_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history20.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history20_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history20.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history20_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/history20.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_history20_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/nostatic.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_nostatic_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/nostatic.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_nostatic_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/nostatic.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_nostatic_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_nll_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_nll_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_nll_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_mse.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_mse_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_mse.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_mse_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_mse.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_mse_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_beta_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_beta_nll_s0, seed=0, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_beta_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_beta_nll_s1, seed=1, max_windows=300000, epochs=20, patience=8, threads=8]}
+- {config: configs/ablations/loss_beta_nll.yaml, data_subdir: vessel_773ce47f2150, timeout_min: 50, sets: [name=abl2_loss_beta_nll_s2, seed=2, max_windows=300000, epochs=20, patience=8, threads=8]}
