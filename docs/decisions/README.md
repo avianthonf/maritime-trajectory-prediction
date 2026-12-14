@@ -82,4 +82,5 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0026 | [Vessel-only split mode](0026-vessel-only-split.md) | Accepted |
 | 0027 | [Per-window quality flags](0027-quality-flags.md) | Accepted |
 | 0028 | [TCN encoder and mixture density head](0028-tcn-and-mixture-head.md) | Accepted |
+| 0029 | [Conditional coverage, Mondrian conformal and delayed adaptive conformal](0029-conditional-coverage.md) | Accepted |
 | 0030 | [Traffic density: neighbouring vessels around each window anchor](0030-traffic-density.md) | Accepted |
