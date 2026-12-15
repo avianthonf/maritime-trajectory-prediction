@@ -5,7 +5,7 @@
 
 ## Context
 
-The pipeline builds one day at a time (ADR 0018). `build_day` in `src/aistraj/data/pipeline.py`
+The pipeline builds one day at a time ([ADR 0018](0018-per-day-pipeline-and-output-layout.md)). `build_day` in `src/aistraj/data/pipeline.py`
 reads one daily parquet, runs `clean_pipeline`, `resample_all` and `make_windows_and_drops`,
 and caches the result. Nothing carries state from one day to the next, so a voyage that crosses
 midnight UTC is cut into two voyages at the boundary. The pipeline docstring states this as a
@@ -49,7 +49,7 @@ card (section 7) and in the report's data section (4.3 / 4.4), with the measured
 The gain (about 2 % of windows) is small and mostly comes from fragments that the short-voyage
 rule would also discard. The stitched build would need carry-over state and a new resume path,
 which adds risk to a build that is already reproducible from the cache. Every window must lie
-inside one split's day range anyway (ADR 0018), so the splits are unaffected.
+inside one split's day range anyway ([ADR 0018](0018-per-day-pipeline-and-output-layout.md)), so the splits are unaffected.
 
 ## Consequences
 
