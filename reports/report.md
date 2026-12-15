@@ -365,7 +365,7 @@ Marginal coverage hides groups. The table below gives the 90% coverage of the en
 
 On manoeuvring windows the ensemble's 90% split region covers 79.5, 77.4 and 75.2% of windows at +10, +20 and +30 minutes. On straight windows the same region covers 94.9 to 97.3%. Mondrian by ship group does not change this. It groups by ship type and not by manoeuvre, and the manoeuvring coverage at +30 minutes is 74.7% (Mondrian) and 75.7% (ACI). The HSC group falls back to the global threshold, so its coverage is the same under the split and Mondrian methods (78.1% at +30 minutes). Mondrian raises the coverage of the high-density bin from 81.6 to 83.5% at +10 minutes, and from 83.5 to 84.2% at +30 minutes. This is a partial effect.
 
-The median 90% region at +30 minutes is 28.72 km² for the ensemble and 88.45 km² for CV (`reports/results/coverage.csv`). For 18 of the 60 ACI rows the mean area is infinite, so the region is unbounded at that level. The table uses the median area for ACI. We did not investigate the cause.
+The median 90% region at +30 minutes is 28.72 km² for the ensemble and 88.45 km² for CV (`reports/results/coverage.csv`). For 18 of the 60 ACI rows, some windows have an unbounded region, so the mean area was infinite before ADR 0037. The cause is a burst of misses that drives the delayed ACI level to zero or below, where the threshold is +inf (ADR 0037). The share of unbounded windows is below 1% in every row (at most 0.89%, `inf_share` in `reports/results/coverage.csv` and `reports/results/aci_diagnostics.csv`), and coverage does not change. The ACI mean area is now the mean over bounded regions only. For the ensemble at +30 minutes it is 61.98 km², against a median of 30.09 km², so read it with `inf_share`.
 
 The report does not claim conditional coverage. The coverage is near nominal over all windows and over most groups, but not for manoeuvring windows.
 
@@ -589,7 +589,7 @@ The study covers one region, one month and Class A vessels only (Section 10.1). 
 - Models are small. The recurrent models are at most about 0.5 M parameters (`docs/decisions/0010-deep-models.md`), and the TCN is about 0.3 M.
 - MC dropout is not run (`mc_samples: 0` in the configs). The LSTM-cell comparison is in the main table only, not in an ablation.
 - The conformal guarantee is marginal. Manoeuvring windows are under-covered at 90% (Section 7.3). Mondrian by ship group does not fix that.
-- For 18 of 60 ACI rows the mean area is infinite. The cause is not investigated.
+- For 18 of 60 ACI rows the mean area is over bounded regions only, because some windows have an unbounded region (below 1% of windows in every row). The mean must be read with `inf_share` (ADR 0037).
 - The Kalman filter is fitted on 20,000 training windows, not all of them (`reports/results/meta.json`).
 - Seeds: the five deep models have seeds 0, 1 and 2 (Section 7.6). The ablation reference and each arm have seeds 0, 1 and 2. The ensemble is three GRU+MDN seeds.
 - The gate of Section 9.2 is a negative result on one split. It was not tuned further.

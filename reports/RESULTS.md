@@ -96,6 +96,8 @@ Mean of (model error − reference error) in metres, with the vessel-cluster 95%
 
 Nominal levels 50% and 90%. Raw coverage uses the model's own Gaussian, without calibration; it is blank for models that have no covariance. Conformal coverage is from split conformal on the calib split. Area is the conformal region, in km².
 
+For ACI rows, the area column is the mean over windows whose region is bounded. Some windows have an unbounded region (an infinite threshold), and they are left out of this mean. Their share is in `inf_share` in `reports/results/coverage.csv` and `reports/results/aci_diagnostics.csv`, and is at most 0.9% in every row. See ADR 0037 (`docs/decisions/0037-aci-unbounded-regions.md`).
+
 | Model | Horizon | Nominal | Raw coverage | Conformal coverage | Conformal gap (pts) | Area km² (mean) |
 |---|---|---|---|---|---|---|
 | `stay_still` | +10 | 50% | — | 50.9% | +0.9 | 31.554 |
