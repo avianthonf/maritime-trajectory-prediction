@@ -11,10 +11,13 @@ Phase 1 (PRs #1 to #34) delivered every item of the original prompt in some form
 
 - The GRU, LSTM and Transformer were stopped after 4 to 5 of their 30 epochs by a 60-minute
   CPU cap, so the cosine schedule never reached low learning rates.
-- Constant velocity (CV) beats the deep models at the median. At +10 min CV is 101 m and the
-  GRU 114 m. On straight segments, which are 61% of test windows, CV wins at every horizon.
-- The vessel-and-date split left 51% of the windows unused. The test set has only 175 vessels
-  and calibration only 78.
+- Constant velocity (CV) beats the deep models at the median. At +10 min CV is 96 m and the
+  GRU 109 m (v5, `reports/results/summary.csv`; the audit measured 101 m and 114 m on the
+  earlier build). On straight segments, which are 66% of test windows (104,548 of 157,924),
+  CV wins at every horizon (`reports/results/breakdown_manoeuvre.csv`).
+- The vessel-and-date split left 51% of the windows unused, with 175 test vessels and 78
+  calibration vessels. The vessel-only build has 417 test vessels and 237 calibration vessels
+  (`reports/results/meta.json`).
 - Several items are missing: the traffic-density breakdown, harbour and crossing cases,
   conditional coverage, a committed interactive map, a 3D view, and a passing CI run.
 

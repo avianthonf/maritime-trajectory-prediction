@@ -78,6 +78,7 @@ Source: `reports/RESULTS.md`, ADR 0009.
 
 Mean haversine error in metres, with 95% vessel-cluster bootstrap CI (1000 resamples).
 
+<!-- BEGIN TABLE:slides_mean -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `stay_still` | 2,899.2 [2,719.8, 3,099.5] | 5,683.1 [5,315.7, 6,081.0] | 8,370.7 [7,839.5, 8,973.8] |
@@ -90,6 +91,7 @@ Mean haversine error in metres, with 95% vessel-cluster bootstrap CI (1000 resam
 | `tcn` | 307.4 [267.4, 356.2] | 899.6 [805.7, 1,006.3] | 1,662.1 [1,526.1, 1,820.8] |
 | `gru_mdn` (seed 0) | 312.4 [270.5, 360.2] | 917.7 [817.3, 1,029.4] | 1,679.8 [1,532.9, 1,846.7] |
 | `ensemble` (3 seeds) | 306.2 [266.0, 351.8] | 900.3 [805.4, 1,008.8] | 1,648.5 [1,504.6, 1,800.5] |
+<!-- END TABLE:slides_mean -->
 
 Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
@@ -99,6 +101,7 @@ Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
 Median haversine error in metres, with 95% vessel-cluster bootstrap CI.
 
+<!-- BEGIN TABLE:slides_median -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `stay_still` | 3,137.6 [2,988.5, 3,294.1] | 6,188.8 [5,872.3, 6,509.4] | 9,166.8 [8,669.0, 9,657.6] |
@@ -111,6 +114,7 @@ Median haversine error in metres, with 95% vessel-cluster bootstrap CI.
 | `tcn` | 105.2 [98.2, 114.6] | 349.8 [323.4, 384.8] | 733.1 [672.4, 811.4] |
 | `gru_mdn` (seed 0) | 106.8 [99.4, 116.2] | 343.8 [318.4, 377.1] | 712.5 [652.0, 789.6] |
 | `ensemble` (3 seeds) | 104.7 [97.7, 113.5] | 342.1 [316.2, 377.0] | 707.4 [649.1, 787.5] |
+<!-- END TABLE:slides_median -->
 
 Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
@@ -139,7 +143,7 @@ Source: `reports/results/summary.csv`, `reports/results/bootstrap.csv`.
 - On straight segments, CV has the lower median: 73 against 81 m at +10 min, 218 against 243 m at +20 min, and 415 against 456 m at +30 min.
 - Gate (ADR 0035): use CV when the past track is straight, otherwise the ensemble. The past course change is the feature.
 - The threshold chosen on calib is 0.0 degrees. The gate sends 0.27 % of test windows to CV.
-- Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. The past-only gate does not close the gap. This is a negative result.
+- Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. A past-only turn gate does not close the gap. This is a negative result for turn gates only (`docs/eda/04-error-anatomy.md`, Section 1).
 - A different point forecast of the same mixture does close it (next slide).
 
 Source: `reports/RESULTS.md` (median gap section), `reports/results/hybrid/`, `docs/decisions/0035-past-only-cv-gate.md`.
@@ -176,7 +180,7 @@ Every model's error rises from +10 to +20 to +30 min (sanity check 2). Paired di
 
 ## Breakdown: traffic density and manoeuvre
 
-Mean error at +30 min, in metres. The manoeuvre label uses the future track, so it is an analysis only (ADR 0035).
+Mean error at +30 min, in metres. The future-track label selects on the outcome, so it is an analysis only (ADR 0013). The past-only label (ADR 0046) is the one to read: straight, manoeuvring, and slow below 3 kn of history SOG.
 
 | Segment | Windows | CV | Ensemble | Stay still |
 |---|---|---|---|---|
@@ -186,10 +190,11 @@ Mean error at +30 min, in metres. The manoeuvre label uses the future track, so 
 | Manoeuvring | 53,376 | 4,046 | 3,035 | 6,546 |
 | Straight | 104,548 | 899 | 941 | 9,302 |
 
-- The ensemble beats CV in dense and medium traffic and on manoeuvring segments.
+- The ensemble beats CV in dense and medium traffic and on manoeuvring segments (future label).
+- Past-only label: the ensemble's +30 min median is 22 m above CV on straight windows (9 to 40 m). Its +30 min 90 % coverage on manoeuvring windows is 89 % (vessel interval 86.6 to 90.6 %), against 75 % under the future label (ADR 0046).
 - On straight segments the mean is lower for CV at +20 and +30 min, as well as the median.
 
-Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`.
+Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`, `reports/results/manoeuvre_v2/`.
 
 ---
 
@@ -248,6 +253,7 @@ Source: `reports/results/ablations_v2/summary.csv`, `reports/RESULTS.md` (ablati
 
 Mean error in metres over seeds 0, 1 and 2, with the SD in brackets.
 
+<!-- BEGIN TABLE:slides_seeds -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `gru` | 316.0 (1.1) | 921.2 (2.7) | 1,684.3 (2.0) |
@@ -255,6 +261,7 @@ Mean error in metres over seeds 0, 1 and 2, with the SD in brackets.
 | `transformer` | 319.6 (2.7) | 937.3 (4.8) | 1,713.9 (6.7) |
 | `tcn` | 306.5 (0.7) | 898.1 (1.3) | 1,660.5 (1.4) |
 | `gru_mdn` | 313.4 (0.8) | 920.7 (2.7) | 1,682.6 (2.6) |
+<!-- END TABLE:slides_seeds -->
 
 The spread between seeds is small next to the gap to CV. Source: `reports/results/seeds/summary.csv`.
 
@@ -282,7 +289,8 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 - **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.
 - **One region, one month, Class A only.** Results may not hold for other waters, seasons or vessel classes.
-- **Median gap.** The past-only gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
+- **Median gap.** A past-only turn gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
+- **Gap windows.** 5.5 % of test windows span a raw-fix silence above 2 minutes that the resampler interpolated. They carry 23 % of the +30 min mean gain, and the quality flags do not catch them (ADR 0047).
 - **Overlapping windows.** Windows 60 minutes long, 5 minutes apart, so the window counts overstate the independent samples.
 - **Data licence.** The DMA conditions of use have not been read (`docs/data_card.md`, section 2).
 

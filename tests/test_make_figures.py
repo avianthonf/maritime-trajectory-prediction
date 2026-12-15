@@ -7,6 +7,7 @@ and a small test.npz with straight, turning, slowing and random tracks.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -156,7 +157,7 @@ def _write_results(results: Path, data: dict[str, np.ndarray]) -> None:
 
 
 def _write_run(runs: Path) -> None:
-    run = runs / "main_gru"
+    run = runs / "v_gru_s0"
     run.mkdir(parents=True)
     rows = []
     for epoch in range(5):
@@ -171,8 +172,13 @@ def _write_run(runs: Path) -> None:
         )
     pd.DataFrame(rows).to_csv(run / "metrics.csv", index=False)
     (run / "summary.json").write_text("{}")
+    # The VES-3 traisformer baseline is finished too, but the default glob must skip it.
+    baseline = runs / "v_traisformer_s0"
+    baseline.mkdir()
+    pd.DataFrame(rows).to_csv(baseline / "metrics.csv", index=False)
+    (baseline / "summary.json").write_text("{}")
     # A run that is still training has a metrics.csv but no summary.json: it must be skipped.
-    still = runs / "main_transformer"
+    still = runs / "v_transformer_s0"
     still.mkdir()
     pd.DataFrame(rows).to_csv(still / "metrics.csv", index=False)
 
@@ -281,6 +287,106 @@ def test_pick_voyage_returns_time_ordered_subset():
     assert np.all(np.diff(data["t0"][idx]) > 0)
 
 
+def _one_record() -> list[report.FigureRecord]:
+    return [report.FigureRecord("error_vs_horizon.png", "Mean error at each horizon")]
+
+
+def test_write_readme_keeps_hand_text_outside_the_markers(tmp_path):
+    before = "# Report figures\n\nHand text, Göteborg included.\n\n"
+    after = "\n## Notes\n\nA hand-written note that must survive.\n"
+    stale = f"{report.AUTO_BEGIN}\n\nstale table\n{report.AUTO_END}"
+    (tmp_path / "README.md").write_text(before + stale + after, encoding="utf-8")
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd", runs_line="Runs: 1.")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert text.startswith(before)
+    assert text.endswith(after)
+    assert "stale table" not in text
+    assert "error_vs_horizon.png" in text and "Runs: 1." in text
+    assert text.count(report.AUTO_BEGIN) == 1 and text.count(report.AUTO_END) == 1
+
+
+def test_write_readme_appends_the_block_when_there_are_no_markers(tmp_path):
+    hand = "# My figures\n\nNo markers in this file, Göteborg.\n"
+    (tmp_path / "README.md").write_text(hand, encoding="utf-8")
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert text.startswith(hand)
+    appended = text[len(hand) :]
+    assert appended.count(report.AUTO_BEGIN) == 1 and appended.count(report.AUTO_END) == 1
+    assert "error_vs_horizon.png" in appended
+
+
+def test_write_readme_refuses_a_file_with_one_marker(tmp_path):
+    (tmp_path / "README.md").write_text(f"hand\n{report.AUTO_BEGIN}\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    assert (tmp_path / "README.md").read_text(encoding="utf-8") == f"hand\n{report.AUTO_BEGIN}\n"
+
+
+HAND_TABLE = [
+    "| File | Size (KB) | What it shows | Flags | Notes |",
+    "|---|---:|---|---|---|",
+    "| `skill_vs_cv.png` | 133 | Median skill against CV | `--skill` | hand note for skill |",
+    "| `val_ade_curves.png` | 123 | Validation ADE per epoch | direct call (see above) "
+    "| Legend shows run names, not model labels |",
+]
+
+
+def _hand_readme(out: Path) -> Path:
+    text = (
+        "# Report figures\n\nHand text.\n\n"
+        + f"{report.AUTO_BEGIN}\n\nRuns: old line.\n\n"
+        + "\n".join(HAND_TABLE)
+        + f"\n{report.AUTO_END}\n\nTail text.\n"
+    )
+    (out / "README.md").write_text(text, encoding="utf-8")
+    return out / "README.md"
+
+
+def test_default_rebuild_keeps_rows_it_did_not_write_and_hand_notes(tmp_path):
+    (tmp_path / "val_ade_curves.png").write_bytes(b"x" * 87_400)
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    readme = _hand_readme(tmp_path)
+    records = [
+        report.FigureRecord("error_vs_horizon.png", "Mean error", "none"),
+        report.FigureRecord("val_ade_curves.png", "Validation ADE", "runs: v_gru_s0"),
+    ]
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new line.")
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    assert HAND_TABLE[2] in lines  # a row this run did not write is kept byte for byte
+    assert (
+        "| `val_ade_curves.png` | 87 | Validation ADE per epoch | direct call (see above) "
+        "| Legend shows run names, not model labels |" in lines
+    )
+    assert "Runs: new line." in lines and "Runs: old line." not in lines
+    assert "Tail text." in readme.read_text(encoding="utf-8")
+    assert "| File | Size (KB) | What it shows | Flags | Notes |" in lines
+    # error_vs_horizon.png is not in the hand table yet, so it gets a row at the end of the table.
+    end = lines.index(report.AUTO_END)
+    assert lines[end - 1].startswith("| `error_vs_horizon.png` | 76 | Mean error |  | none |")
+
+
+def test_rebuild_adds_a_row_for_a_new_file(tmp_path):
+    (tmp_path / "new_figure.png").write_bytes(b"x" * 5_000)
+    readme = _hand_readme(tmp_path)
+    records = [report.FigureRecord("new_figure.png", "A new figure", "a note")]
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: 1.")
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    end = lines.index(report.AUTO_END)
+    assert lines[end - 1] == "| `new_figure.png` | 5 | A new figure |  | a note |"
+    assert HAND_TABLE[3] in lines and HAND_TABLE[2] in lines
+
+
+def test_rebuild_without_a_parseable_table_writes_the_generated_one(tmp_path):
+    (tmp_path / "README.md").write_text(
+        f"{report.AUTO_BEGIN}\n\nno table here\n{report.AUTO_END}\n", encoding="utf-8"
+    )
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "no table here" not in text
+    assert "| File | Size (KB) | What it shows | Notes |" in text
+
+
 # -- the script, end to end -----------------------------------------------------------
 
 
@@ -291,14 +397,18 @@ def _run_script(synthetic: dict, out: Path, extra: list[str] | None = None):
         str(SCRIPT),
         "--results",
         str(synthetic["results"]),
-        "--runs",
-        str(synthetic["runs"]),
+        "--runs-glob",
+        str(synthetic["runs"] / "v_*_s0"),
         "--data-dir",
         str(synthetic["data_dir"]),
         "--out",
         str(out),
         "--map-out",
         str(out / "maps" / "cases.html"),
+        "--space-time-out",
+        str(out / "maps" / "trajectory_3d.html"),
+        "--trips-out",
+        str(out / "maps" / "trips.html"),
     ] + (extra or [])
     return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=ROOT, timeout=600)
 
@@ -345,7 +455,7 @@ def test_script_reports_skipped_attention_and_records_case_indices(synthetic, tm
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "no Transformer run model loaded: attention map skipped" in proc.stdout
     assert not (out / "attention_map.png").exists()
-    assert not (out / "maps").exists()
+    assert not (out / "maps" / "cases.html").exists()
     readme = (out / "README.md").read_text()
     assert "| straight |" in readme and "| failure |" in readme
 
@@ -358,8 +468,8 @@ def test_script_runs_without_data_dir(synthetic, tmp_path):
         str(SCRIPT),
         "--results",
         str(synthetic["results"]),
-        "--runs",
-        str(synthetic["runs"]),
+        "--runs-glob",
+        str(synthetic["runs"] / "v_*_s0"),
         "--data-dir",
         str(tmp_path / "missing"),
         "--out",
@@ -377,8 +487,32 @@ def test_unfinished_run_is_reported_and_not_plotted(synthetic, tmp_path):
     out = tmp_path / "figures4"
     proc = _run_script(synthetic, out, extra=["--no-map"])
     assert proc.returncode == 0, proc.stderr[-2000:]
-    assert "main_transformer has no summary.json" in proc.stdout
+    assert "v_transformer_s0 has no summary.json" in proc.stdout
+    assert "v_traisformer_s0 skipped" in proc.stdout
+    assert "runs (" in proc.stdout and "v_gru_s0" in proc.stdout
     assert "no Transformer run model loaded" in proc.stdout
+
+
+def test_run_glob_picks_only_the_finished_v_runs(tmp_path):
+    for name in ("v_gru_s0", "v_traisformer_s0", "main_gru"):
+        run = tmp_path / name
+        run.mkdir()
+        (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+        (run / "summary.json").write_text("{}")
+    lines: list[str] = []
+    picked = report.resolve_run_dirs(str(tmp_path / "v_*_s0"), log=lines.append)
+    assert picked == [tmp_path / "v_gru_s0"]
+    assert any("v_traisformer_s0 skipped" in line for line in lines)
+
+
+def test_run_glob_orders_runs_by_figure_model_order(tmp_path):
+    for model in ("gru_mdn", "tcn", "transformer", "lstm", "gru"):
+        run = tmp_path / f"v_{model}_s0"
+        run.mkdir()
+        (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+        (run / "summary.json").write_text("{}")
+    names = [d.name for d in report.resolve_run_dirs(str(tmp_path / "v_*_s0"), log=lambda _: None)]
+    assert names == ["v_gru_s0", "v_lstm_s0", "v_transformer_s0", "v_tcn_s0", "v_gru_mdn_s0"]
 
 
 def test_turn_rule_skips_a_vessel_turning_on_the_spot():
@@ -417,3 +551,98 @@ def test_sog_mismatch_picks_fastest_window_with_stopped_report():
     assert list(mask) == [True, True, False, False]
     choice = report.select_mismatch(kin, np.array([1.0, 2.0, 3.0, 4.0]))
     assert choice is not None and choice.index == 1 and choice.name == "sog_mismatch"
+
+
+# -- defaults and the README table ----------------------------------------------------
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("make_figures", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _finished_run(run: Path) -> None:
+    run.mkdir(parents=True)
+    (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+    (run / "summary.json").write_text("{}")
+
+
+def test_no_arguments_selects_the_v5_runs_and_every_optional_figure(tmp_path, monkeypatch):
+    for model in ("gru", "lstm", "transformer", "tcn", "gru_mdn"):
+        _finished_run(tmp_path / "runs" / f"v_{model}_s0")
+    _finished_run(tmp_path / "runs" / "v_traisformer_s0")
+    monkeypatch.chdir(tmp_path)
+    calls: list[dict] = []
+    script = _load_script()
+    monkeypatch.setattr(script, "build_report", lambda **kwargs: calls.append(kwargs) or [])
+
+    assert script.main([]) == 0
+
+    (kwargs,) = calls
+    assert report.DEFAULT_RUNS_GLOB == "runs/v_*_s0" == kwargs["runs_glob"]
+    assert [d.name for d in kwargs["run_dirs"]] == [
+        "v_gru_s0",
+        "v_lstm_s0",
+        "v_transformer_s0",
+        "v_tcn_s0",
+        "v_gru_mdn_s0",
+    ]
+    assert kwargs["model_runs"] is None
+    assert kwargs["extras"] == report.Extras(
+        skill=True, density=True, spatial=True, case_studies=True, space_time=True, trips=True
+    )
+
+
+def test_no_flags_skip_their_figures(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    calls: list[dict] = []
+    script = _load_script()
+    monkeypatch.setattr(script, "build_report", lambda **kwargs: calls.append(kwargs) or [])
+
+    script.main(["--no-skill", "--no-trips", "--no-case-studies"])
+
+    (kwargs,) = calls
+    assert kwargs["run_dirs"] == []
+    assert kwargs["extras"].skill is False
+    assert kwargs["extras"].trips is False
+    assert kwargs["extras"].case_studies is False
+    assert kwargs["extras"].density is True
+
+
+def test_rebuild_matches_a_bare_file_cell_without_duplicating_the_row(tmp_path):
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{report.AUTO_BEGIN}\n\nRuns: old.\n\n"
+        "| File | Size (KB) | What it shows | Notes |\n"
+        "|---|---:|---|---|\n"
+        "| error_vs_horizon.png | 1 | Hand title | keep me |\n"
+        f"{report.AUTO_END}\n",
+        encoding="utf-8",
+    )
+    records = [report.FigureRecord("error_vs_horizon.png", "Mean error", "none")]
+
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new.")
+
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    rows = [line for line in lines if "error_vs_horizon.png" in line]
+    assert rows == ["| error_vs_horizon.png | 76 | Hand title | keep me |"]
+
+
+def test_rebuild_refuses_a_row_with_the_wrong_cell_count(tmp_path):
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    (tmp_path / "README.md").write_text(
+        f"{report.AUTO_BEGIN}\n\n"
+        "| File | Size (KB) | What it shows | Notes |\n"
+        "|---|---:|---|---|\n"
+        "| `error_vs_horizon.png` | 1 | Hand title |\n"
+        f"{report.AUTO_END}\n",
+        encoding="utf-8",
+    )
+    records = [report.FigureRecord("error_vs_horizon.png", "Mean error", "none")]
+
+    with pytest.raises(ValueError, match="has 3 cells, the header has 4"):
+        report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new.")

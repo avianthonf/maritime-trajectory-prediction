@@ -484,8 +484,9 @@ def test_predict_and_load_model_device_argument(tmp_path, monkeypatch) -> None:
     model = _dummy_model(dropout=0.3)
     default, _ = predict(model, arrays)
     on_auto, _ = predict(model, arrays, batch_size=7, device="auto")
-    assert np.array_equal(default.mu, on_auto.mu)
-    assert np.array_equal(default.cov, on_auto.cov)
+    # Batch size changes the float32 reduction order (BLAS), so allow 1e-3 m of noise.
+    np.testing.assert_allclose(default.mu, on_auto.mu, rtol=1e-5, atol=1e-3)
+    np.testing.assert_allclose(default.cov, on_auto.cov, rtol=1e-5, atol=1e-3)
     with pytest.raises(RuntimeError, match="cuda"):
         predict(model, arrays, device="cuda")
 
@@ -518,8 +519,9 @@ def test_predict_accepts_arrays_and_is_deterministic_in_eval() -> None:
     model = _dummy_model(dropout=0.3)
     a, _ = predict(model, arrays)
     b, _ = predict(model, arrays, batch_size=7)
-    assert np.allclose(a.mu, b.mu)
-    assert np.allclose(a.cov, b.cov)
+    # Batch size changes the float32 reduction order (BLAS), so allow 1e-3 m of noise.
+    np.testing.assert_allclose(a.mu, b.mu, rtol=1e-5, atol=1e-3)
+    np.testing.assert_allclose(a.cov, b.cov, rtol=1e-5, atol=1e-3)
 
 
 def test_mc_dropout_matches_moment_matching_reference() -> None:
