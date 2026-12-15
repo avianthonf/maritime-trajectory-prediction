@@ -1,6 +1,6 @@
 {
-  "created_utc": "2026-12-14T16:37:31+00:00",
-  "git_commit": "5c69c97e9518efaedccd63dcf67974368804b8d5",
+  "created_utc": "2026-12-15T09:10:13+00:00",
+  "git_commit": "425e32e115a071cb8c95ef5aad29c18f52556605",
   "git_dirty": false,
   "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
   "data_hash": "a59929d79a62",
@@ -89,56 +89,56 @@
   "timings": {
     "stay_still": {
       "predict_s": 0.0,
-      "summarise_s": 20.026,
+      "summarise_s": 21.017,
       "ms_per_window": 0.0
     },
     "cv": {
-      "predict_s": 0.044,
-      "summarise_s": 20.394,
+      "predict_s": 0.052,
+      "summarise_s": 21.033,
       "ms_per_window": 0.0002
     },
     "ctrv": {
-      "predict_s": 0.924,
-      "summarise_s": 21.713,
-      "ms_per_window": 0.0035
+      "predict_s": 0.804,
+      "summarise_s": 21.994,
+      "ms_per_window": 0.0032
     },
     "kalman": {
-      "predict_s": 11.382,
-      "summarise_s": 275.756,
-      "ms_per_window": 0.039
+      "predict_s": 7.93,
+      "summarise_s": 284.551,
+      "ms_per_window": 0.0291
     },
     "gru": {
-      "predict_s": 35.671,
-      "summarise_s": 277.628,
-      "ms_per_window": 0.1336
+      "predict_s": 29.948,
+      "summarise_s": 280.765,
+      "ms_per_window": 0.108
     },
     "lstm": {
-      "predict_s": 44.326,
-      "summarise_s": 275.274,
-      "ms_per_window": 0.1579
+      "predict_s": 41.389,
+      "summarise_s": 273.504,
+      "ms_per_window": 0.1381
     },
     "transformer": {
-      "predict_s": 26.043,
-      "summarise_s": 265.859,
-      "ms_per_window": 0.1006
+      "predict_s": 32.813,
+      "summarise_s": 274.545,
+      "ms_per_window": 0.1162
     },
     "tcn": {
-      "predict_s": 15.292,
-      "summarise_s": 270.922,
-      "ms_per_window": 0.0575
+      "predict_s": 19.544,
+      "summarise_s": 276.527,
+      "ms_per_window": 0.0728
     },
     "gru_mdn": {
-      "predict_s": 32.92,
-      "summarise_s": 273.66,
-      "ms_per_window": 0.1225
+      "predict_s": 33.674,
+      "summarise_s": 271.031,
+      "ms_per_window": 0.128
     },
     "ensemble": {
-      "predict_s": 91.341,
-      "summarise_s": 276.663,
-      "ms_per_window": 0.3369
+      "predict_s": 100.927,
+      "summarise_s": 272.752,
+      "ms_per_window": 0.3722
     }
   },
-  "bootstrap_s": 54.242,
-  "elapsed_s": 2409.457,
+  "bootstrap_s": 54.374,
+  "elapsed_s": 2437.452,
   "sanity_all_pass": true
 }

@@ -542,6 +542,17 @@ def coverage_rows(
 
     ``labels`` gives the group of each window for a ``MondrianCalibrator``; leave it None
     for the global calibrator.
+
+    An adaptive region can be unbounded: its threshold is +inf when the level reaches 1
+    (Gibbs and Candes 2021, ADR 0029), and its area is then infinite. ``inf_share`` is the
+    fraction of windows with such a region at that horizon and level. It is 0.0 when every
+    region is bounded, as it is for split conformal and Mondrian in the v5 evaluation. The
+    area is the mean over the windows with a finite region only (``area_km2``), so a few
+    unbounded windows do not turn the mean into inf. If every region is unbounded,
+    ``area_km2`` is NaN. ``area_km2_median`` is taken over all windows, so it is inf only when
+    ``inf_share`` is at least 0.5. Coverage counts an unbounded region as covering, as it does
+    in the stream. Nothing else changes: the thresholds and the update are the ones in
+    ``AdaptiveConformal``.
     """
     Y = np.asarray(windows["Y"], dtype=np.float64)
     N, T = Y.shape[:2]
@@ -556,6 +567,8 @@ def coverage_rows(
                 else np.nan
             )
             area = np.broadcast_to(areas[p], (N, T))[:, step]
+            unbounded = np.isposinf(area)
+            finite_area = area[~unbounded]
             rows.append(
                 {
                     "model": name,
@@ -563,8 +576,9 @@ def coverage_rows(
                     "level": p,
                     "raw_cov": raw,
                     "conformal_cov": float(hits[p][:, step].mean()),
-                    "area_km2": float(area.mean()),
+                    "area_km2": float(finite_area.mean()) if finite_area.size else np.nan,
                     "area_km2_median": float(np.median(area)),
+                    "inf_share": float(unbounded.mean()),
                 }
             )
     return rows
