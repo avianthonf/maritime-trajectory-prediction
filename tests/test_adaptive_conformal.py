@@ -8,11 +8,20 @@ also check that a window never uses an outcome it could not yet have seen.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
-from aistraj.eval.conformal import AdaptiveConformal, ConformalCalibrator, conformal_rank
-from aistraj.eval.metrics import region_area_km2
+from aistraj.eval import run as eval_run
+from aistraj.eval.conformal import (
+    AdaptiveConformal,
+    AdaptiveRun,
+    ConformalCalibrator,
+    conformal_rank,
+)
+from aistraj.eval.metrics import HORIZON_STEPS, circle_area_km2, region_area_km2
+from aistraj.models.baselines import Prediction
 
 T = 2
 SIGMA = np.array([[900.0, 300.0], [300.0, 400.0]])
@@ -187,3 +196,91 @@ def test_rejects_bad_arguments_and_unfitted_use() -> None:
     fitted = AdaptiveConformal(levels=(0.9,)).fit(np.zeros_like(Y), _cov(10), Y)
     with pytest.raises(ValueError):
         fitted.run(np.zeros_like(Y), _cov(10), Y, times=_minute_times(9))
+
+
+def _burst_stream(
+    n_windows: int = 200, steps: int = 30
+) -> tuple[np.ndarray, np.ndarray, AdaptiveRun]:
+    """Calibration norms 1..100 at every step. Windows 20 to 29 of the stream are far outside
+    (norm 1000) and every other window is inside (norm 0). With gamma 0.05 the first misses push
+    the level of the 0.9 region past 1, so the thresholds become +inf. The updates are delayed
+    by the horizon, so the thresholds stay infinite for some windows after the burst."""
+    n_cal = 100
+    Y_cal = np.zeros((n_cal, steps, 2))
+    Y_cal[:, :, 0] = np.arange(1, n_cal + 1, dtype=np.float64)[:, None]
+    Y_t = np.zeros((n_windows, steps, 2))
+    Y_t[20:30, :, 0] = 1000.0
+    run = (
+        AdaptiveConformal(levels=(0.9,), gamma=0.05)
+        .fit(np.zeros_like(Y_cal), None, Y_cal)
+        .run(np.zeros_like(Y_t), None, Y_t, times=_minute_times(n_windows))
+    )
+    return Y_t, Y_cal, run
+
+
+def test_burst_of_misses_gives_infinite_thresholds_then_recovers() -> None:
+    Y_t, _, run = _burst_stream()
+    thr = run.thresholds[0.9]
+    hits = run.hits(np.zeros_like(Y_t), None, Y_t)[0.9]
+    inf_mask = np.isposinf(thr)
+    assert inf_mask.any(), "the miss burst should drive alpha to 0 or below"
+    # An infinite threshold covers everything, so those windows are hits, even the misses.
+    assert hits[inf_mask].all()
+    # The misses start at window 20, so no threshold can be infinite before it.
+    assert not inf_mask[:20].any()
+    # After the burst the run recovers: the last windows have finite thresholds at every step.
+    assert np.isfinite(thr[-10:]).all()
+
+
+def test_coverage_rows_use_finite_area_and_report_the_true_inf_share() -> None:
+    Y_t, _, run = _burst_stream()
+    pred = Prediction(mu=np.zeros_like(Y_t), cov=None)
+    rows = eval_run.coverage_rows("burst_aci", pred, {"Y": Y_t}, run, (0.9,))
+    by_horizon = {r["horizon"]: r for r in rows}
+    assert set(by_horizon) == set(HORIZON_STEPS)
+    assert by_horizon[10]["inf_share"] > 0.0
+    for horizon, step in HORIZON_STEPS.items():
+        thr = run.thresholds[0.9][:, step]
+        row = by_horizon[horizon]
+        assert row["inf_share"] == pytest.approx(float(np.isposinf(thr).mean()), abs=0.0)
+        assert np.isfinite(row["area_km2"])
+        finite = np.isfinite(thr)
+        assert row["area_km2"] == pytest.approx(float(circle_area_km2(thr[finite]).mean()))
+        # The median is over all windows: inf only when more than half are unbounded.
+        if row["inf_share"] > 0.5:
+            assert row["area_km2_median"] == np.inf
+        elif row["inf_share"] < 0.5:
+            assert np.isfinite(row["area_km2_median"])
+
+
+def test_split_conformal_rows_have_zero_inf_share() -> None:
+    rng = np.random.default_rng(5)
+    steps = 30
+    cal = _draw(rng, 400, 1.0, steps=steps)
+    Y_t = _draw(rng, 300, 1.0, steps=steps)
+    calibrator = ConformalCalibrator(levels=(0.5, 0.9)).fit(
+        np.zeros_like(cal), _cov(400, steps), cal
+    )
+    pred = Prediction(mu=np.zeros_like(Y_t), cov=_cov(300, steps))
+    rows = eval_run.coverage_rows("cv", pred, {"Y": Y_t}, calibrator, (0.5, 0.9))
+    assert len(rows) == 3 * 2
+    assert all(r["inf_share"] == 0.0 for r in rows)
+    assert all(np.isfinite(r["area_km2"]) for r in rows)
+
+
+def test_all_unbounded_regions_give_nan_area_not_inf() -> None:
+    N, steps = 10, 30
+    Y = np.zeros((N, steps, 2))
+    all_inf = AdaptiveRun(
+        score="euclidean",
+        thresholds={0.9: np.full((N, steps), np.inf)},
+        hits_={0.9: np.ones((N, steps), dtype=bool)},
+    )
+    rows = eval_run.coverage_rows(
+        "all_inf", Prediction(mu=np.zeros_like(Y), cov=None), {"Y": Y}, all_inf, (0.9,)
+    )
+    assert len(rows) == 3
+    for row in rows:
+        assert math.isnan(row["area_km2"])
+        assert row["area_km2_median"] == math.inf
+        assert row["inf_share"] == 1.0
