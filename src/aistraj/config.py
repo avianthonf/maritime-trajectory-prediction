@@ -49,6 +49,9 @@ class ResampleConfig:
     """Regular grid for ``aistraj.data.resample``."""
 
     interval_s: int = 60
+    # ADR 0046: history and anchor from fixes at or before each grid time; targets stay
+    # interpolated. Not hashed while False, so the main build keeps its hash.
+    causal_anchor: bool = False
 
 
 @dataclass(frozen=True)
@@ -195,6 +198,7 @@ _HASH_OPTIONAL_FIELDS: tuple[tuple[str, str], ...] = (
     ("split", "mode"),
     ("split", "vessel_shares"),
     ("windows", "speed_mismatch_kn"),
+    ("resample", "causal_anchor"),
 )
 
 

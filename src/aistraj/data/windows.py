@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from aistraj.config import WindowConfig
+from aistraj.data.resample import CAUSAL_COLUMNS
 from aistraj.geo import (
     from_heading_frame,
     haversine_m,
@@ -136,6 +137,7 @@ def _voyage_windows(
     Hz: int,
     stride: int,
     implied_speed_max_kn: float,
+    causal: bool,
 ) -> dict[str, np.ndarray] | None:
     n = len(seg)
     if n < H + Hz:
@@ -147,22 +149,32 @@ def _voyage_windows(
 
     lat = seg["lat"].to_numpy(np.float64)
     lon = seg["lon"].to_numpy(np.float64)
-    sog = seg["sog"].to_numpy(np.float64)
-    cog = seg["cog"].to_numpy(np.float64)
+    if causal:
+        # History and anchor: fixes at or before each time (ADR 0046). Targets stay interpolated.
+        pos_lat = seg["lat_c"].to_numpy(np.float64)
+        pos_lon = seg["lon_c"].to_numpy(np.float64)
+        sog = seg["sog_c"].to_numpy(np.float64)
+        cog = seg["cog_c"].to_numpy(np.float64)
+    else:
+        pos_lat, pos_lon = lat, lon
+        sog = seg["sog"].to_numpy(np.float64)
+        cog = seg["cog"].to_numpy(np.float64)
 
-    # Drop windows that are (almost) stationary over the history.
+    # Drop windows that are (almost) stationary over the history, or lack a causal heading.
     keep = np.median(sog[hist_idx], axis=1) >= cfg.min_median_sog_kn  # NaN compares False
+    if causal:
+        keep &= np.isfinite(cog[hist_idx]).all(axis=1)
     if not keep.any():
         return None
     anchors, hist_idx, fut_idx = anchors[keep], hist_idx[keep], fut_idx[keep]
 
-    lat0 = lat[anchors]
-    lon0 = lon[anchors]
+    lat0 = pos_lat[anchors]
+    lon0 = pos_lon[anchors]
     cog0 = cog[anchors]
     sog0 = sog[anchors]
     lat0_c, lon0_c, cog0_c = lat0[:, None], lon0[:, None], cog0[:, None]
 
-    hist_lat, hist_lon = lat[hist_idx], lon[hist_idx]
+    hist_lat, hist_lon = pos_lat[hist_idx], pos_lon[hist_idx]
     fut_lat, fut_lon = lat[fut_idx], lon[fut_idx]
     hist_sog = sog[hist_idx]
     hist_cog = cog[hist_idx]
@@ -232,13 +244,15 @@ def make_windows(
     *,
     interval_s: int = 60,
     implied_speed_max_kn: float = 40.0,
+    causal_anchor: bool = False,
 ) -> dict[str, np.ndarray]:
     """Build history/future windows for every voyage in a resampled frame.
 
     ``df`` must have each voyage contiguous and ordered by ``ts``, with exactly
     ``interval_s`` seconds between rows (the resample step, ``ResampleConfig.interval_s``).
     ``cfg`` defaults to ``WindowConfig()``. ``implied_speed_max_kn`` is the cleaning limit
-    (``CleanConfig.implied_speed_max_kn``) used by the ``flag_jump`` flag. Raises
+    (``CleanConfig.implied_speed_max_kn``) used by the ``flag_jump`` flag. ``causal_anchor``
+    takes the history and anchor from the ``CAUSAL_COLUMNS`` of the frame (ADR 0046). Raises
     ``ValueError`` otherwise.
     """
     cfg = cfg or WindowConfig()
@@ -249,6 +263,8 @@ def make_windows(
         raise ValueError("history, horizon and stride must each span at least one step")
     if len(df) == 0:
         return _empty(H, Hz)
+    if causal_anchor and not set(CAUSAL_COLUMNS) <= set(df.columns):
+        raise ValueError(f"causal_anchor needs the columns {CAUSAL_COLUMNS} from resample_all")
 
     vid = df["voyage_id"].to_numpy(object)
     bounds = np.flatnonzero(vid[1:] != vid[:-1]) + 1
@@ -266,7 +282,15 @@ def make_windows(
         if len(t_seg) > 1 and not np.all(np.diff(t_seg) == expected_gap):
             raise ValueError(f"voyage {vid[s]!r} is not sampled every {interval_s} s")
         out = _voyage_windows(
-            df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride, implied_speed_max_kn
+            df.iloc[s:e],
+            t_seg,
+            cfg,
+            interval_s,
+            H,
+            Hz,
+            stride,
+            implied_speed_max_kn,
+            causal_anchor,
         )
         if out is not None:
             parts.append(out)
