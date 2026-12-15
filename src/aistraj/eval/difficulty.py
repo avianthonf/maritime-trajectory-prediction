@@ -27,7 +27,7 @@ from aistraj.eval.metrics import LEVELS
 
 COURSE_K = (3, 5, 10, 20, 29)  # past course change, history steps (k + 1 <= 30 is required)
 MIN_COUNT = 200
-GROUP_COL = 0  # index of the ship-group code in the past-only feature block
+GROUP_COL = 0  # column of the ship-group code in the regressor input (prepended by the caller)
 ALL_GROUP = "all"
 
 
@@ -126,12 +126,22 @@ def group_codes(groups, vocabulary: Sequence[str]) -> np.ndarray:
 def fit_difficulty(X, y, seed: int = 0) -> HistGradientBoostingRegressor:
     """HistGradientBoostingRegressor with default parameters and random_state=0.
 
-    Column ``GROUP_COL`` is the categorical ship-group code.
+    Column ``GROUP_COL`` (column 0) is the categorical ship-group code. It is not part of
+    ``past_course_features``: the caller prepends it, as ``group_codes`` output, before the
+    past-only features. Column 0 must hold non-negative integer-valued codes, otherwise the
+    model would silently treat a continuous value (for example a course change in degrees) as
+    categorical. Such input raises ValueError.
     """
     X = np.asarray(X, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     if X.ndim != 2 or y.shape != (X.shape[0],):
         raise ValueError("X must be (n, F) and y (n,)")
+    codes = X[:, GROUP_COL]
+    if not np.all(np.isfinite(codes)) or np.any(codes < 0) or np.any(codes != np.floor(codes)):
+        raise ValueError(
+            f"column {GROUP_COL} must hold non-negative integer group codes "
+            "(prepend group_codes output; raw past_course_features output is not valid)"
+        )
     model = HistGradientBoostingRegressor(random_state=seed, categorical_features=[GROUP_COL])
     return model.fit(X, y)
 

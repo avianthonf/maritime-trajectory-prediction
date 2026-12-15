@@ -16,8 +16,9 @@ Round 2 candidates (added after round 1's test result, see the meta file):
   past-only features and the model outputs; the normalised score d / exp(pred) gets one threshold
   per step. M6b adds Mondrian bins at the tertiles of the predicted difficulty.
 
-Selection (pre-registered, unchanged): calibration is split into two vessel halves (seed 0). Each
-candidate is fitted on one half and scored on the other, then the two results are averaged. The
+Selection (written and committed before the first test read, unchanged): calibration is split
+into two vessel halves (seed 0). Each candidate is fitted on one half and scored on the other,
+then the two results are averaged. The
 criterion is the worst |coverage - 0.9| over {manoeuvring, straight} x {+10, +20, +30}. Ties
 within 0.5 points go to the smaller median 0.9 area at +30 min. A candidate must keep the overall
 0.9 coverage within 2 points at every horizon. The selected candidate is refitted on the full

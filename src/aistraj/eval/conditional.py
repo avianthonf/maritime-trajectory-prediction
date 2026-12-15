@@ -41,7 +41,9 @@ def validate_edges(edges: Iterable[float]) -> np.ndarray:
 
 
 def tertile_edges(feature) -> np.ndarray:
-    """The two tertiles of ``feature``: the edges of three bins with equal calibration counts."""
+    """The two tertiles of ``feature``: the edges of three bins with approximately equal
+    calibration counts. Ties in the feature (for example many straight windows with a course
+    change of exactly 0) can make the bins unequal, and a repeated edge leaves one bin empty."""
     f = np.asarray(feature, dtype=np.float64).reshape(-1)
     if f.size < 3 or not np.all(np.isfinite(f)):
         raise ValueError("tertile edges need at least three finite feature values")
@@ -187,7 +189,8 @@ def apply_selection_rule(
     marginal_tol: float = 0.02,
     tie_tol: float = 0.005,
 ) -> str | None:
-    """The pre-registered choice (VES-7), applied to held-out calibration results only.
+    """The VES-7 choice rule, written and committed before the first test read, applied to
+    held-out calibration results only.
 
     Each candidate is a dict with ``name``, ``gap`` (the worst conditional gap at 0.9 over the
     manoeuvre groups and horizons), ``marginal_gap`` (the worst gap of the overall 0.9 coverage

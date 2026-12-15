@@ -201,6 +201,24 @@ def test_fit_difficulty_is_deterministic_and_learns_a_signal() -> None:
     assert corr > 0.9
 
 
+@pytest.mark.parametrize("bad_col0", [7.3, -1.0, np.nan])
+def test_fit_difficulty_rejects_non_integer_group_column(bad_col0: float) -> None:
+    # Raw past_course_features output has a course change in degrees in column 0. Treating that
+    # as a categorical code would be silently wrong, so fit_difficulty must refuse it.
+    rng = np.random.default_rng(10)
+    X = np.column_stack([rng.uniform(0, 90, 50), rng.normal(size=(50, 2))])
+    X[0, 0] = bad_col0
+    with pytest.raises(ValueError, match="integer group codes"):
+        fit_difficulty(X, np.zeros(50), seed=0)
+
+
+def test_fit_difficulty_accepts_group_codes_from_group_codes() -> None:
+    rng = np.random.default_rng(11)
+    codes = group_codes(rng.choice(["cargo", "tanker"], 60), vocabulary=["cargo", "tanker"])
+    X = np.column_stack([codes, rng.normal(size=(60, 2))])
+    fit_difficulty(X, rng.normal(size=60), seed=0)  # must not raise
+
+
 def test_auc_is_one_for_perfect_separation_and_half_for_ties() -> None:
     assert auc([1, 2, 3, 4], [False, False, True, True]) == pytest.approx(1.0)
     assert auc([1, 1, 1, 1], [False, True, False, True]) == pytest.approx(0.5)
