@@ -286,6 +286,42 @@ def test_pick_voyage_returns_time_ordered_subset():
     assert np.all(np.diff(data["t0"][idx]) > 0)
 
 
+def _one_record() -> list[report.FigureRecord]:
+    return [report.FigureRecord("error_vs_horizon.png", "Mean error at each horizon")]
+
+
+def test_write_readme_keeps_hand_text_outside_the_markers(tmp_path):
+    before = "# Report figures\n\nHand text, Göteborg included.\n\n"
+    after = "\n## Notes\n\nA hand-written note that must survive.\n"
+    stale = f"{report.AUTO_BEGIN}\n\nstale table\n{report.AUTO_END}"
+    (tmp_path / "README.md").write_text(before + stale + after, encoding="utf-8")
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd", runs_line="Runs: 1.")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert text.startswith(before)
+    assert text.endswith(after)
+    assert "stale table" not in text
+    assert "error_vs_horizon.png" in text and "Runs: 1." in text
+    assert text.count(report.AUTO_BEGIN) == 1 and text.count(report.AUTO_END) == 1
+
+
+def test_write_readme_appends_the_block_when_there_are_no_markers(tmp_path):
+    hand = "# My figures\n\nNo markers in this file, Göteborg.\n"
+    (tmp_path / "README.md").write_text(hand, encoding="utf-8")
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert text.startswith(hand)
+    appended = text[len(hand) :]
+    assert appended.count(report.AUTO_BEGIN) == 1 and appended.count(report.AUTO_END) == 1
+    assert "error_vs_horizon.png" in appended
+
+
+def test_write_readme_refuses_a_file_with_one_marker(tmp_path):
+    (tmp_path / "README.md").write_text(f"hand\n{report.AUTO_BEGIN}\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    assert (tmp_path / "README.md").read_text(encoding="utf-8") == f"hand\n{report.AUTO_BEGIN}\n"
+
+
 # -- the script, end to end -----------------------------------------------------------
 
 
