@@ -1,6 +1,6 @@
 """VES-7: past-only conditional coverage of the 90 % ensemble region, selected on calibration only.
 
-Candidates (all fitted on calibration data only):
+Round 1 candidates (Gaussian regions, fitted on calibration only):
 
 * M0: the global split conformal region (the reference, ADR 0012);
 * M1: Mondrian bins at the calibration tertiles of the past course change (ADR 0035 feature);
@@ -8,20 +8,30 @@ Candidates (all fitted on calibration data only):
 * M3: the global region on a covariance inflated by (s t)^2 I, s in m/min;
 * M4: M3 at the s chosen for M3, with the M1 tertile bins on top.
 
-Selection (pre-registered): calibration is split into two vessel halves (seed 0). Each candidate
-is fitted on one half and scored on the other, then the two results are averaged. The criterion
-is the worst |coverage - 0.9| over {manoeuvring, straight} x {+10, +20, +30}. Ties within 0.5
-points go to the smaller median 0.9 area at +30 min. A candidate must also keep the overall 0.9
-coverage within 2 points at every horizon. The selected candidate is refitted on the full
-calibration set and evaluated once on test.
+Round 2 candidates (added after round 1's test result, see the meta file):
+
+* M5: pooled mixture-density highest-density region over the three seeds (equal weights, 9
+  components), score -log p(Y), with its Monte Carlo area. M5M1 adds the M1 past-turn bins;
+* M6: locally weighted conformal. A HistGradientBoostingRegressor predicts log(Mahalanobis) from
+  past-only features and the model outputs; the normalised score d / exp(pred) gets one threshold
+  per step. M6b adds Mondrian bins at the tertiles of the predicted difficulty.
+
+Selection (pre-registered, unchanged): calibration is split into two vessel halves (seed 0). Each
+candidate is fitted on one half and scored on the other, then the two results are averaged. The
+criterion is the worst |coverage - 0.9| over {manoeuvring, straight} x {+10, +20, +30}. Ties
+within 0.5 points go to the smaller median 0.9 area at +30 min. A candidate must keep the overall
+0.9 coverage within 2 points at every horizon. The selected candidate is refitted on the full
+calibration set and evaluated once on test. For M6, the regressor and the thresholds use
+disjoint vessel halves of the fitting data (the held-out half is never used for either).
 
 Usage::
 
     uv run python scripts/conditional_coverage.py --data-dir data/processed/773ce47f2150/main \\
         --out-dir reports/results --threads 4
 
-Predictions are cached under ``runs/ves7_cache/`` (git-ignored, keyed by split name and a hash of
-the inputs). No predictions are written to ``reports/``. Only the three summary files are written.
+Predictions are cached under ``runs/ves7_cache/`` (git-ignored, keyed by split and an input hash),
+so the run can resume. No predictions are written to ``reports/``. Only the three summary files
+are written.
 """
 
 from __future__ import annotations
@@ -31,7 +41,8 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -51,10 +62,27 @@ from aistraj.eval.conditional import (
     tertile_edges,
     vessel_halves,
 )
+from aistraj.eval.difficulty import (
+    GroupedThresholds,
+    auc,
+    fit_difficulty,
+    group_codes,
+    past_course_features,
+    step_model_features,
+)
 from aistraj.eval.hybrid import past_course_change_deg
-from aistraj.eval.metrics import HORIZON_STEPS, manoeuvre_labels
-from aistraj.eval.run import data_hash, git_commit, load_split, predict_model
+from aistraj.eval.metrics import (
+    HORIZON_STEPS,
+    mahalanobis,
+    manoeuvre_labels,
+    region_area_km2,
+)
+from aistraj.eval.mixture import mc_area_km2, mixture_logpdf, pool_members, sample_mixture
+from aistraj.eval.run import _run_history_min, data_hash, git_commit, load_split, predict_model
 from aistraj.models.baselines import Prediction
+from aistraj.train.data import WindowDataset
+from aistraj.train.loop import load_model
+from aistraj.train.predict import iter_mixtures
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ENSEMBLE = {
@@ -68,12 +96,20 @@ LEVELS = (0.5, 0.9)
 NOMINAL = 0.9
 GROUPS = ("overall", "manoeuvring", "straight")
 GROUP_KIND = "manoeuvre"
+HORIZONS = tuple(HORIZON_STEPS)  # (10, 20, 30)
+STEPS = tuple(HORIZON_STEPS[h] for h in HORIZONS)  # (9, 19, 29)
 MARGINAL_TOL = 0.02  # overall 0.9 coverage within 2 points at every horizon
 TIE_TOL = 0.005  # 0.5 points
 REFERENCE_TOL = 0.002  # M0 must match the reference test numbers within 0.2 points
 N_BOOT = 1000
 SEED = 0
+N_SAMPLES = 500  # Monte Carlo samples per window for the mixture area (at least 200)
+N_AREA_SUB = 20000  # windows per split with a Monte Carlo area (a fixed random subsample)
+SUB_SEED = 0
+SAMPLE_SEED = 0
+SAMPLE_CHUNK = 300
 REFERENCE_CSV = "reports/results/coverage_by_group.csv"
+ALL = "all"
 
 
 def _resolve(path: str | Path) -> Path:
@@ -81,9 +117,9 @@ def _resolve(path: str | Path) -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
-def _cache_key(split_name: str, data_dir: Path) -> str:
-    """Hash of the inputs of a cached prediction: split, data, runs and checkpoint sizes."""
-    parts = [split_name, data_hash(data_dir), *ENSEMBLE["run_dirs"]]
+def _input_key(prefix: str, split_name: str, data_dir: Path) -> str:
+    """Hash of a cached quantity's inputs: split, data, runs and checkpoint sizes."""
+    parts = [prefix, split_name, data_hash(data_dir), *ENSEMBLE["run_dirs"]]
     parts += [str(os.path.getsize(REPO_ROOT / r / "best.pt")) for r in ENSEMBLE["run_dirs"]]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
@@ -94,7 +130,7 @@ def ensemble_predictions(
     """Ensemble predictions for a split, from the cache when its key matches (resumable)."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     path = cache_dir / f"ensemble_{split_name}.npz"
-    key = _cache_key(split_name, data_dir)
+    key = _input_key("ensemble", split_name, data_dir)
     if path.exists():
         with np.load(path, allow_pickle=False) as npz:
             if str(npz["key"]) == key:
@@ -106,6 +142,130 @@ def ensemble_predictions(
     return pred
 
 
+def mixture_members(
+    split_name: str, split: dict[str, np.ndarray], data_dir: Path, cache_dir: Path
+) -> list[tuple[np.ndarray, ...]]:
+    """Per seed, the mixture parameters at the scored steps: (logits, mu, sigma, rho).
+
+    Only steps 9, 19 and 29 are cached, since only those horizons are scored (memory).
+    """
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / f"mdn_{split_name}.npz"
+    key = _input_key("mdn", split_name, data_dir)
+    if path.exists():
+        with np.load(path, allow_pickle=False) as npz:
+            if str(npz["key"]) == key:
+                return [
+                    tuple(npz[f"{name}{j}"] for name in ("logits", "mu", "sigma", "rho"))
+                    for j in range(len(ENSEMBLE["run_dirs"]))
+                ]
+    n = len(split["Y"])
+    members: list[tuple[np.ndarray, ...]] = []
+    for run in ENSEMBLE["run_dirs"]:
+        run_path = REPO_ROOT / run
+        model = load_model(run_path, which="best", device="auto")
+        dataset = WindowDataset(dict(split), history_min=_run_history_min(run_path))
+        k = int(model.mdn_components)
+        logits = np.empty((n, len(STEPS), k))
+        mu = np.empty((n, len(STEPS), k, 2))
+        sigma = np.empty((n, len(STEPS), k, 2))
+        rho = np.empty((n, len(STEPS), k))
+        for rows, mix in iter_mixtures(model, dataset, batch_size=1024):
+            logits[rows] = mix.logits.numpy()[:, list(STEPS)]
+            mu[rows] = mix.mu.numpy()[:, list(STEPS)]
+            sigma[rows] = mix.sigma.numpy()[:, list(STEPS)]
+            rho[rows] = mix.rho.numpy()[:, list(STEPS)]
+        members.append((logits, mu, sigma, rho))
+    arrays: dict[str, np.ndarray] = {"key": np.array(key)}
+    for j, member in enumerate(members):
+        for name, arr in zip(("logits", "mu", "sigma", "rho"), member, strict=True):
+            arrays[f"{name}{j}"] = arr
+    tmp = path.with_suffix(".tmp.npz")
+    np.savez(tmp, **arrays)
+    tmp.replace(path)
+    return members
+
+
+@dataclass
+class Bundle:
+    """Everything a candidate needs about one split. Arrays are indexed by window."""
+
+    name: str
+    Y: np.ndarray  # (N, 30, 2)
+    mu: np.ndarray  # (N, 30, 2), ensemble mean
+    cov: np.ndarray  # (N, 30, 2, 2), ensemble covariance
+    feat10: np.ndarray  # (N,), past course change at k = 10 (degrees)
+    man: np.ndarray  # (N,), manoeuvre label, used for scoring only
+    mmsi: np.ndarray  # (N,)
+    mahal: np.ndarray  # (N, S), Mahalanobis distance of Y under the ensemble
+    logp_obs: np.ndarray  # (N, S), log p_mix(Y) of the pooled mixture
+    xdiff: np.ndarray  # (N, S, F), regressor features (column 0: ship-group code)
+    sub_pos: np.ndarray  # (N,), position in logp_sub, or -1 outside the area subsample
+    logp_sub: np.ndarray  # (n_sub, S, N_SAMPLES), log p_mix at samples y ~ p
+
+
+def _chunked(n: int, size: int):
+    for start in range(0, n, size):
+        yield slice(start, min(start + size, n))
+
+
+def build_bundle(
+    name: str,
+    split: dict[str, np.ndarray],
+    pred: Prediction,
+    members: list[tuple[np.ndarray, ...]],
+    vocabulary: Sequence[str],
+) -> Bundle:
+    w, mu_m, cov_m = pool_members(members)  # (N, S, C), (N, S, C, 2), (N, S, C, 2, 2)
+    Y = np.asarray(split["Y"], dtype=np.float64)
+    n = Y.shape[0]
+    mahal = mahalanobis(pred.mu, pred.cov, Y)[:, list(STEPS)]
+    hist_lat = np.asarray(split["hist_lat"])
+    hist_lon = np.asarray(split["hist_lon"])
+    past = past_course_features(
+        hist_lat,
+        hist_lon,
+        split["sog0"],
+        np.asarray(split["X_seq"])[:, :, 2] * 10.0,  # X_seq holds SOG / 10 (knots)
+    )
+    codes = group_codes(split["ship_group"], vocabulary)
+    xdiff = np.stack(
+        [
+            np.column_stack([codes, past, step_model_features(pred.cov[:, s], w[:, t], mu_m[:, t])])
+            for t, s in enumerate(STEPS)
+        ],
+        axis=1,
+    )
+    logp_obs = np.empty((n, len(STEPS)))
+    y_s = Y[:, list(STEPS)]
+    for sl in _chunked(n, 5000):
+        logp_obs[sl] = mixture_logpdf(w[sl], mu_m[sl], cov_m[sl], y_s[sl][:, :, None, :])[:, :, 0]
+    n_sub = min(N_AREA_SUB, n)
+    sub_idx = np.sort(np.random.default_rng(SUB_SEED).choice(n, size=n_sub, replace=False))
+    sub_pos = np.full(n, -1, dtype=np.int64)
+    sub_pos[sub_idx] = np.arange(n_sub)
+    logp_sub = np.empty((n_sub, len(STEPS), N_SAMPLES), dtype=np.float32)
+    rng = np.random.default_rng(SAMPLE_SEED)
+    for start in range(0, n_sub, SAMPLE_CHUNK):
+        rows = sub_idx[start : start + SAMPLE_CHUNK]
+        y = sample_mixture(w[rows], mu_m[rows], cov_m[rows], N_SAMPLES, rng)
+        logp_sub[start : start + len(rows)] = mixture_logpdf(w[rows], mu_m[rows], cov_m[rows], y)
+    return Bundle(
+        name=name,
+        Y=Y,
+        mu=np.asarray(pred.mu, dtype=np.float64),
+        cov=np.asarray(pred.cov, dtype=np.float64),
+        feat10=past_course_change_deg(hist_lat, hist_lon, k=TURN_K),
+        man=manoeuvre_labels(Y),
+        mmsi=np.asarray(split["mmsi"]),
+        mahal=mahal,
+        logp_obs=logp_obs,
+        xdiff=xdiff,
+        sub_pos=sub_pos,
+        logp_sub=logp_sub,
+    )
+
+
 def _masks(manoeuvre: np.ndarray) -> dict[str, np.ndarray]:
     return {
         "overall": np.ones(manoeuvre.shape[0], dtype=bool),
@@ -114,65 +274,212 @@ def _masks(manoeuvre: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
-def heldout_cells(
-    make: Callable[[], ConditionalRegion],
-    pred: Prediction,
-    Y: np.ndarray,
-    feature: np.ndarray,
-    manoeuvre: np.ndarray,
-    halves: np.ndarray,
-) -> dict[tuple[str, float, int], dict[str, float]]:
-    """Held-out coverage and median area per (group, level, horizon), averaged over two swaps.
+# -- candidates ----------------------------------------------------------------------
 
-    ``make`` is a factory for an unfitted region, so each swap fits its own thresholds (and, for
-    tertile bins, its own bin edges) on the half it is fitted on.
+
+def candidate_specs() -> dict[str, list[dict[str, Any]]]:
+    """Every candidate by family. M4 is added after M3 is selected."""
+    return {
+        "M0": [{"name": "M0_global", "family": "M0", "kind": "region", "s": 0.0, "edges": None}],
+        "M1": [
+            {
+                "name": "M1_turn_tertiles",
+                "family": "M1",
+                "kind": "region",
+                "s": 0.0,
+                "edges": "tertiles",
+            }
+        ],
+        "M2": [
+            {"name": name, "family": "M2", "kind": "region", "s": 0.0, "edges": edges}
+            for name, edges in M2_EDGES.items()
+        ],
+        "M3": [
+            {
+                "name": f"M3_inflate_s{int(s)}",
+                "family": "M3",
+                "kind": "region",
+                "s": s,
+                "edges": None,
+            }
+            for s in S_GRID
+        ],
+        "M5": [
+            {"name": "M5_mdn_global", "family": "M5", "kind": "mdn", "bins": None},
+            {
+                "name": "M5M1_mdn_turn_tertiles",
+                "family": "M5",
+                "kind": "mdn",
+                "bins": "past_turn",
+            },
+        ],
+        "M6": [
+            {"name": "M6_difficulty_global", "family": "M6", "kind": "difficulty", "bins": None},
+            {
+                "name": "M6b_difficulty_pred_tertiles",
+                "family": "M6",
+                "kind": "difficulty",
+                "bins": "pred_tertiles",
+            },
+        ],
+    }
+
+
+def _spec_text(spec: dict[str, Any]) -> str:
+    if spec["kind"] == "region":
+        edges = spec["edges"]
+        if edges is None:
+            return ""
+        if isinstance(edges, str):
+            return edges
+        return "|".join(f"{e:g}" for e in edges)
+    return spec["bins"] or "global"
+
+
+def run_candidate(
+    spec: dict[str, Any],
+    cal: Bundle,
+    fit_idx: np.ndarray,
+    ev: Bundle,
+    eval_idx: np.ndarray,
+) -> tuple[dict[float, np.ndarray], dict[float, np.ndarray], dict[str, Any] | None]:
+    """Fit on ``cal[fit_idx]`` and score ``ev[eval_idx]``. Returns hits, areas and extras.
+
+    ``hits[p]`` and ``areas[p]`` have shape (n_eval, S) for the scored steps. The area is NaN for
+    mixture windows outside the Monte Carlo subsample.
     """
+    if spec["kind"] == "region":
+        region = ConditionalRegion(s=spec["s"], edges=spec["edges"]).fit(
+            cal.mu[fit_idx], cal.cov[fit_idx], cal.Y[fit_idx], cal.feat10[fit_idx]
+        )
+        hits_all = region.hits(
+            ev.mu[eval_idx], ev.cov[eval_idx], ev.Y[eval_idx], ev.feat10[eval_idx]
+        )
+        areas_all = region.areas_km2(ev.cov[eval_idx], ev.feat10[eval_idx])
+        hits = {p: hits_all[p][:, list(STEPS)] for p in LEVELS}
+        areas = {p: areas_all[p][:, list(STEPS)] for p in LEVELS}
+        return hits, areas, None
+
+    if spec["kind"] == "mdn":
+        n_ev = len(eval_idx)
+        if spec["bins"] == "past_turn":
+            edges = tertile_edges(cal.feat10[fit_idx])
+            lab_fit = np.repeat(
+                past_turn_labels(cal.feat10[fit_idx], edges)[:, None], len(STEPS), 1
+            )
+            lab_ev = np.repeat(past_turn_labels(ev.feat10[eval_idx], edges)[:, None], len(STEPS), 1)
+        else:
+            lab_fit = np.full((len(fit_idx), len(STEPS)), ALL, dtype=object)
+            lab_ev = np.full((n_ev, len(STEPS)), ALL, dtype=object)
+        gt = GroupedThresholds(levels=LEVELS).fit(-cal.logp_obs[fit_idx], lab_fit)
+        thr = gt.thresholds(lab_ev)
+        hits = {p: -ev.logp_obs[eval_idx] <= thr[p] for p in LEVELS}
+        pos = ev.sub_pos[eval_idx]
+        have = pos >= 0
+        areas = {}
+        for p in LEVELS:
+            a = np.full((n_ev, len(STEPS)), np.nan)
+            if have.any():
+                a[have] = mc_area_km2(ev.logp_sub[pos[have]], -thr[p][have])
+            areas[p] = a
+        return hits, areas, None
+
+    # difficulty (M6, M6b): regressor on one vessel half of the fitting data, thresholds on the
+    # other half. The held-out half (ev) is never used to fit either.
+    reg_mask = vessel_halves(cal.mmsi[fit_idx], seed=SEED)
+    reg_idx = fit_idx[reg_mask]
+    thr_idx = fit_idx[~reg_mask]
+    pred_thr = np.empty((len(thr_idx), len(STEPS)))
+    pred_ev = np.empty((len(eval_idx), len(STEPS)))
+    for t in range(len(STEPS)):
+        model = fit_difficulty(cal.xdiff[reg_idx, t], np.log(cal.mahal[reg_idx, t] + 1e-12), SEED)
+        pred_thr[:, t] = model.predict(cal.xdiff[thr_idx, t])
+        pred_ev[:, t] = model.predict(ev.xdiff[eval_idx, t])
+    score_thr = cal.mahal[thr_idx] / np.exp(pred_thr)
+    if spec["bins"] == "pred_tertiles":
+        lab_thr = np.empty(score_thr.shape, dtype=object)
+        lab_ev = np.empty(pred_ev.shape, dtype=object)
+        for t in range(len(STEPS)):
+            edges = tertile_edges(pred_thr[:, t])
+            lab_thr[:, t] = past_turn_labels(pred_thr[:, t], edges)
+            lab_ev[:, t] = past_turn_labels(pred_ev[:, t], edges)
+    else:
+        lab_thr = np.full(score_thr.shape, ALL, dtype=object)
+        lab_ev = np.full(pred_ev.shape, ALL, dtype=object)
+    gt = GroupedThresholds(levels=LEVELS).fit(score_thr, lab_thr)
+    q = gt.thresholds(lab_ev)
+    radius = {p: q[p] * np.exp(pred_ev) for p in LEVELS}
+    hits = {p: ev.mahal[eval_idx] <= radius[p] for p in LEVELS}
+    cov_steps = ev.cov[eval_idx][:, list(STEPS)]
+    areas = {p: region_area_km2(cov_steps, radius[p]) for p in LEVELS}
+    return hits, areas, {"pred": pred_ev}
+
+
+def cells_from(
+    hits: dict[float, np.ndarray], areas: dict[float, np.ndarray], man_eval: np.ndarray
+) -> dict[tuple[str, float, int], dict[str, float]]:
+    """Coverage and median area per (group, level, horizon); NaN areas are left out."""
+    cells: dict[tuple[str, float, int], dict[str, float]] = {}
+    for group, gm in _masks(man_eval).items():
+        for level in LEVELS:
+            for j, horizon in enumerate(HORIZONS):
+                inside = hits[level][gm, j]
+                area = areas[level][gm, j]
+                finite = area[np.isfinite(area)]
+                cells[(group, level, horizon)] = {
+                    "coverage": float(inside.mean()),
+                    "area_median_km2": float(np.median(finite)) if finite.size else float("nan"),
+                }
+    return cells
+
+
+def heldout(
+    spec: dict[str, Any], cal: Bundle, halves: np.ndarray
+) -> tuple[dict, dict[str, Any] | None]:
+    """Held-out cells averaged over the two swaps, plus the held-out AUCs for difficulty specs."""
+    idx_a = np.flatnonzero(halves)
+    idx_b = np.flatnonzero(~halves)
     swaps = []
-    for fit_m, eval_m in ((halves, ~halves), (~halves, halves)):
-        region = make().fit(pred.mu[fit_m], pred.cov[fit_m], Y[fit_m], feature[fit_m])
-        hits = region.hits(pred.mu[eval_m], pred.cov[eval_m], Y[eval_m], feature[eval_m])
-        areas = region.areas_km2(pred.cov[eval_m], feature[eval_m])
-        masks = _masks(manoeuvre[eval_m])
-        cells: dict[tuple[str, float, int], dict[str, float]] = {}
-        for group, gm in masks.items():
-            for level in LEVELS:
-                for horizon, step in HORIZON_STEPS.items():
-                    inside = hits[level][gm, step]
-                    area = areas[level][gm, step]
-                    cells[(group, level, horizon)] = {
-                        "coverage": float(inside.mean()),
-                        "area_median_km2": float(np.median(area)),
-                    }
-        swaps.append(cells)
-    out: dict[tuple[str, float, int], dict[str, float]] = {}
-    for key in swaps[0]:
-        out[key] = {
-            field: float(np.mean([s[key][field] for s in swaps]))
+    aucs: list[dict[str, list[float]]] = []
+    for fit_idx, eval_idx in ((idx_a, idx_b), (idx_b, idx_a)):
+        hits, areas, extra = run_candidate(spec, cal, fit_idx, cal, eval_idx)
+        man_ev = cal.man[eval_idx]
+        swaps.append(cells_from(hits, areas, man_ev))
+        if extra is not None:
+            is_m = man_ev == "manoeuvring"
+            aucs.append(
+                {
+                    "pred": [auc(extra["pred"][:, t], is_m) for t in range(len(STEPS))],
+                    "course_k10": [auc(cal.feat10[eval_idx], is_m)] * len(STEPS),
+                }
+            )
+    out = {
+        key: {
+            field: float(np.nanmean([s[key][field] for s in swaps]))
             for field in ("coverage", "area_median_km2")
         }
-    return out
+        for key in swaps[0]
+    }
+    diag = None
+    if aucs:
+        diag = {
+            "pred_auc_heldout": np.mean([a["pred"] for a in aucs], axis=0).tolist(),
+            "course_k10_auc_heldout": np.mean([a["course_k10"] for a in aucs], axis=0).tolist(),
+        }
+    return out, diag
 
 
 def summarise(cells: dict[tuple[str, float, int], dict[str, float]]) -> dict[str, float]:
     """The criterion inputs of one candidate, from its held-out cells."""
-    horizons = tuple(HORIZON_STEPS)
     conditional = [
-        cells[(g, NOMINAL, h)]["coverage"] for g in ("manoeuvring", "straight") for h in horizons
+        cells[(g, NOMINAL, h)]["coverage"] for g in ("manoeuvring", "straight") for h in HORIZONS
     ]
-    marginal = [cells[("overall", NOMINAL, h)]["coverage"] for h in horizons]
+    marginal = [cells[("overall", NOMINAL, h)]["coverage"] for h in HORIZONS]
     return {
         "gap": gap_to_nominal(conditional, NOMINAL),
         "marginal_gap": gap_to_nominal(marginal, NOMINAL),
         "area30": cells[("overall", NOMINAL, 30)]["area_median_km2"],
     }
-
-
-def _edges_text(edges: str | Sequence[float] | None) -> str:
-    if edges is None:
-        return ""
-    if isinstance(edges, str):
-        return edges
-    return "|".join(f"{e:g}" for e in edges)
 
 
 def selection_rows(
@@ -187,14 +494,14 @@ def selection_rows(
     for group in GROUPS:
         n_w, n_v = counts[group]
         for level in LEVELS:
-            for horizon in HORIZON_STEPS:
+            for horizon in HORIZONS:
                 cell = cells[(group, level, horizon)]
                 rows.append(
                     {
                         "candidate": spec["name"],
                         "method": spec["family"],
-                        "s_m_per_min": spec["s"],
-                        "edges_deg": _edges_text(spec["edges"]),
+                        "s_m_per_min": spec.get("s"),
+                        "edges_deg": _spec_text(spec),
                         "level": level,
                         "horizon": horizon,
                         "group": group,
@@ -212,27 +519,24 @@ def selection_rows(
 
 
 def candidate_test_rows(
-    spec: dict[str, Any],
-    region: ConditionalRegion,
-    pred: Prediction,
-    Y: np.ndarray,
-    feature: np.ndarray,
-    manoeuvre: np.ndarray,
+    name: str,
+    hits: dict[float, np.ndarray],
+    areas: dict[float, np.ndarray],
+    man: np.ndarray,
     mmsi: np.ndarray,
 ) -> list[dict[str, Any]]:
-    hits = region.hits(pred.mu, pred.cov, Y, feature)
-    areas = region.areas_km2(pred.cov, feature)
-    masks = _masks(manoeuvre)
     rows = []
-    for group in GROUPS:
-        idx = np.flatnonzero(masks[group])
+    for group, gm in _masks(man).items():
+        idx = np.flatnonzero(gm)
         for level in LEVELS:
-            for horizon, step in HORIZON_STEPS.items():
-                inside = hits[level][idx, step].astype(np.float64)
+            for j, horizon in enumerate(HORIZONS):
+                inside = hits[level][idx, j].astype(np.float64)
                 cov, lo, hi = cluster_bootstrap_ci(inside, mmsi[idx], n_boot=N_BOOT, seed=SEED)
+                area = areas[level][idx, j]
+                finite = area[np.isfinite(area)]
                 rows.append(
                     {
-                        "method": spec["name"],
+                        "method": name,
                         "level": level,
                         "horizon": horizon,
                         "group": group,
@@ -241,30 +545,12 @@ def candidate_test_rows(
                         "coverage": cov,
                         "coverage_lo": lo,
                         "coverage_hi": hi,
-                        "area_median_km2": float(np.median(areas[level][idx, step])),
+                        "area_median_km2": float(np.median(finite))
+                        if finite.size
+                        else float("nan"),
                     }
                 )
     return rows
-
-
-def candidate_specs() -> dict[str, list[dict[str, Any]]]:
-    """Every candidate by family. M4 is added after M3 is selected."""
-    families: dict[str, list[dict[str, Any]]] = {
-        "M0": [{"name": "M0_global", "family": "M0", "s": 0.0, "edges": None}],
-        "M1": [{"name": "M1_turn_tertiles", "family": "M1", "s": 0.0, "edges": "tertiles"}],
-        "M2": [
-            {"name": name, "family": "M2", "s": 0.0, "edges": edges}
-            for name, edges in M2_EDGES.items()
-        ],
-        "M3": [
-            {"name": f"M3_inflate_s{int(s)}", "family": "M3", "s": s, "edges": None} for s in S_GRID
-        ],
-    }
-    return families
-
-
-def _candidate_from_spec(spec: dict[str, Any]) -> ConditionalRegion:
-    return ConditionalRegion(s=spec["s"], edges=spec["edges"])
 
 
 def _rule_entries(
@@ -274,49 +560,43 @@ def _rule_entries(
 
 
 def run_selection(
-    calib: dict[str, np.ndarray],
-    pred_c: Prediction,
-    feat_c: np.ndarray,
-    man_c: np.ndarray,
-    halves: np.ndarray,
-    counts: dict[str, tuple[int, int]],
+    cal: Bundle, halves: np.ndarray, counts: dict[str, tuple[int, int]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[str, Any]]]:
-    """Held-out scoring of every candidate. Returns rows, the outcome and all specs by name."""
-    Y_c = np.asarray(calib["Y"], dtype=np.float64)
+    """Held-out scoring of every candidate. Returns the rows, the outcome and all specs."""
     families = candidate_specs()
     cells: dict[str, dict] = {}
     summaries: dict[str, dict[str, float]] = {}
+    diags: dict[str, dict[str, Any]] = {}
     specs_by_name: dict[str, dict[str, Any]] = {}
+
+    def evaluate(spec: dict[str, Any]) -> None:
+        specs_by_name[spec["name"]] = spec
+        cells[spec["name"]], diag = heldout(spec, cal, halves)
+        summaries[spec["name"]] = summarise(cells[spec["name"]])
+        if diag is not None:
+            diags[spec["name"]] = diag
+
     for family in ("M0", "M1", "M2", "M3"):
         for spec in families[family]:
-            specs_by_name[spec["name"]] = spec
-            cells[spec["name"]] = heldout_cells(
-                lambda spec=spec: _candidate_from_spec(spec),
-                pred_c,
-                Y_c,
-                feat_c,
-                man_c,
-                halves,
-            )
-            summaries[spec["name"]] = summarise(cells[spec["name"]])
+            evaluate(spec)
 
     # M3: choose s by the same rule within the family. M4 reuses that s with the M1 bins.
-    m3_specs = families["M3"]
-    s_star_name = apply_selection_rule(_rule_entries(m3_specs, summaries))
+    s_star_name = apply_selection_rule(_rule_entries(families["M3"], summaries))
     if s_star_name is None:
         raise SystemExit("no M3 candidate is within the marginal constraint: nothing to report")
     s_star = float(specs_by_name[s_star_name]["s"])
     m4 = {
         "name": f"M4_inflate_s{int(s_star)}_turn_tertiles",
         "family": "M4",
+        "kind": "region",
         "s": s_star,
         "edges": "tertiles",
     }
-    specs_by_name[m4["name"]] = m4
-    cells[m4["name"]] = heldout_cells(
-        lambda: _candidate_from_spec(m4), pred_c, Y_c, feat_c, man_c, halves
-    )
-    summaries[m4["name"]] = summarise(cells[m4["name"]])
+    evaluate(m4)
+
+    for family in ("M5", "M6"):
+        for spec in families[family]:
+            evaluate(spec)
 
     all_specs = [
         *families["M0"],
@@ -324,6 +604,8 @@ def run_selection(
         *families["M2"],
         *families["M3"],
         m4,
+        *families["M5"],
+        *families["M6"],
     ]
     entries = _rule_entries(all_specs, summaries)
     selected = apply_selection_rule(entries)
@@ -349,7 +631,7 @@ def run_selection(
         fam: apply_selection_rule(
             _rule_entries([s for s in all_specs if s["family"] == fam], summaries)
         )
-        for fam in ("M2", "M3")
+        for fam in ("M2", "M3", "M5", "M6")
     }
     outcome = {
         "selected": selected,
@@ -364,8 +646,9 @@ def run_selection(
         ],
         "m3_selected_s": s_star,
         "m3_selected_name": s_star_name,
-        "family_best": family_best,
         "m4_name": m4["name"],
+        "family_best": family_best,
+        "difficulty_heldout_auc": {k: v for k, v in diags.items()},
     }
     return rows, outcome, specs_by_name
 
@@ -394,6 +677,38 @@ def reference_check(test_rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def round1_reproduction(test_df: pd.DataFrame, previous: pd.DataFrame | None) -> dict[str, Any]:
+    """Round 1 evaluated its test candidates once. Re-running them must give the same numbers."""
+    if previous is None:
+        return {"available": False}
+    shared = sorted(set(test_df["method"]) & set(previous["method"]))
+    key = ["method", "level", "horizon", "group"]
+    merged = test_df.merge(previous, on=key, suffixes=("", "_r1"))
+    merged = merged[merged["method"].isin(shared)]
+    return {
+        "available": True,
+        "methods": shared,
+        "rows_compared": int(len(merged)),
+        "max_abs_coverage_diff": float(np.abs(merged["coverage"] - merged["coverage_r1"]).max()),
+        "max_abs_area_diff_km2": float(
+            np.nanmax(np.abs(merged["area_median_km2"] - merged["area_median_km2_r1"]))
+        ),
+    }
+
+
+def separation_diagnostics(
+    feature: np.ndarray, manoeuvre: np.ndarray, edges: np.ndarray
+) -> dict[str, Any]:
+    """How well the past course change separates manoeuvring windows, on calibration only."""
+    is_m = manoeuvre == "manoeuvring"
+    n1, n0 = int(is_m.sum()), int((~is_m).sum())
+    ranks = stats.rankdata(feature)
+    auc_value = (float(ranks[is_m].sum()) - n1 * (n1 + 1) / 2.0) / (n1 * n0)
+    labels = past_turn_labels(feature, edges)
+    share = {str(lab): float(is_m[labels == lab].mean()) for lab in sorted(set(labels))}
+    return {"auc": auc_value, "base_rate": n1 / (n1 + n0), "manoeuvring_share_by_bin": share}
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed/773ce47f2150/main"))
@@ -407,44 +722,55 @@ def main(argv: Sequence[str] | None = None) -> None:
     data_dir = _resolve(args.data_dir)
     out_dir = _resolve(args.out_dir)
     cache_dir = _resolve(args.cache_dir)
+    previous_test = None
+    prev_path = out_dir / "conditional_coverage.csv"
+    if prev_path.exists():
+        previous_test = pd.read_csv(prev_path)
 
     calib = load_split(data_dir / "calib.npz")
     test = load_split(data_dir / "test.npz")
     pred_c = ensemble_predictions("calib", calib, data_dir, cache_dir)
     pred_t = ensemble_predictions("test", test, data_dir, cache_dir)
+    members_c = mixture_members("calib", calib, data_dir, cache_dir)
+    members_t = mixture_members("test", test, data_dir, cache_dir)
 
-    feat_c = past_course_change_deg(calib["hist_lat"], calib["hist_lon"], k=TURN_K)
-    feat_t = past_course_change_deg(test["hist_lat"], test["hist_lon"], k=TURN_K)
-    man_c = manoeuvre_labels(calib["Y"])
-    man_t = manoeuvre_labels(test["Y"])
-    mmsi_c = np.asarray(calib["mmsi"])
-    mmsi_t = np.asarray(test["mmsi"])
-    halves = vessel_halves(mmsi_c, seed=SEED)
-    counts = {g: (int(m.sum()), int(np.unique(mmsi_c[m]).size)) for g, m in _masks(man_c).items()}
+    # The pooled mixture mean must equal the ensemble mean (same members, equal weights).
+    w_c, mu_c_m, _ = pool_members(members_c)
+    pooled_mean = np.einsum("nsc,nscj->nsj", w_c, mu_c_m)
+    mean_check = float(np.max(np.abs(pooled_mean - pred_c.mu[:, list(STEPS)])))
 
-    sel_rows, outcome, specs = run_selection(calib, pred_c, feat_c, man_c, halves, counts)
+    vocabulary = sorted(
+        {str(g) for g in calib["ship_group"]} | {str(g) for g in test["ship_group"]}
+    )
+    cal = build_bundle("calib", calib, pred_c, members_c, vocabulary)
+    ev_t = build_bundle("test", test, pred_t, members_t, vocabulary)
+
+    halves = vessel_halves(cal.mmsi, seed=SEED)
+    counts = {
+        g: (int(m.sum()), int(np.unique(cal.mmsi[m]).size)) for g, m in _masks(cal.man).items()
+    }
+    sel_rows, outcome, specs = run_selection(cal, halves, counts)
     selected_name = outcome["selected"]
 
-    # Test: M0, M1, the best of M2 and of M3, M4, and the selected candidate. Each is refitted on
-    # the full calibration set and evaluated once. Test was not used to pick any of them.
+    # Test: M0, M1, the best of M2 and of M3, M4, the best of M5 and of M6, and the selected
+    # candidate. Each is refitted on the full calibration set and evaluated once on test.
     test_names = ["M0_global", "M1_turn_tertiles"]
-    test_names += [outcome["family_best"]["M2"], outcome["m3_selected_name"], outcome["m4_name"]]
-    test_names += [selected_name]
-    test_names = list(dict.fromkeys(test_names))  # keep the order, drop repeats
-    test_specs = {name: specs[name] for name in test_names}
-
+    test_names += [
+        outcome["family_best"]["M2"],
+        outcome["m3_selected_name"],
+        outcome["m4_name"],
+        outcome["family_best"]["M5"],
+        outcome["family_best"]["M6"],
+        selected_name,
+    ]
+    test_names = list(dict.fromkeys(test_names))
+    all_idx_c = np.arange(len(cal.Y))
+    all_idx_t = np.arange(len(ev_t.Y))
     test_rows: list[dict[str, Any]] = []
-    fitted_edges: dict[str, list[float] | None] = {}
-    for name, spec in test_specs.items():
-        region = ConditionalRegion(s=spec["s"], edges=spec["edges"]).fit(
-            pred_c.mu, pred_c.cov, calib["Y"], feat_c
-        )
-        fitted_edges[name] = (
-            None if region.fitted_edges_ is None else [float(e) for e in region.fitted_edges_]
-        )
-        test_rows += candidate_test_rows(
-            spec, region, pred_t, np.asarray(test["Y"], dtype=np.float64), feat_t, man_t, mmsi_t
-        )
+    for name in test_names:
+        spec = specs[name]
+        hits, areas, _ = run_candidate(spec, cal, all_idx_c, ev_t, all_idx_t)
+        test_rows += candidate_test_rows(name, hits, areas, ev_t.man, ev_t.mmsi)
 
     check = reference_check(test_rows)
     if not check["passed"]:
@@ -453,6 +779,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             f"max |diff| {check['max_abs_coverage_diff']:.5f} > {REFERENCE_TOL}. "
             "Nothing was written. Report this and stop."
         )
+    repro = round1_reproduction(pd.DataFrame(test_rows), previous_test)
     m3_zero = [r for r in sel_rows if r["candidate"] == "M3_inflate_s0"]
     m0_rows = [r for r in sel_rows if r["candidate"] == "M0_global"]
     m3_zero_matches = all(
@@ -461,13 +788,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    sel_df = pd.DataFrame(sel_rows)
-    sel_df.to_csv(out_dir / "conditional_coverage_selection.csv", index=False)
-    test_df = pd.DataFrame(test_rows)
-    test_df.to_csv(out_dir / "conditional_coverage.csv", index=False)
+    pd.DataFrame(sel_rows).to_csv(out_dir / "conditional_coverage_selection.csv", index=False)
+    pd.DataFrame(test_rows).to_csv(out_dir / "conditional_coverage.csv", index=False)
 
     commit, dirty = git_commit()
     selected = specs[selected_name]
+    fitted_edges: dict[str, Any] = {}
+    for name in test_names:
+        spec = specs[name]
+        uses_tertiles = spec["kind"] == "region" and spec["edges"] == "tertiles"
+        if uses_tertiles or spec.get("bins") == "past_turn":
+            fitted_edges[name] = tertile_edges(cal.feat10).tolist()
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_commit": commit,
@@ -475,10 +806,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         "data_dir": str(data_dir),
         "data_hash": data_hash(data_dir),
         "ensemble_runs": ENSEMBLE["run_dirs"],
-        "n_calib_windows": int(len(mmsi_c)),
-        "n_calib_vessels": int(np.unique(mmsi_c).size),
-        "n_test_windows": int(len(mmsi_t)),
-        "n_test_vessels": int(np.unique(mmsi_t).size),
+        "n_calib_windows": int(len(cal.mmsi)),
+        "n_calib_vessels": int(np.unique(cal.mmsi).size),
+        "n_test_windows": int(len(ev_t.mmsi)),
+        "n_test_vessels": int(np.unique(ev_t.mmsi).size),
         "past_feature": {"name": "past_course_change_deg", "k": TURN_K, "units": "degrees"},
         "nominal": NOMINAL,
         "levels": list(LEVELS),
@@ -489,20 +820,69 @@ def main(argv: Sequence[str] | None = None) -> None:
             "marginal_constraint_tol": MARGINAL_TOL,
             "tie_tol": TIE_TOL,
             "tie_break": "smaller median 0.9 area at +30 min over all windows",
-            "tertile_edges": "fitted on the fitting half in selection, on the full calib at test",
         },
-        "s_grid_m_per_min": list(S_GRID),
-        "fixed_edges_deg": {k: list(v) for k, v in M2_EDGES.items()},
-        "mondrian_min_count": 200,
+        "round": {
+            "round": 2,
+            "added_after_round1_test_result": True,
+            "round1_selected": "M2b_turn_2_10_30",
+            "round1_test_reads": 1,
+            "round2_test_reads": 1,
+            "round2_note": (
+                "M5, M5M1, M6 and M6b were added after round 1's test result. Round 1's test "
+                "candidates are evaluated again once in this run; the numbers reproduce round 1 "
+                "(see round1_reproduction)."
+            ),
+            "round1_reproduction": repro,
+        },
+        "mixture": {
+            "members": ENSEMBLE["run_dirs"],
+            "components_per_member": int(members_c[0][0].shape[-1]),
+            "pooled_components": int(3 * members_c[0][0].shape[-1]),
+            "weights": "equal, 1 / number of seeds",
+            "steps_cached": list(STEPS),
+            "pooled_mean_vs_ensemble_mu_max_abs_m": mean_check,
+            "score": "-log p_mix(Y)",
+            "region": "{y : p_mix(y) >= tau}, tau = exp(-q) with q the split conformal rank",
+            "area": {
+                "method": "Monte Carlo, E_p[1{p >= tau} / p]",
+                "samples_per_window": N_SAMPLES,
+                "sample_seed": SAMPLE_SEED,
+                "subsample_windows_calib": int((cal.sub_pos >= 0).sum()),
+                "subsample_windows_test": int((ev_t.sub_pos >= 0).sum()),
+                "subsample_seed": SUB_SEED,
+                "subsample_note": (
+                    "M5 areas use a fixed random subsample of up to 20,000 windows per split; "
+                    "their coverage uses all windows"
+                ),
+            },
+        },
+        "difficulty": {
+            "model": "HistGradientBoostingRegressor(random_state=0), defaults, one per step",
+            "target": "log of the M0 ensemble Mahalanobis score at the step",
+            "features": [
+                "ship_group code (categorical)",
+                "past course change at k = 3, 5, 10, 20, 29 (degrees)",
+                "sog0 (knots) and its change over the history (knots)",
+                "trace and log-determinant of the ensemble covariance at the step",
+                "mixture weight entropy and RMS spread of the mixture means at the step",
+            ],
+            "normaliser": "s' = d / exp(pred); region {d <= q exp(pred)}",
+            "area": "region_area_km2(cov, q exp(pred)): area scales with the squared radius",
+            "split_choice": (
+                "Selection: the fitting half is split again by vessel (seed 0) into a regressor "
+                "part "
+                "and a threshold part, so the held-out half is never used. Test: the regressor is "
+                "fitted on one calibration vessel half and the thresholds on the other."
+            ),
+            "heldout_auc_manoeuvring": outcome["difficulty_heldout_auc"],
+            "course_k10_auc_full_calib": float(auc(cal.feat10, cal.man == "manoeuvring")),
+        },
         "bootstrap": {"n_boot": N_BOOT, "seed": SEED, "unit": "vessel"},
         "selected": {
             "name": selected_name,
             "family": selected["family"],
-            "s_m_per_min": selected["s"],
-            "edges_deg": fitted_edges.get(selected["name"]),
-            "edges_source": "full calibration tertiles"
-            if selected["edges"] == "tertiles"
-            else "fixed",
+            "s_m_per_min": selected.get("s"),
+            "edges_deg": fitted_edges.get(selected_name),
             "criterion_gap": outcome["criterion_gap"],
             "marginal_gap": outcome["marginal_gap"],
             "area30_median_km2_heldout": outcome["area30_median_km2"],
@@ -510,46 +890,33 @@ def main(argv: Sequence[str] | None = None) -> None:
         "selection_outcome": outcome,
         "test_candidates": {
             name: {
-                "family": spec["family"],
-                "s_m_per_min": spec["s"],
-                "edges_deg": fitted_edges[name],
+                "family": specs[name]["family"],
+                "kind": specs[name]["kind"],
+                "s_m_per_min": specs[name].get("s"),
+                "bins": _spec_text(specs[name]),
+                "edges_deg_full_calib": fitted_edges.get(name),
             }
-            for name, spec in test_specs.items()
+            for name in test_names
         },
         "reference_check": check,
-        "separation_calib": separation_diagnostics(feat_c, man_c, tertile_edges(feat_c)),
         "m3_s0_equals_m0_heldout": bool(m3_zero_matches),
+        "separation_calib": separation_diagnostics(cal.feat10, cal.man, tertile_edges(cal.feat10)),
         "runtime_s": round(time.perf_counter() - t0, 1),
     }
     (out_dir / "conditional_coverage_meta.json").write_text(
         json.dumps(meta, indent=2, default=_json_default) + "\n", encoding="utf-8"
     )
 
-    print(f"selected: {selected['name']} (criterion gap {outcome['criterion_gap']:.4f})")
-    diff = check["max_abs_coverage_diff"]
-    print(f"M0 reproduction: max |diff| {diff:.6f}, passed={check['passed']}")
-    print(f"wrote {out_dir / 'conditional_coverage_selection.csv'}")
-    print(f"wrote {out_dir / 'conditional_coverage.csv'}")
-    print(f"wrote {out_dir / 'conditional_coverage_meta.json'}")
+    print(f"selected: {selected_name} (criterion gap {outcome['criterion_gap']:.4f})")
+    print(
+        f"M0 reproduction: max |diff| {check['max_abs_coverage_diff']:.6f}, "
+        f"passed={check['passed']}"
+    )
+    print(f"round-1 reproduction: {repro}")
+    print(f"wrote {out_dir}/conditional_coverage_selection.csv")
+    print(f"wrote {out_dir}/conditional_coverage.csv")
+    print(f"wrote {out_dir}/conditional_coverage_meta.json")
     print(f"runtime {meta['runtime_s']} s")
-
-
-def separation_diagnostics(
-    feature: np.ndarray, manoeuvre: np.ndarray, edges: np.ndarray
-) -> dict[str, Any]:
-    """How well the past course change separates manoeuvring windows, on calibration only.
-
-    ``auc`` is the probability that a manoeuvring window has a larger past course change than a
-    straight one (0.5 means no separation). ``manoeuvring_share`` is the share of manoeuvring
-    windows in each past-turn bin.
-    """
-    is_m = manoeuvre == "manoeuvring"
-    n1, n0 = int(is_m.sum()), int((~is_m).sum())
-    ranks = stats.rankdata(feature)
-    auc = (float(ranks[is_m].sum()) - n1 * (n1 + 1) / 2.0) / (n1 * n0)
-    labels = past_turn_labels(feature, edges)
-    share = {str(lab): float(is_m[labels == lab].mean()) for lab in sorted(set(labels))}
-    return {"auc": auc, "base_rate": n1 / (n1 + n0), "manoeuvring_share_by_bin": share}
 
 
 def _json_default(obj: Any) -> Any:
