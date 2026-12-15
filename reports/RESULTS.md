@@ -952,11 +952,13 @@ The tables above round to whole metres. The values below are the same run, read 
 `reports/results/summary.csv` with one decimal. Errors are haversine displacement errors on the
 test split (157,924 windows, 417 vessels).
 
+<!-- BEGIN TABLE:results_reference -->
 | Model | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
 |---|---|---|---|---|---|---|
 | `cv` | 346.5 | 96.0 | 1,047.8 | 335.0 | 1,962.6 | 738.7 |
 | `ensemble` (3 GRU+MDN seeds) | 306.2 | 104.7 | 900.3 | 342.1 | 1,648.5 | 707.4 |
 | `tcn` (best single model on test) | 307.4 | 105.2 | 899.6 | 349.8 | 1,662.1 | 733.1 |
+<!-- END TABLE:results_reference -->
 
 Mean error relative to `cv` (negative is better), at +10 / +20 / +30 min:
 
@@ -1060,6 +1062,7 @@ Each deep model was trained with seeds 0, 1 and 2 on the same split. The table g
 the three runs and their sample standard deviation (n = 3). Source: `reports/results/seeds/summary.csv`,
 evaluated with `configs/eval_vessel_v5_seeds.yaml`.
 
+<!-- BEGIN TABLE:results_seeds -->
 | Model | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
 |---|---|---|---|---|---|---|
 | `gru` | 316.0 ± 1.1 | 109.4 ± 0.7 | 921.2 ± 2.7 | 345.6 ± 1.9 | 1,684.3 ± 2.0 | 717.6 ± 0.7 |
@@ -1067,6 +1070,7 @@ evaluated with `configs/eval_vessel_v5_seeds.yaml`.
 | `transformer` | 319.6 ± 2.7 | 103.3 ± 1.5 | 937.3 ± 4.8 | 346.6 ± 3.4 | 1,713.9 ± 6.7 | 726.4 ± 6.8 |
 | `tcn` | 306.5 ± 0.7 | 104.9 ± 0.3 | 898.1 ± 1.3 | 348.2 ± 1.5 | 1,660.5 ± 1.4 | 729.9 ± 2.8 |
 | `gru_mdn` | 313.4 ± 0.8 | 106.4 ± 0.3 | 920.7 ± 2.7 | 345.6 ± 1.7 | 1,682.6 ± 2.6 | 713.5 ± 1.1 |
+<!-- END TABLE:results_seeds -->
 
 The seed spread is small next to the gap to CV. The largest SD of a mean is 11.2 m, for `lstm` at +30 min.
 The `gru_mdn` row contains seed 0, which is the single-model entry in the main table. The ensemble
