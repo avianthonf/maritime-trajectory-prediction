@@ -13,9 +13,9 @@ does not show in the overall numbers. Sources: `reports/results/conditional_cove
 `reports/report.md`, Section 7.3.
 
 Mondrian conformal by ship group (ADR 0029) does not close the gap. Its manoeuvring coverage at
-+30 minutes is 74.7%. Section 9.6 of the report names a Mondrian partition by manoeuvre as the
-next step. VES-7 asked whether a region built from information available at
-forecast time can close the gap.
++30 minutes is 74.7%. An earlier draft of Section 9.6 of the report named a Mondrian partition by
+manoeuvre as the next step; commit 49e6704 removed that. VES-7 asked whether a region built from
+information available at forecast time can close the gap.
 
 The manoeuvre label is a property of the future, because it depends on the next 30 minutes. A
 region conditioned on it cannot be applied at forecast time. What is available is the past. Two
@@ -30,15 +30,23 @@ Past information separates turning from straight windows only weakly.
 
 The study ran in three rounds, all on the same calibration and test split.
 
-- **Round 1** (M0 to M4) was fitted on calibration only. Its test result was read once.
-- **Round 2** (M5, M5M1, M6, M6b) was added after round 1's test result had been read. Its test
-  result was read once. The round 1 candidates were reproduced exactly (`round1_reproduction`,
-  maximum difference 0.0).
-- **Round 3** added coverage by past-turn bin on test (`group_kind` = `past_turn`). No selection
-  uses these rows.
+- **Round 1** (M0 to M4) was fitted on calibration only. Its test result was read once. The rule
+  picked M2b (`selected` in the meta file at commit e992e7f).
+- **Round 2** (M5, M5M1, M6, M6b) was added after round 1's test result had been read. The same
+  rule, applied with these candidates added, picked M5M1. Its test result was read once. The
+  round 1 candidates were reproduced exactly: the round-2 meta at commit 3a4b23b reports 90 rows
+  with maximum difference 0.0 (`round1_reproduction`).
+- **Round 3** added coverage by past-turn bin on test (`group_kind` = `past_turn`), after the
+  round 2 test read. No selection uses these rows. The round-3 meta reports a reproduction of 180
+  rows, with maximum difference 0.0, against an earlier uncommitted round-3 run. So the test set
+  was evaluated more than once in round 3. The meta file does not name its reference.
+- `git_dirty` is true in the metas of all three rounds (e992e7f, 3a4b23b and the round-3 meta).
+  The round-3 result files were rewritten during the run. The commit named in a meta does not by
+  itself show that the run used clean code.
 
-The selection rule was written before the round 2 test read. It is applied to held-out
-calibration results only (`apply_selection_rule` in `src/aistraj/eval/conditional.py`, and the
+The selection rule was written and committed before the first test read (2a44f0a, before the
+round 1 results in e992e7f). The candidate set was extended after round 1's test read, and the
+same rule was then applied again. It is applied to held-out calibration results only (`apply_selection_rule` in `src/aistraj/eval/conditional.py`, and the
 docstring of `scripts/conditional_coverage.py`). Calibration is split into two vessel halves
 (seed 0), each half is fitted and scored on the other, and the results are averaged. The
 criterion is the worst |coverage - 0.9| over {manoeuvring, straight} x {+10, +20, +30} minutes. A
@@ -87,7 +95,9 @@ calibration conditional on observable state. It is not used in the main evaluati
   for M0, 75.2% (72.7 to 77.6) for M5M1 and 75.0% (72.5 to 77.3) for M6.
 - **No candidate closes the gap, so the rule separates candidates by about half a point.** Every
   candidate has a criterion value between 15.03 and 16.61 points, which is about the size of the
-  manoeuvring gap at +30 minutes. The tie-break decides the pick.
+  manoeuvring gap at +30 minutes. The tie-break decides the pick. The tie-break compares areas
+  from different estimators: M5 and M5M1 areas are Monte Carlo medians over a 20,000-window
+  subsample per split, while the other candidates use all windows.
 - **The override is a judgement, not a rule outcome.** The rule chooses a candidate on
   calibration. It does not say whether the pick is adopted. The study was meant to adopt the pick
   only if it improved on M0 on test, but that condition was not written down before the round 2
@@ -98,9 +108,11 @@ calibration conditional on observable state. It is not used in the main evaluati
   0.652. A region built on past information separates the two kinds of window only weakly. The
   data do not support a claim that manoeuvring windows can reach 90% at +30 minutes from
   information available at forecast time.
-- **M1 is not adopted as the headline method, but it does what it says.** M1 moves the lowest
-  past-turn bin (below 1.1 degrees) from 92.1, 91.4 and 90.5% under M0 to 90.2, 90.6 and 90.3%
-  at 0.9. In the top bin (at least 5.5 degrees, where 50.8% of windows are manoeuvring), M0
+- **M1 is not adopted as the headline method.** The past-turn bin analysis was added in round 3,
+  after the round 2 test result was read. At 0.9, the two lower past-turn bins are within one
+  point of 90% at +10, +20 and +30 minutes under M1. The lowest bin (below 1.1 degrees) covers
+  90.2, 90.6 and 90.3%, and the middle bin (1.1 to 5.5 degrees) covers 90.4, 91.0 and 90.3%. Under
+  M0 the lowest bin covers 92.1, 91.4 and 90.5%. In the top bin (at least 5.5 degrees, where 50.8% of windows are manoeuvring), M0
   covers 86.5, 88.5 and 89.0% at 0.9, and M1 covers 88.4, 88.8 and 88.9%. The top-bin change is
   1.9 points at +10 minutes and under 0.3 points at +20 and +30. M1 still covers 1.1 to 1.6 points
   below 90% in the top bin, and its +10 minute interval excludes 90%. At 0.5 the effect is larger.
@@ -115,19 +127,29 @@ calibration conditional on observable state. It is not used in the main evaluati
 
 - No production code or number changes. Sections 7.1 to 7.9 of the report keep M0, ACI and
   Mondrian by ship group as before.
-- VES-7's acceptance test is not met. Manoeuvring 0.9 coverage is 75.2% at +30 minutes, which is
-  not within a few points of 90%. Straight windows are covered at 94.9 to 97.3%. The issue is
-  closed as a documented limitation, not as fixed. The issue tracker is outside this repository,
-  so its status is not checked here.
+- VES-7's acceptance test has two parts: manoeuvring 0.9 coverage within a few points of 90%, and
+  straight windows no longer above 95%. Neither part is met. Manoeuvring 0.9 coverage is 75.2% at
+  +30 minutes. The straight ceiling: on test at the 90% level, straight coverage at +20 and +30
+  minutes is above 95% for each of the seven methods evaluated on test. M0 covers 96.6 and 97.3%,
+  M5M1 covers 96.1 and 96.9%, and M6 covers 95.6 and 97.1%. At +10 minutes straight coverage is
+  93.5 to 94.9%. The issue is closed as a documented limitation, not as fixed. The issue tracker
+  is outside this repository, so its status is not checked here.
 - A partition by the manoeuvre label can be built on calibration data, but it cannot be applied
-  at forecast time, because the label is not known then. Section 9.6 of the report still names it
-  as the next step. That sentence should be corrected in a later edit.
+  at forecast time, because the label is not known then.
+- M6's thresholds were fitted on one calibration vessel half (about half the calibration windows),
+  so M6 is not like-for-like with M0.
+- Known issue: the ship-group code vocabulary in `scripts/conditional_coverage.py` is built from
+  the calibration and test ship-group codes together. It leaks no outcome, but it should be built
+  from calibration only. It is not changed here, because changing it would need another test
+  evaluation.
+- Commit bodies 429bb5e and ce993c9 overstate M1. 429bb5e says the top bin "stays just below
+  nominal", and ce993c9 calls it "the positive result". The numbers in this ADR are authoritative.
 - The option is documented with `past_turn_labels(feature, edges)` (or `past_turn_bins` on the
   history) and `MondrianCalibrator(by=...)`, fitted with those labels. `MondrianCalibrator` has no
   `past_turn_bins` argument. Its `by` argument names a label set that is passed to `fit`. The
   edges are the full-calibration tertiles, 1.07 and 5.46 degrees (meta file, `past_turn_bins`).
-- The test windows have now been read for three rounds. Any further candidate must be selected on
-  calibration only and read on test once. A new comparison on the same test windows is a further
+- The test windows have now been read in three rounds, and round 3 evaluated them twice (see
+  Context). Any further candidate must be selected on calibration only and read on test once. A new comparison on the same test windows is a further
   look at the same data.
 - The M5 and M6 areas are estimates. M5 uses the Monte Carlo subsample described above. M6's area
   scales with the squared radius (meta file, `difficulty.area`). Read them with the coverage
