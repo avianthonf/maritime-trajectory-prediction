@@ -31,6 +31,7 @@ import pandas as pd
 import torch
 from scipy.stats import trim_mean
 
+from aistraj.data.splits import check_no_leakage
 from aistraj.data.windows import load_windows_npz
 from aistraj.eval.bootstrap import (
     cluster_bootstrap_ci,
@@ -90,6 +91,7 @@ DEFAULTS: dict[str, Any] = {
     "reference_model": "cv",
     "max_test_windows": None,
     "ship_groups": None,  # restrict calib and test to these ship groups (transfer subset)
+    "source_ship_groups": None,  # train groups checked against ship_groups (ADR 0040)
     "coverage_by_group": False,  # write coverage_by_group.csv (ADR 0029); off keeps old outputs
     "mondrian_by": None,  # null, "ship_group" or "speed_band": per-group thresholds (ADR 0029)
     "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
@@ -156,6 +158,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"reference_model {out['reference_model']!r} is not in models")
     if out["skill_vs"] is not None and out["skill_vs"] not in names:
         raise ValueError(f"skill_vs {out['skill_vs']!r} is not in models")
+    if out["source_ship_groups"] and not out["ship_groups"]:
+        raise ValueError("source_ship_groups needs ship_groups (the target subset)")
     return out
 
 
@@ -177,6 +181,30 @@ def restrict_to_groups(arrays: Mapping[str, np.ndarray], groups: list[str]) -> d
     if not keep.any():
         raise ValueError(f"no windows in ship groups {groups}")
     return {k: (v[keep] if np.ndim(v) > 0 and len(v) == total else v) for k, v in arrays.items()}
+
+
+def assert_no_transfer_vessel_overlap(
+    train_path: Path,
+    test: Mapping[str, np.ndarray],
+    source_groups: list[str],
+    target_groups: list[str],
+) -> None:
+    """Raise if a vessel has train windows and target-test windows (ADR 0040).
+
+    Train windows of the source and target groups are labelled "train" and target-test windows
+    "test", so ``check_no_leakage`` flags any vessel that appears in both. Only the ``mmsi`` and
+    ``ship_group`` arrays of ``train_path`` are read.
+    """
+    with np.load(train_path) as z:
+        train_mmsi = z["mmsi"]
+        train_groups = z["ship_group"].astype(str)
+    train_keep = np.isin(train_groups, [*source_groups, *target_groups])
+    test_keep = np.isin(np.asarray(test["ship_group"]).astype(str), target_groups)
+    labels = np.concatenate(
+        [np.full(int(train_keep.sum()), "train"), np.full(int(test_keep.sum()), "test")]
+    )
+    vessels = np.concatenate([train_mmsi[train_keep], np.asarray(test["mmsi"])[test_keep]])
+    check_no_leakage(labels, vessels)
 
 
 def subsample(arrays: Mapping[str, np.ndarray], n: int, seed: int) -> dict[str, np.ndarray]:
@@ -1032,6 +1060,14 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
     if cfg["ship_groups"]:
         # Calibration and test are both restricted, so the conformal radius is fitted on the
         # same group it is applied to. The train split is not restricted here.
+        if cfg["source_ship_groups"]:
+            # ADR 0040: no vessel may have train windows and target-test windows.
+            assert_no_transfer_vessel_overlap(
+                data_dir / "train.npz",
+                test,
+                source_groups=list(cfg["source_ship_groups"]),
+                target_groups=list(cfg["ship_groups"]),
+            )
         calib = restrict_to_groups(calib, list(cfg["ship_groups"]))
         test = restrict_to_groups(test, list(cfg["ship_groups"]))
     if cfg["max_test_windows"]:

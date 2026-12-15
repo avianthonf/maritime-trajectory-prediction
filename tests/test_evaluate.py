@@ -842,3 +842,47 @@ def test_optional_report_sections_follow_the_csvs_present(
     assert "## Breakdown by density bin" in skill_text
     assert "## Sanity checks" in skill_text
     assert "## Robust" in make.build(evaluated_robust["out"])
+
+
+def _transfer_train_npz(root: Path) -> Path:
+    path = root / "train.npz"
+    np.savez(
+        path,
+        mmsi=np.array([1, 1, 2, 3, 4]),
+        ship_group=np.array(["cargo", "cargo", "tanker", "passenger", "hsc"]),
+    )
+    return path
+
+
+def test_transfer_overlap_passes_on_disjoint_vessels(tmp_path) -> None:
+    test = {"mmsi": np.array([5, 5]), "ship_group": np.array(["hsc", "hsc"])}
+    run.assert_no_transfer_vessel_overlap(
+        _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+    )
+
+
+def test_transfer_overlap_raises_when_a_target_test_vessel_is_in_train(tmp_path) -> None:
+    test = {"mmsi": np.array([3]), "ship_group": np.array(["passenger"])}
+    with pytest.raises(ValueError, match="more than one split"):
+        run.assert_no_transfer_vessel_overlap(
+            _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+        )
+
+
+def test_transfer_overlap_raises_when_a_source_train_vessel_is_in_target_test(tmp_path) -> None:
+    test = {"mmsi": np.array([2]), "ship_group": np.array(["passenger"])}
+    with pytest.raises(ValueError, match="more than one split"):
+        run.assert_no_transfer_vessel_overlap(
+            _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+        )
+
+
+def test_resolve_config_rejects_source_groups_without_target_groups() -> None:
+    with pytest.raises(ValueError, match="source_ship_groups needs ship_groups"):
+        run.resolve_config(
+            {
+                "models": BASELINE_MODELS,
+                "source_ship_groups": ["cargo", "tanker"],
+                "reference_model": "cv",
+            }
+        )
