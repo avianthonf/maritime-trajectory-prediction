@@ -390,7 +390,7 @@ def git_commit(exclude: Sequence[Path] = ()) -> tuple[str, bool]:
         ).stdout.strip()
         dirty = bool(
             subprocess.run(
-                ["git", "status", "--porcelain", "--", *pathspecs],
+                ["git", "status", "--porcelain", "--untracked-files=all", "--", *pathspecs],
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,

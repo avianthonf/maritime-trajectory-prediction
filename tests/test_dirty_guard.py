@@ -232,3 +232,20 @@ def test_head_moving_during_the_run_is_recorded_dirty_when_allowed(monkeypatch) 
     monkeypatch.setattr(run, "git_commit", lambda exclude=(): (next(shas), False))
     start, _ = run.require_clean_tree(True)
     assert run.require_clean_tree(True, expected_sha=start) == ("b" * 40, True)
+
+
+def test_untracked_file_is_dirty_even_when_git_hides_untracked_by_config(
+    tmp_path, monkeypatch
+) -> None:
+    # A user config with status.showUntrackedFiles=no hides untracked files from a plain
+    # `git status --porcelain`, so a dirty tree would pass as clean. The guard must not.
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    _git(repo, "config", "status.showUntrackedFiles", "no")
+    (repo / "src.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    monkeypatch.setattr(run, "REPO_ROOT", repo)
+    assert run.git_commit()[1] is False
+    (repo / "stray.txt").write_text("untracked\n", encoding="utf-8")
+    assert run.git_commit()[1] is True
