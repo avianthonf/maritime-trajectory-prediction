@@ -78,6 +78,7 @@ Source: `reports/RESULTS.md`, ADR 0009.
 
 Mean haversine error in metres, with 95% vessel-cluster bootstrap CI (1000 resamples).
 
+<!-- BEGIN TABLE:slides_mean -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `stay_still` | 2,899.2 [2,719.8, 3,099.5] | 5,683.1 [5,315.7, 6,081.0] | 8,370.7 [7,839.5, 8,973.8] |
@@ -90,6 +91,7 @@ Mean haversine error in metres, with 95% vessel-cluster bootstrap CI (1000 resam
 | `tcn` | 307.4 [267.4, 356.2] | 899.6 [805.7, 1,006.3] | 1,662.1 [1,526.1, 1,820.8] |
 | `gru_mdn` (seed 0) | 312.4 [270.5, 360.2] | 917.7 [817.3, 1,029.4] | 1,679.8 [1,532.9, 1,846.7] |
 | `ensemble` (3 seeds) | 306.2 [266.0, 351.8] | 900.3 [805.4, 1,008.8] | 1,648.5 [1,504.6, 1,800.5] |
+<!-- END TABLE:slides_mean -->
 
 Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
@@ -99,6 +101,7 @@ Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
 Median haversine error in metres, with 95% vessel-cluster bootstrap CI.
 
+<!-- BEGIN TABLE:slides_median -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `stay_still` | 3,137.6 [2,988.5, 3,294.1] | 6,188.8 [5,872.3, 6,509.4] | 9,166.8 [8,669.0, 9,657.6] |
@@ -111,6 +114,7 @@ Median haversine error in metres, with 95% vessel-cluster bootstrap CI.
 | `tcn` | 105.2 [98.2, 114.6] | 349.8 [323.4, 384.8] | 733.1 [672.4, 811.4] |
 | `gru_mdn` (seed 0) | 106.8 [99.4, 116.2] | 343.8 [318.4, 377.1] | 712.5 [652.0, 789.6] |
 | `ensemble` (3 seeds) | 104.7 [97.7, 113.5] | 342.1 [316.2, 377.0] | 707.4 [649.1, 787.5] |
+<!-- END TABLE:slides_median -->
 
 Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 
@@ -248,6 +252,7 @@ Source: `reports/results/ablations_v2/summary.csv`, `reports/RESULTS.md` (ablati
 
 Mean error in metres over seeds 0, 1 and 2, with the SD in brackets.
 
+<!-- BEGIN TABLE:slides_seeds -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | `gru` | 316.0 (1.1) | 921.2 (2.7) | 1,684.3 (2.0) |
@@ -255,6 +260,7 @@ Mean error in metres over seeds 0, 1 and 2, with the SD in brackets.
 | `transformer` | 319.6 (2.7) | 937.3 (4.8) | 1,713.9 (6.7) |
 | `tcn` | 306.5 (0.7) | 898.1 (1.3) | 1,660.5 (1.4) |
 | `gru_mdn` | 313.4 (0.8) | 920.7 (2.7) | 1,682.6 (2.6) |
+<!-- END TABLE:slides_seeds -->
 
 The spread between seeds is small next to the gap to CV. Source: `reports/results/seeds/summary.csv`.
 

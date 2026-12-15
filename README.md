@@ -151,7 +151,8 @@ results use that build. The earlier vessel-and-date build (`configs/data.yaml`) 
 | 4b. Other models | Same as step 4 with `configs/models/lstm.yaml` (`name=main_lstm`), `configs/models/transformer.yaml` (`name=main_transformer`), `configs/models/tcn.yaml` and `configs/models/gru_mdn.yaml` | As step 4 |
 | 5. Evaluate all models on test | `uv run python scripts/evaluate.py --config configs/eval_vessel_v5.yaml` | Not timed here |
 | 6. Write the results tables | `uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md` | Not timed here |
-| 7. Make the figures | `OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_vessel_v5 --runs runs --data-dir data/processed/773ce47f2150/main --out runs/figs_v5 --map-out runs/figs_v5/maps/cases.html --case-studies --skill --density --spatial --space-time --space-time-out runs/figs_v5/maps/trajectory_3d.html --trips --trips-out runs/figs_v5/maps/trips.html --model-runs runs/v_gru_s0 runs/v_lstm_s0 runs/v_transformer_s0 runs/v_tcn_s0 runs/v_gru_mdn_s0` | Not timed here |
+| 6b. Fill the table blocks in the report, slides and RESULTS | `uv run python scripts/make_report_tables.py` | Not timed here; the block markers are in `reports/*.md` (ADR 0044) |
+| 7. Make the figures | `OMP_NUM_THREADS=1 uv run python scripts/make_figures.py` (all optional figures; `--no-<name>` skips one) | Not timed here |
 
 Notes on the pipeline:
 
