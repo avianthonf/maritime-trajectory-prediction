@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import scoringrules as sr
 
+from aistraj.data.clean import EARTH_RADIUS_M
 from aistraj.data.windows import windows_to_latlon
 from aistraj.geo import haversine_m
 
@@ -258,6 +259,63 @@ def manoeuvre_labels(Y) -> np.ndarray:
     """Label "manoeuvring" when the course changes by more than 20 degrees, else "straight"."""
     angle = manoeuvre_angle_deg(Y)
     return np.where(angle > MANOEUVRE_THRESHOLD_DEG, "manoeuvring", "straight").astype(object)
+
+
+PAST_SPAN_FIXES = 5
+SLOW_SOG_KN = 3.0
+PAST_LABELS = ("straight", "manoeuvring", "slow")
+
+
+def past_heading_change_deg(hist_lat, hist_lon, span: int = PAST_SPAN_FIXES) -> np.ndarray:
+    """Absolute course change in degrees between the first and last ``span`` history fixes, (N,).
+
+    The history is ordered oldest to newest, one fix per minute, with the anchor last. The
+    course over the first ``span`` fixes is the displacement from the first to the ``span``-th
+    fix, and the course over the last ``span`` fixes is the displacement from the
+    ``(H - span)``-th to the last fix. Each displacement covers ``span - 1`` minutes, so it
+    averages out fix-to-fix GPS jitter. The result is the angle between the two, in [0, 180].
+    A zero displacement has no course and gives 0 degrees. Uses only the history.
+    """
+    lat = np.asarray(hist_lat, dtype=np.float64)
+    lon = np.asarray(hist_lon, dtype=np.float64)
+    if lat.shape != lon.shape or lat.ndim != 2:
+        raise ValueError("hist_lat and hist_lon must be the same 2-D shape (N, H)")
+    if span < 2 or 2 * span > lat.shape[1]:
+        raise ValueError("span must be at least 2 and the two spans must fit in the history")
+    ref_lat = np.deg2rad(lat[:, -1:])
+    x = np.deg2rad(lon - lon[:, -1:]) * np.cos(ref_lat) * EARTH_RADIUS_M
+    y = np.deg2rad(lat - lat[:, -1:]) * EARTH_RADIUS_M
+    ax, ay = x[:, span - 1] - x[:, 0], y[:, span - 1] - y[:, 0]
+    bx, by = x[:, -1] - x[:, -span], y[:, -1] - y[:, -span]
+    dot = ax * bx + ay * by
+    cross = ax * by - ay * bx
+    return np.degrees(np.abs(np.arctan2(cross, dot)))
+
+
+def past_manoeuvre_labels(
+    hist_lat,
+    hist_lon,
+    hist_sog_kn,
+    threshold_deg: float = MANOEUVRE_THRESHOLD_DEG,
+    slow_kn: float = SLOW_SOG_KN,
+) -> np.ndarray:
+    """Past-only label per window: "slow", "manoeuvring" or "straight".
+
+    "slow" when the median history SOG is below ``slow_kn`` knots, whatever the course: at that
+    speed GPS jitter, not steering, moves the fixes. Otherwise "manoeuvring" when the past course
+    change (``past_heading_change_deg``) is above ``threshold_deg``, else "straight". The label
+    uses only the history, so it does not select on the outcome.
+    """
+    sog = np.asarray(hist_sog_kn, dtype=np.float64)
+    lat = np.asarray(hist_lat, dtype=np.float64)
+    if sog.shape != lat.shape:
+        raise ValueError("hist_sog_kn must have the shape of hist_lat")
+    if not np.all(np.isfinite(sog)):
+        raise ValueError("history SOG must be finite for every window")
+    angle = past_heading_change_deg(hist_lat, hist_lon)
+    labels = np.where(angle > threshold_deg, "manoeuvring", "straight").astype(object)
+    labels[np.median(sog, axis=1) < slow_kn] = "slow"
+    return labels
 
 
 def breakdown(err, windows: Windows, by: str) -> pd.DataFrame:

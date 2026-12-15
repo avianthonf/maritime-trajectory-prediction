@@ -1,0 +1,13 @@
+model,horizon_min,top_share_of_windows,share_of_mean
+cv,10,0.0100,0.1375
+cv,10,0.1000,0.5710
+cv,20,0.0100,0.1067
+cv,20,0.1000,0.4962
+cv,30,0.0100,0.0905
+cv,30,0.1000,0.4515
+ensemble,10,0.0100,0.1265
+ensemble,10,0.1000,0.5312
+ensemble,20,0.0100,0.0950
+ensemble,20,0.1000,0.4689
+ensemble,30,0.0100,0.0796
+ensemble,30,0.1000,0.4241

@@ -1,0 +1,41 @@
+# Transfer control (ADR 0016, ADR 0040): the same Transformer trained from scratch on the same 10 % of passenger and HSC windows. Seed 1.
+# Reduced scale (ADR 0025), same hyperparameters as configs/ablations/transfer_scratch.yaml. Run by hand:
+#   uv run python scripts/train.py --config configs/ablations/transfer_v/scratch_s1.yaml
+# (scripts/run_ablations.py only accepts abl_ run names, so the runs are started one by one).
+name: ves5_transfer_scratch_s1
+data_dir: data/processed/773ce47f2150/main
+seed: 1
+threads: 3
+device: auto            # CUDA when visible, else CPU
+history_min: null
+max_windows: 100000
+epochs: 15  # 10% of the target data is ~21 steps per epoch; 3 epochs would understate fine-tuning
+ship_groups: ['passenger', 'hsc']
+train_fraction: 0.1
+init_from: null
+model:
+  name: transformer
+  kwargs:
+    d_model: 64
+    nhead: 4
+    enc_layers: 3
+    dec_layers: 2
+    dropout: 0.1
+    use_static: true
+    query_std: 0.02
+batch_size: 256
+lr: 0.003
+weight_decay: 1.0e-4
+lr_warmup_epochs: 1
+grad_clip: 1.0
+patience: 5
+loss: huber
+huber_delta_m: 500.0
+sigma_weight: 1.0
+beta: 0.5
+warmup_mse_epochs: 0
+tf_start: 0.0
+tf_decay_epochs: 10
+sigma_floor_m: 1.0
+sigma_scale_m: 100.0
+max_minutes: 60

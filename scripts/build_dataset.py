@@ -71,6 +71,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--workers must be at least 1")
 
     cfg = load_data_config(args.config)
+    # Every log line is also appended to build.log in the period's hashed folder, so the log
+    # sits next to the split files it describes.
+    out_dir = pipeline.period_out_dir(args.out_root, cfg, args.period)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    build_log = logging.FileHandler(out_dir / "build.log", mode="a")
+    build_log.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(build_log)
     started = time.perf_counter()
     result = pipeline.build_period(
         args.daily_dir,

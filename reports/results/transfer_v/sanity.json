@@ -1,0 +1,131 @@
+{
+  "checks": [
+    {
+      "id": 1,
+      "name": "baselines beat stay_still",
+      "status": "PASS",
+      "detail": "all 2 baselines beat stay_still at 10/20/30",
+      "numbers": {
+        "stay_still": {
+          "10": 3418.4645011943367,
+          "20": 6605.243533485121,
+          "30": 9555.239430361336
+        },
+        "cv": {
+          "10": 660.6541189329422,
+          "20": 1830.6956070248245,
+          "30": 3263.8539388577206
+        },
+        "ctrv": {
+          "10": 835.4507517918693,
+          "20": 2365.8335194159004,
+          "30": 3927.5678960718096
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "error grows with horizon (10 < 20 < 30)",
+      "status": "PASS",
+      "detail": "holds for all 12 models",
+      "numbers": {
+        "ctrv": [
+          835.4507517918693,
+          2365.8335194159004,
+          3927.5678960718096
+        ],
+        "cv": [
+          660.6541189329422,
+          1830.6956070248245,
+          3263.8539388577206
+        ],
+        "stay_still": [
+          3418.4645011943367,
+          6605.243533485121,
+          9555.239430361336
+        ],
+        "transfer_finetune_s0": [
+          598.2666929368489,
+          1458.2418649090837,
+          2551.980881283699
+        ],
+        "transfer_finetune_s1": [
+          583.881754934931,
+          1424.4075631156477,
+          2508.432964947324
+        ],
+        "transfer_finetune_s2": [
+          584.2195772081064,
+          1497.2070790231305,
+          2649.401462669744
+        ],
+        "transfer_pretrain_s0": [
+          650.592713192845,
+          1775.384166016374,
+          3174.507954173074
+        ],
+        "transfer_pretrain_s1": [
+          649.7186344854356,
+          1775.8334613586042,
+          3173.9432908085673
+        ],
+        "transfer_pretrain_s2": [
+          647.7375747070313,
+          1773.9104301445823,
+          3172.1679367208963
+        ],
+        "transfer_scratch_s0": [
+          577.2177108744833,
+          1441.6894144627306,
+          2540.893319162401
+        ],
+        "transfer_scratch_s1": [
+          609.1850133749882,
+          1484.4164915149454,
+          2594.5659742556963
+        ],
+        "transfer_scratch_s2": [
+          595.2096066446417,
+          1429.049826258789,
+          2592.005120621787
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "conformal coverage within 5 points of nominal",
+      "status": "FAIL",
+      "detail": "max deviation 14.43 points (stay_still); per model ctrv 10.73, cv 10.27, stay_still 14.43, transfer_finetune_s0 2.85, transfer_finetune_s1 5.43, transfer_finetune_s2 6.40, transfer_pretrain_s0 9.46, transfer_pretrain_s1 10.40, transfer_pretrain_s2 9.48, transfer_scratch_s0 4.10, transfer_scratch_s1 5.46, transfer_scratch_s2 6.09",
+      "numbers": {
+        "ctrv": 10.729957512015043,
+        "cv": 10.270251445288014,
+        "stay_still": 14.428501776137075,
+        "transfer_finetune_s0": 2.8508741380511293,
+        "transfer_finetune_s1": 5.429407257783659,
+        "transfer_finetune_s2": 6.404541338719788,
+        "transfer_pretrain_s0": 9.462283206798073,
+        "transfer_pretrain_s1": 10.402591070557921,
+        "transfer_pretrain_s2": 9.476213693668589,
+        "transfer_scratch_s0": 4.099045761649367,
+        "transfer_scratch_s1": 5.457268231524692,
+        "transfer_scratch_s2": 6.0911053841331775
+      }
+    },
+    {
+      "id": 4,
+      "name": "no vessel shared between splits",
+      "status": "PASS",
+      "detail": "0 shared MMSI across train, calib, test, val_es",
+      "numbers": {
+        "train&calib": 0,
+        "train&test": 0,
+        "train&val_es": 0,
+        "calib&test": 0,
+        "calib&val_es": 0,
+        "test&val_es": 0
+      }
+    }
+  ],
+  "all_pass": false,
+  "notes": []
+}

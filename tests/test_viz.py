@@ -494,3 +494,36 @@ def test_forecast_map_limits_regions_to_the_given_models(tmp_path):
     slim = maps.forecast_map(cases, keys, tmp_path / "slim.html", region_models=["cv"])
     assert slim.stat().st_size < full.stat().st_size
     assert "GRU seq2seq" in slim.read_text() and "CTRV" in slim.read_text()
+
+
+# --- VES-9: case-panel captions and seed-grouped training curves ----------------------------
+
+
+def test_region_levels_text_names_every_drawn_level():
+    assert figures.region_levels_text((0.9,)) == "90 %"
+    assert figures.region_levels_text((0.9, 0.5)) == "50 % and 90 %"
+    assert figures.region_levels_text((0.5, 0.7, 0.9)) == "50 %, 70 % and 90 %"
+
+
+def test_parse_run_label_maps_seed_runs_to_their_model():
+    assert figures.parse_run_label("v_gru_s0") == ("gru", 0)
+    assert figures.parse_run_label("v_gru_mdn_s2") == ("gru_mdn", 2)
+    assert figures.parse_run_label("main_gru") == ("gru", None)
+    key, _ = figures.parse_run_label("v_gru_s0")
+    assert figures._label(key) == "GRU seq2seq"
+
+
+def test_val_ade_curves_groups_seeds_under_one_display_name(tmp_path, viz_style):
+    paths = []
+    for seed in (0, 1):
+        d = tmp_path / f"v_gru_s{seed}"
+        d.mkdir()
+        rows = [
+            {"epoch": e, "val_ade": 100.0 + 10 * seed - e, "best": int(e == 2)} for e in range(4)
+        ]
+        p = d / "metrics.csv"
+        pd.DataFrame(rows).to_csv(p, index=False)
+        paths.append(p)
+    fig = figures.val_ade_curves(paths)
+    assert fig.axes[0].get_legend_handles_labels()[1] == ["GRU seq2seq (2 seeds)"]
+    _save_and_check(fig, tmp_path / "curves.png")

@@ -380,7 +380,7 @@ def test_coverage_by_group_columns_and_interval_order(evaluated_by_group) -> Non
         "coverage_hi",
         "area_median_km2",
     ]
-    assert set(frame["group_kind"]) == {"ship_group", "speed_band", "manoeuvre"}
+    assert set(frame["group_kind"]) == {"all", "ship_group", "speed_band", "manoeuvre"}
     assert set(frame["model"]) == {m["name"] for m in BASELINE_MODELS}
     assert (
         (frame["coverage_lo"] <= frame["coverage"]) & (frame["coverage"] <= frame["coverage_hi"])
@@ -522,11 +522,19 @@ def test_density_is_off_by_default(evaluated) -> None:
 def test_density_group_kind_in_coverage_by_group(evaluated_density) -> None:
     out = evaluated_density["out"]
     groups = pd.read_csv(out / "coverage_by_group.csv")
-    assert set(groups["group_kind"]) == {"ship_group", "speed_band", "manoeuvre", "density_bin"}
+    assert set(groups["group_kind"]) == {
+        "all",
+        "ship_group",
+        "speed_band",
+        "manoeuvre",
+        "density_bin",
+    }
     part = groups[groups["group_kind"] == "density_bin"]
     n_test = evaluated_density["meta"]["n_test_windows"]
     for (_, _, _), block in part.groupby(["model", "level", "horizon"]):
         assert block["n_windows"].sum() == n_test
+    everything = groups[groups["group_kind"] == "all"]
+    assert (everything["n_windows"] == evaluated_density["meta"]["n_test_windows"]).all()
 
 
 def test_density_join_raises_when_rows_are_reordered(tmp_path) -> None:
@@ -847,3 +855,58 @@ def test_optional_report_sections_follow_the_csvs_present(
     assert "## Breakdown by density bin" in skill_text
     assert "## Sanity checks" in skill_text
     assert "## Robust" in make.build(evaluated_robust["out"])
+
+
+def _transfer_train_npz(root: Path) -> Path:
+    path = root / "train.npz"
+    np.savez(
+        path,
+        mmsi=np.array([1, 1, 2, 3, 4]),
+        ship_group=np.array(["cargo", "cargo", "tanker", "passenger", "hsc"]),
+    )
+    return path
+
+
+def test_transfer_overlap_passes_on_disjoint_vessels(tmp_path) -> None:
+    test = {"mmsi": np.array([5, 5]), "ship_group": np.array(["hsc", "hsc"])}
+    run.assert_no_transfer_vessel_overlap(
+        _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+    )
+
+
+def test_transfer_overlap_raises_when_a_target_test_vessel_is_in_train(tmp_path) -> None:
+    test = {"mmsi": np.array([3]), "ship_group": np.array(["passenger"])}
+    with pytest.raises(ValueError, match="more than one split"):
+        run.assert_no_transfer_vessel_overlap(
+            _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+        )
+
+
+def test_transfer_overlap_raises_when_a_source_train_vessel_is_in_target_test(tmp_path) -> None:
+    test = {"mmsi": np.array([2]), "ship_group": np.array(["passenger"])}
+    with pytest.raises(ValueError, match="more than one split"):
+        run.assert_no_transfer_vessel_overlap(
+            _transfer_train_npz(tmp_path), test, ["cargo", "tanker"], ["passenger", "hsc"]
+        )
+
+
+def test_resolve_config_rejects_source_groups_without_target_groups() -> None:
+    with pytest.raises(ValueError, match="source_ship_groups needs ship_groups"):
+        run.resolve_config(
+            {
+                "models": BASELINE_MODELS,
+                "source_ship_groups": ["cargo", "tanker"],
+                "reference_model": "cv",
+            }
+        )
+
+
+def test_resolve_config_rejects_calib_groups_without_target_groups() -> None:
+    with pytest.raises(ValueError, match="calib_ship_groups needs ship_groups"):
+        run.resolve_config(
+            {
+                "models": BASELINE_MODELS,
+                "calib_ship_groups": ["cargo", "passenger"],
+                "reference_model": "cv",
+            }
+        )

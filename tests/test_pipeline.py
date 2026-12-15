@@ -406,3 +406,34 @@ def test_day_cache_without_flags_is_rebuilt(
     assert again.windows == first.windows > 0
     with np.load(npz, allow_pickle=False) as z:
         assert set(pl.FLAG_KEYS) <= set(z.files)
+
+
+def test_stationary_drop_count_is_the_windows_the_threshold_removes(
+    tmp_path: Path, cfg: DataConfig, daily_dir: Path
+) -> None:
+    day = "2024-03-06"
+    path = daily_dir / f"{day}.parquet"
+    no_filter = dataclasses.replace(
+        cfg, windows=dataclasses.replace(cfg.windows, min_median_sog_kn=0.0)
+    )
+    kept = pl.build_day(day, path, cfg, tmp_path / "filtered")
+    unfiltered = pl.build_day(day, path, no_filter, tmp_path / "unfiltered")
+
+    report = json.loads((tmp_path / "filtered" / f"{day}.json").read_text())
+    assert report["dropped_stationary"] > 0
+    assert report["dropped_stationary"] == unfiltered.windows - kept.windows
+
+
+def test_write_period_sums_stationary_drops_into_meta(
+    tmp_path: Path, cfg: DataConfig, daily_dir: Path
+) -> None:
+    cache = tmp_path / "cache"
+    for day in SAMPLE_DAYS:
+        pl.build_day(day, daily_dir / f"{day}.parquet", cfg, cache)
+    per_day = [
+        json.loads((cache / f"{d}.json").read_text())["dropped_stationary"] for d in SAMPLE_DAYS
+    ]
+
+    meta = pl.write_period(cache, list(SAMPLE_DAYS), cfg, "main", tmp_path / "out")
+
+    assert meta["n_dropped_stationary"] == sum(per_day) > 0

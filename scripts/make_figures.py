@@ -2,7 +2,8 @@
 
 Reads ``summary.csv``, ``coverage_curve.csv``, the breakdowns, ``bootstrap.csv``,
 ``per_window_errors.npz``, ``meta.json`` and ``calibrators/`` from ``--results``, the training logs
-of the run directories matched by ``--runs-glob`` (default ``runs/v_*_s0``), and ``test.npz``
+of the finished runs matched by ``--runs-glob`` (forecasts, default ``runs/v_*_s0``) and by
+``--curves-glob`` (training curves, every seed), and ``test.npz``
 from ``--data-dir`` (for the coverage map, the case panels, the GIF and the interactive views).
 Writes the PNGs, the GIF and ``README.md`` to ``--out``, and the HTML views to their paths.
 Nothing is trained.
@@ -21,7 +22,13 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from aistraj.viz.report import DEFAULT_RUNS_GLOB, Extras, build_report, resolve_run_dirs
+from aistraj.viz.report import (
+    DEFAULT_CURVES_GLOB,
+    DEFAULT_RUNS_GLOB,
+    Extras,
+    build_report,
+    resolve_run_dirs,
+)
 
 
 def _command(argv: Sequence[str]) -> str:
@@ -35,8 +42,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--runs-glob",
         default=DEFAULT_RUNS_GLOB,
-        help="glob of the finished run directories for the training curves and, unless "
-        "--model-runs is given, the forecasts (default: %(default)s; traisformer runs are skipped)",
+        help="glob of the finished run directories for the forecasts, unless --model-runs is "
+        "given (default: %(default)s; traisformer runs are skipped)",
+    )
+    parser.add_argument(
+        "--curves-glob",
+        default=DEFAULT_CURVES_GLOB,
+        help="glob of the finished run directories for the training curves, all seeds "
+        "(default: %(default)s; traisformer runs are skipped)",
     )
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed/773ce47f2150/main"))
     parser.add_argument("--out", type=Path, default=Path("reports/figures"))
@@ -46,8 +59,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--case-levels",
         type=float,
         nargs="+",
-        default=[0.9],
-        help="conformal levels drawn in the case panels (default: 0.9; use 0.5 0.9 for both)",
+        default=[0.5, 0.9],
+        help="conformal levels drawn in the case panels (default: 0.5 0.9; 0.9 alone for the "
+        "90 % region only)",
     )
     parser.add_argument(
         "--skill",
@@ -114,6 +128,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw = sys.argv[1:] if argv is None else list(argv)
 
     run_dirs = resolve_run_dirs(args.runs_glob)
+    curve_dirs = resolve_run_dirs(args.curves_glob)
+    print(f"training-curve runs ({args.curves_glob}): {', '.join(d.name for d in curve_dirs)}")
     print(f"runs ({args.runs_glob}): {', '.join(d.name for d in run_dirs) or 'none'}")
     data_dir = args.data_dir if args.data_dir.is_dir() else None
     if data_dir is None:
@@ -125,6 +141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
         run_dirs=run_dirs,
+        curve_dirs=curve_dirs,
         region_levels=tuple(args.case_levels),
         extras=Extras(
             skill=args.skill,
