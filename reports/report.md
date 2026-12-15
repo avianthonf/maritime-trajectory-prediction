@@ -555,7 +555,35 @@ The table gives the seed mean of the mean error for each arm (`reports/results/a
 
 ## 8.3 Transfer
 
-The transfer experiment (pretraining on cargo and tanker vessels, then fine-tuning on 10% of the passenger and HSC data) was run on the earlier window-level build. It was not run on the vessel-only split, so this report makes no transfer claim. The old transfer results are in `reports/results/superseded/transfer/` and were produced by the earlier build. They are not used here. Re-running it on the vessel-only split is left as future work.
+The transfer experiment pretrains a Transformer on cargo and tanker training windows, then fine-tunes it on 10% of the passenger and HSC training windows. A model trained from scratch on the same 10% is the control (ADR 0016). It is rerun on the vessel-only build `773ce47f2150` at the reduced scale of ADR 0025, with three seeds per arm, trained locally on CPU (ADR 0040). Before evaluation, the pipeline asserts that no vessel has source or target training windows and target test windows; the assertion passed with 0 shared vessels. Calibration uses 11 passenger and HSC vessels and the test set 24. The numbers are in `reports/results/transfer_v/`.
+
+Errors are in metres on the test subset. Transfer arms show mean ± sd over seeds 0, 1, 2; baselines are single runs.
+
+| Arm | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
+|---|---|---|---|---|---|---|
+| Stay still | 3,418 | 3,894 | 6,605 | 7,053 | 9,555 | 10,106 |
+| CV | 661 | 200 | 1,831 | 853 | 3,264 | 1,929 |
+| CTRV | 835 | 309 | 2,366 | 1,270 | 3,928 | 2,430 |
+| Transfer, from scratch | 594 ± 16 | 278 ± 5 | 1,452 ± 29 | 828 ± 50 | 2,576 ± 30 | 1,645 ± 63 |
+| Transfer, fine-tuned | 589 ± 8 | 294 ± 7 | 1,460 ± 36 | 854 ± 46 | 2,570 ± 72 | 1,675 ± 119 |
+| Transfer, pretrain only | 649 ± 2 | 228 ± 1 | 1,775 ± 1 | 842 ± 5 | 3,174 ± 1 | 1,852 ± 3 |
+
+90% conformal coverage on the same subset (target 90%):
+
+| Arm | +10 | +20 | +30 |
+|---|---|---|---|
+| Stay still | 98.3 | 98.3 | 98.4 |
+| CV | 90.5 | 94.5 | 91.1 |
+| CTRV | 87.1 | 87.5 | 87.4 |
+| Transfer, from scratch | 88.0 ± 1.8 | 90.0 ± 1.6 | 89.0 ± 3.2 |
+| Transfer, fine-tuned | 87.4 ± 0.3 | 88.9 ± 0.7 | 87.2 ± 1.6 |
+| Transfer, pretrain only | 92.3 ± 1.1 | 94.1 ± 0.6 | 90.8 ± 0.3 |
+
+- Fine-tuning does not beat training from scratch. At +30 min the two means differ by 6 m, less than the seed spread (72 m and 30 m), and the same holds at every horizon.
+- The pretrained model without fine-tuning has the lowest median error at +10 min (228 m, against 278 to 294 m for the other learned arms). Its mean error is higher than both other transfer arms at every horizon.
+- Every learned arm has a lower mean error than CV at every horizon. At +10 min, CV's median (200 m) is below every learned arm's median.
+- The coverage check fails (`reports/results/transfer_v/sanity.json`, check 3). The tolerance is 5 points, and the check takes the largest deviation over both levels and all horizons. Stay still is 14.4 points off at the 50% level. CV, CTRV and the pretrain arm are 9.5 to 10.7 points off, and fine-tune and scratch seeds 1 and 2 are 5.4 to 6.4 points off. The calibration set has 11 vessels, so a few vessels set the conformal radius. This is a small-sample effect, not leakage: the overlap assertion and check 4 both pass. The tolerance was not changed, and the superseded build failed the same check.
+- The result supports no transfer benefit at this scale beyond the three-seed spread. It is one region, one month, 24 test vessels.
 
 ## 8.4 Summary
 

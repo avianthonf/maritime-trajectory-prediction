@@ -270,11 +270,12 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 ---
 
-## Transfer learning (older build)
+## Transfer learning (vessel-only build)
 
-- Transfer from cargo and tanker vessels to passenger and HSC vessels, on 8 passenger test vessels.
-- At +30 min: fine-tuned 2,886 m, trained from scratch 3,231 m, CV 4,515 m (mean error).
-- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/superseded/transfer/RESULTS.md`, ADR 0016.
+- Cargo and tanker pretraining, then fine-tuning on 10% of passenger and HSC windows, against a model trained from scratch on the same 10%. Build `773ce47f2150`, three seeds, 24 test vessels.
+- At +30 min, mean error (mean ± sd over seeds): fine-tuned 2,570 ± 72 m, from scratch 2,576 ± 30 m, pretrain only 3,174 m, CV 3,264 m.
+- Fine-tuning and scratch differ by less than the seed spread: no transfer benefit at this scale.
+- Coverage check fails (`sanity.json`, check 3): the calibration set has only 11 vessels. Source: `reports/results/transfer_v/RESULTS.md`, ADR 0040.
 
 ---
 
