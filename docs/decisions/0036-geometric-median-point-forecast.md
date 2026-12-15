@@ -87,6 +87,11 @@ calibration mean ADE, take the lowest calibration median ADE. The tolerance is 0
   differences of medians with vessel-cluster bootstrap intervals, in
   `reports/results/point_forecast/by_manoeuvre_test.csv`. That breakdown uses the future label, so
   it is an analysis, not a gate.
+- **Against CV, the +20 and +30 min gains come from manoeuvring windows.** On straight windows the
+  chosen point and CV tie beyond +10 min: chosen minus CV medians are −2.45 m [−3.35, −1.07] at
+  +10, −2.66 m [−5.91, +2.78] at +20 and +1.70 m [−5.32, +11.86] at +30. On manoeuvring windows they
+  are −30.2, −317.2 and −731.1 m. The manoeuvre label reads the future track (Linear VES-24), so
+  this split describes where the gain sits; it cannot be used to route windows.
 
 ## Caveats
 

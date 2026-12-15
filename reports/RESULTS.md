@@ -1045,6 +1045,7 @@ On straight windows the chosen point is no longer distinguishable from CV at +20
 Caveats (full text in ADR 0036):
 
 - During development, smoke runs evaluated 2,000 to 3,000-window test subsamples. The solver tolerances and the float32 switch were changed after one such summary was seen. The choice itself used calibration numbers only. The full test pass used the final code (`meta.json`: `"subsampled": false`).
+- Against CV, the +20 and +30 min gains come from manoeuvring windows. On straight windows (future label, analysis only) chosen minus CV medians are −2.45 m [−3.35, −1.07], −2.66 m [−5.91, +2.78] and +1.70 m [−5.32, +11.86] at +10, +20 and +30 min.
 - The geometric median is a 256-sample approximation per window and minute. Its seed sensitivity is not recorded in a committed file.
 - The conformal intervals are still centred on the mean, so they and the point forecast have different centres.
 - The CV anchor is non-causal: a causal CV baseline is about 11 m worse at the +10 min median (`docs/eda/03-split-integrity-leakage.md`), larger than the 3.1 m +10 min gain; the models were not re-run with a causal anchor. Five vessels hold 53% of the ensemble's +30 min mean gain over CV (`docs/eda/04-error-anatomy.md`).
