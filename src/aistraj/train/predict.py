@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import time
+import warnings
 from collections.abc import Iterator, Mapping
 from typing import Any
 
@@ -194,6 +195,15 @@ def predict(
             raise ValueError(
                 "mc_samples must be 0 for the traisformer: it already forecasts by sampling, and "
                 "MC dropout on top of that is not defined"
+            )
+        if device is not None:
+            model.to(resolve_device(device))
+        if next(model.parameters()).device.type == "cpu":
+            warnings.warn(
+                "predict() is sampling a TrAISformer on the CPU, which is slow for a large split "
+                f"({TRAISFORMER_N_SAMPLES} samples x 30 steps per window). Use a GPU device, or "
+                "precompute the samples with scripts/modal_predict.py.",
+                stacklevel=2,
             )
         pred, ms, _, _ = predict_with_samples(
             model, data, n_samples=TRAISFORMER_N_SAMPLES, device=device

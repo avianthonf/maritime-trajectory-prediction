@@ -265,6 +265,13 @@ def test_early_stopping_stops_after_patience_and_keeps_the_min_val_nll_epoch(
 # Prediction
 
 
+def test_predict_warns_when_the_token_model_samples_on_cpu() -> None:
+    model = _tiny_token_model()
+    with pytest.warns(UserWarning, match="sampling a TrAISformer on the CPU"):
+        pred, _ = predict(model, _synthetic(n=2))
+    assert pred.mu.shape == (2, 30, 2)
+
+
 def test_predict_refuses_mc_dropout_for_token_model() -> None:
     torch.manual_seed(0)
     model = TrAISformer(emb_dims=(16, 16, 8, 8), n_layer=1, n_head=2, dropout=0.0)
