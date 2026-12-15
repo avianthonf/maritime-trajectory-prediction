@@ -775,7 +775,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     try:
-        require_clean_tree(args.allow_dirty)
+        start_sha, _ = require_clean_tree(args.allow_dirty)
     except DirtyTreeError as exc:
         raise SystemExit(str(exc)) from None
 
@@ -870,8 +870,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     pd.DataFrame(sel_rows).to_csv(out_dir / "conditional_coverage_selection.csv", index=False)
     pd.DataFrame(test_rows).to_csv(out_dir / "conditional_coverage.csv", index=False)
 
+    # Only the files this run writes are excluded. reports/results holds other tracked results,
+    # and they must still count as dirt.
+    own_outputs = [
+        out_dir / "conditional_coverage_selection.csv",
+        out_dir / "conditional_coverage.csv",
+        out_dir / "conditional_coverage_meta.json",
+    ]
     try:
-        commit, dirty = require_clean_tree(args.allow_dirty)
+        commit, dirty = require_clean_tree(
+            args.allow_dirty, exclude=own_outputs, expected_sha=start_sha
+        )
     except DirtyTreeError as exc:
         raise SystemExit(str(exc)) from None
     selected = specs[selected_name]

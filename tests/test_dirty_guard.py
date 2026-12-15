@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,7 @@ def _load_script(name: str) -> Any:
 
 
 def _stub_git(monkeypatch, result: tuple[str, bool]) -> None:
-    monkeypatch.setattr(run, "git_commit", lambda: result)
+    monkeypatch.setattr(run, "git_commit", lambda exclude=(): result)
 
 
 def test_dirty_tree_is_refused_without_allow_dirty(monkeypatch) -> None:
@@ -77,11 +78,26 @@ def test_evaluate_refuses_dirty_tree_before_any_work(tmp_path, monkeypatch) -> N
 
 def test_tree_dirtied_during_the_run_is_refused_before_meta(tmp_path, monkeypatch) -> None:
     data = _write_splits(tmp_path)
-    states = iter([(SHA, False), (SHA, True)])
-    monkeypatch.setattr(run, "git_commit", lambda: next(states))
+    out_dir = (tmp_path / "out").resolve()
+    stray = (tmp_path / "stray.txt").resolve()  # an edit outside out_dir, made during the run
+    dirty_paths: set[Path] = set()
+    calls: list[list[Path]] = []
+
+    def fake_git(exclude=()):
+        excluded = [Path(p).resolve() for p in exclude]
+        calls.append(excluded)
+        if len(calls) == 2:
+            dirty_paths.add(stray)
+        remaining = [p for p in dirty_paths if not any(p == e or e in p.parents for e in excluded)]
+        return SHA, bool(remaining)
+
+    monkeypatch.setattr(run, "git_commit", fake_git)
     with pytest.raises(run.DirtyTreeError):
         run.evaluate(_config(tmp_path, data))
-    assert not (tmp_path / "out" / "meta.json").exists()
+    # The meta-time check excludes the run's own output folder and nothing else.
+    assert calls[0] == []
+    assert calls[1] == [out_dir]
+    assert not (out_dir / "meta.json").exists()
 
 
 def test_dirty_run_with_allow_dirty_still_records_git_dirty(tmp_path, monkeypatch) -> None:
@@ -137,3 +153,82 @@ def test_conditional_coverage_refuses_dirty_tree_before_loading_data(tmp_path, m
         script.main(["--data-dir", str(tmp_path / "missing"), "--out-dir", str(tmp_path / "out")])
     assert "--allow-dirty" in str(info.value.code)
     assert not (tmp_path / "out").exists()
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+
+
+def _init_repo(repo: Path) -> None:
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.name", "Dirty Guard Test")
+    _git(repo, "config", "user.email", "dirty-guard@example.invalid")
+    _git(repo, "config", "commit.gpgsign", "false")
+
+
+def test_run_outputs_in_a_tracked_folder_do_not_dirty_the_tree(tmp_path, monkeypatch) -> None:
+    # Real git, no stub: a tracked out/ folder that a run rewrites must not make the tree dirty.
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    out = repo / "out"
+    out.mkdir()
+    (out / "meta.json").write_text("{}\n", encoding="utf-8")
+    (repo / "src.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    monkeypatch.setattr(run, "REPO_ROOT", repo)
+
+    assert run.git_commit()[1] is False
+    (out / "meta.json").write_text('{"rewritten": 1}\n', encoding="utf-8")
+    (out / "new.csv").write_text("x\n", encoding="utf-8")
+    assert run.git_commit()[1] is True
+    sha, dirty = run.git_commit(exclude=[out])
+    assert dirty is False
+    assert len(sha) == 40
+
+    (repo / "src.txt").write_text("b\n", encoding="utf-8")  # an edit outside out/
+    assert run.git_commit(exclude=[out])[1] is True
+    # A path outside the repo cannot dirty it, so excluding it changes nothing.
+    assert run.git_commit(exclude=[tmp_path / "elsewhere"])[1] is True
+
+
+def test_clean_rerun_into_a_tracked_out_dir_does_not_refuse_itself(tmp_path, monkeypatch) -> None:
+    # The VES-12 case: out_dir is a tracked folder. The first run writes it, it is committed,
+    # and a second clean run rewrites those tracked files. That run must succeed, clean.
+    data = _write_splits(tmp_path)  # inputs live outside the repo
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    (repo / "README.md").write_text("x\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    monkeypatch.setattr(run, "REPO_ROOT", repo)
+    cfg = _config(tmp_path, data)
+    cfg["out_dir"] = str(repo / "out")
+
+    run.evaluate(cfg)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "results")
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    result = run.evaluate(cfg)
+    meta = json.loads((Path(result["out_dir"]) / "meta.json").read_text(encoding="utf-8"))
+    assert meta["git_commit"] == head
+    assert meta["git_dirty"] is False
+
+
+def test_head_moving_during_the_run_is_refused(monkeypatch) -> None:
+    shas = iter(["a" * 40, "b" * 40])
+    monkeypatch.setattr(run, "git_commit", lambda exclude=(): (next(shas), False))
+    start, _ = run.require_clean_tree(False)
+    with pytest.raises(run.DirtyTreeError, match="HEAD changed during the run"):
+        run.require_clean_tree(False, expected_sha=start)
+
+
+def test_head_moving_during_the_run_is_recorded_dirty_when_allowed(monkeypatch) -> None:
+    shas = iter(["a" * 40, "b" * 40])
+    monkeypatch.setattr(run, "git_commit", lambda exclude=(): (next(shas), False))
+    start, _ = run.require_clean_tree(True)
+    assert run.require_clean_tree(True, expected_sha=start) == ("b" * 40, True)
