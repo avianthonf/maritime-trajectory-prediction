@@ -15,15 +15,17 @@ the reported tables do not measure.
    a history-track match, which gave 67.6% of a 20,000-window sample.
 3. **Non-causal anchor.** The resampler interpolates across the next raw fix, so the anchor at
    t0 uses a later fix (ADR 0005). The audit estimated a CV shift of about 7 to 11 m at the
-   median, using the previous fix position without extrapolation.
+   median, using the previous fix's position and its course and speed, without extrapolation to
+   t0. The sensitivity extrapolates, so its figures are smaller.
 
 Fixing all three properly means rebuilding the dataset with an IMO-keyed split, a causal anchor
 and a route-stratified test, then re-running and re-evaluating every deep model. The Modal ledger
 (`docs/modal_costs.md`) records $16.63 of the $25 cap spent, and the converged seeds 1 and 2
-($7.79) plus the v2 ablations ($4.40) would cost $12.19 more, against $8.37 left. The budget rule
-in `docs/handoff.md` says to stop before passing the cap. The leaks are also small compared with
-the error scale: the largest measured change is 9.1 m at the median (CV at 30 minutes), against
-a 10-minute CV median of 96 m.
+($7.79) plus the v2 ablations ($4.40) would cost $12.19 to repeat, against $8.37 left. The budget
+rule in `docs/handoff.md` says to stop before passing the cap. The leaks are also small compared
+with the error scale. The largest causal shift is for CV at 30 minutes, 9.1 m at the median.
+Without the IMO twins, stay-still changes by -10.9 m at 30 minutes, and CV, GRU and the ensemble
+change by at most 0.7 m at any horizon. Against a 10-minute CV median of 96 m, these are small.
 
 ## Options considered
 
@@ -45,11 +47,13 @@ report. Do not rebuild the dataset or re-run the deep models in this change.
 
 ## Why
 
-- **The ranking is unchanged on the measured quantities.** Removing the IMO twins moves the
-  medians by at most 0.7 m (CV, GRU and the ensemble, 30 minutes). The causal anchor moves the
-  CV median by +3.2, +6.1 and +9.1 m at 10, 20 and 30 minutes. At 10 minutes the GRU median is
-  12.9 m above CV, which is larger than the 3.2 m CV shift. This is an inference for the deep
-  models, which were not re-scored.
+- **The ranking is unlikely to change on the measured quantities, but this is an inference.**
+  Removing the IMO twins moves the CV, GRU and ensemble medians by at most 0.7 m. The causal anchor
+  moves the CV median by +3.2, +6.1 and +9.1 m at 10, 20 and 30 minutes. Almost all of that shift
+  comes from the course and speed at t0: the position alone moves CV by +0.05, +0.09 and +0.63 m,
+  and the course and speed alone by +3.08, +5.86 and +8.66 m. At 10 minutes the GRU median is
+  12.9 m above CV, which is larger than the 3.2 m CV shift. The deep models were not re-scored, so
+  this is not measured for them.
 - **The cost is not justified by the effect.** The rebuild would take most of the remaining
   budget, and the expected change is small compared with the reported errors.
 - **The sensitivities are reproducible.** `scripts/split_sensitivity.py` recomputes CV and
@@ -57,14 +61,20 @@ report. Do not rebuild the dataset or re-run the deep models in this change.
   difference 0.0 m for CV). That is the check that the causal numbers use the same method.
 - **Route overlap is reported on two bases.** The brief's future-track match conditions on the
   realised future, so it overstates the with/without gap. The history-track match uses only the
-  past and gives a smaller gap: GRU/CV mean ratio 0.847 with a shared route, 0.871 without, at
-  30 minutes (`reports/results/split_sensitivity/shared_routes.csv`).
+  past (indices 0 to 28) and gives a smaller gap: GRU/CV mean ratio 0.848 with a shared route,
+  0.870 without, at 30 minutes (`reports/results/split_sensitivity/shared_routes.csv`). The
+  six-point match moves the future-track share by about 0.9 points (68.0% on six points, 68.9% on
+  all 30).
 
 ## Consequences
 
-- Absolute errors in the report are optimistic by the measured CV shift: about 3 m at 10
+- Absolute CV errors in the report may be optimistic by the measured shift: about 3 m at 10
   minutes and 9 m at 30 minutes at the median. The deep models use the same interpolated anchor,
-  so they are probably optimistic in the same way. That is not measured.
+  so they may be optimistic in the same way. That is not measured.
+- The 201 windows excluded from the causal rows (0.13%) are not a random subset. They come from 18
+  MMSIs, all have a causal fix with no course, and their pipeline SOG has a median of 0 kn. Their
+  CV 30-minute median is 129.6 m, against 739.2 m for the scored windows. The causal numbers
+  describe the moving windows, and they are not a sample of the whole test set.
 - The deep-versus-CV ratios are read with the route-overlap result. Most test windows have a
   train window on the same route, so the generalisation claim is about the same routes, not new
   ones.
