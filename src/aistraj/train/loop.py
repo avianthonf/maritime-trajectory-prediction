@@ -28,6 +28,10 @@ always reports the exact NLL, and ``val_ade`` (mean Euclidean error in metres). 
 and the choice of ``best.pt`` watch ``select_metric``, which is ``val_ade`` by default (ADR 0020) or
 ``val_nll``. For the probabilistic losses tracking only starts after the warm-up, since the
 variance head is untrained before then.
+
+The TrAISformer token model (``head_kind == "traisformer"``) is the exception. Its loss is
+``model.loss`` from the first epoch (no warm-up, no ``set_input_stats``), and its validation
+is ``evaluate_tokens``. Its ``select_metric`` defaults to ``val_nll`` and ``val_ade`` is refused.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ from typing import Any
 import numpy as np
 import torch
 from torch import nn
+from torch.utils.data import Subset
 
 from aistraj.models import heads
 from aistraj.train.data import WindowDataset, make_loader, split_path
@@ -64,7 +69,15 @@ SELECT_METRICS = ("val_ade", "val_nll")
 RUN_CONTROL_KEYS = frozenset({"name", "epochs", "max_minutes", "threads", "device"})
 # Keys added after runs existed. They leave the hash when unset, so the hash of every
 # earlier config stays the same. Once set, they are hashed like any other key.
-HASH_OPTIONAL_UNSET = frozenset({"train_fraction", "init_from", "mdn_point"})
+HASH_OPTIONAL_UNSET = frozenset({"train_fraction", "init_from", "mdn_point", "val_ade_windows"})
+# TrAISformer (head_kind "traisformer", registered as "traisformer") is a token classifier.
+# Its validation ADE is greedy decoding on the first val_ade_windows windows only (see
+# evaluate_tokens); sampling every window each epoch is too slow on the CPU.
+TOKEN_VAL_ADE_WINDOWS = 4096
+TOKEN_MODEL_NAME = "traisformer"
+# Read with cfg.get and kept out of DEFAULTS, so existing resolved configs (and their hashes)
+# are untouched. It is hashed only when a config sets it (null counts as unset).
+OPTIONAL_CONFIG_KEYS = frozenset({"val_ade_windows"})
 _DEVICE_SPEC = re.compile(r"auto|cpu|cuda(:\d+)?")
 EVAL_HORIZONS_MIN = (10, 20, 30)
 
@@ -107,7 +120,7 @@ DEFAULTS: dict[str, Any] = {
 
 def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """Fill defaults into ``cfg`` and validate it. Unknown keys raise ``ValueError``."""
-    unknown = set(cfg) - set(DEFAULTS)
+    unknown = set(cfg) - set(DEFAULTS) - OPTIONAL_CONFIG_KEYS
     if unknown:
         raise ValueError(f"unknown config keys: {sorted(unknown)}")
     out = copy.deepcopy(DEFAULTS)
@@ -143,6 +156,18 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("mdn_point is only used with model.kwargs.head: mdn")
     if out["select_metric"] not in SELECT_METRICS:
         raise ValueError(f"select_metric must be one of {SELECT_METRICS}")
+    if out["model"]["name"] == TOKEN_MODEL_NAME:
+        # Val ADE of greedy decoding on a 4096-window subset is a noisy selector for the token
+        # model, so the best epoch is chosen by the token cross entropy unless the config says so.
+        if "select_metric" not in cfg:
+            out["select_metric"] = "val_nll"
+        if out["select_metric"] == "val_ade":
+            raise ValueError(
+                "select_metric val_ade is not allowed for the traisformer: its val ADE is greedy "
+                "decoding on a val_ade_windows subset, a noisy selector. Use select_metric: val_nll"
+            )
+    if out.get("val_ade_windows") is not None and int(out["val_ade_windows"]) < 1:
+        raise ValueError("val_ade_windows must be at least 1 or null")
     if out["train_fraction"] is not None and not 0.0 < float(out["train_fraction"]) <= 1.0:
         raise ValueError("train_fraction must be in (0, 1] or null")
     if out["patience"] < 1 or out["batch_size"] < 1:
@@ -314,6 +339,55 @@ def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, floa
     return metrics
 
 
+@torch.no_grad()
+def evaluate_tokens(model: nn.Module, loader, subset_loader) -> dict[str, float]:
+    """Validation metrics for the TrAISformer token model (``head_kind == "traisformer"``).
+
+    * ``val_nll``: the token loss of ``model.loss`` (cross entropy summed over the four
+      attributes, averaged over positions), averaged over **all** validation windows, weighted
+      by batch size. Its unit is nats per window, not per element as for the Gaussian heads.
+    * ``val_mse``: per-element mean squared error (m^2) of the greedy forecast, on the subset.
+    * ``val_ade``, ``ade10``, ``ade20``, ``ade30``: ADE (m) of the greedy forecast (argmax bins,
+      no jitter, one sample), on ``subset_loader``: the first ``val_ade_windows`` windows in
+      order, so the value is deterministic. ``val_mse`` uses the same subset.
+    """
+    model.eval()
+    device = next(model.parameters()).device
+    nll_sum = 0.0
+    n_windows = 0
+    for batch in loader:
+        x_seq, _, y, _, _ = (t.to(device) for t in batch)
+        nll_sum += model.loss(x_seq, y).item() * y.shape[0]
+        n_windows += y.shape[0]
+    if n_windows == 0:
+        raise ValueError("validation split is empty")
+
+    horizon_err: np.ndarray | None = None
+    sq_sum = 0.0
+    n_sub = n_steps = 0
+    for batch in subset_loader:
+        x_seq, _, y, _, _ = (t.to(device) for t in batch)
+        greedy = model.sample(x_seq, n_samples=1, temperature=0.0, jitter=False)[0]
+        diff = greedy.double() - y.double()
+        err = torch.linalg.norm(diff, dim=-1).sum(dim=0).cpu().numpy()
+        horizon_err = err if horizon_err is None else horizon_err + err
+        sq_sum += float((diff**2).sum().item())
+        n_sub += y.shape[0]
+        n_steps = y.shape[1]
+    if n_sub == 0 or horizon_err is None:
+        raise ValueError("validation subset is empty")
+    per_step = horizon_err / n_sub
+    metrics = {
+        "val_nll": nll_sum / n_windows,
+        "val_mse": sq_sum / (n_sub * n_steps * 2),
+        "val_ade": float(per_step.mean()),
+    }
+    for m in EVAL_HORIZONS_MIN:
+        if m <= n_steps:
+            metrics[f"ade{m}"] = float(per_step[m - 1])
+    return metrics
+
+
 def _metric_columns() -> list[str]:
     return [
         "epoch",
@@ -452,6 +526,12 @@ def train(
 
     device = resolve_device(cfg["device"])
     model = (build_fn or build_model_from_cfg)(cfg["model"]).to(device)
+    # Token models (TrAISformer) have their own loss and validation; see evaluate_tokens.
+    is_tokens = getattr(model, "head_kind", None) == "traisformer"
+    val_subset_loader = None
+    if is_tokens:
+        n_sub = min(len(val_ds), cfg.get("val_ade_windows") or TOKEN_VAL_ADE_WINDOWS)
+        val_subset_loader = make_loader(Subset(val_ds, list(range(n_sub))), cfg["batch_size"])
     if cfg["standardize_inputs"] and hasattr(model, "set_input_stats"):
         # Statistics come from the training split only, so validation and test never
         # influence them. They are stored as model buffers and saved with every checkpoint.
@@ -503,8 +583,8 @@ def train(
             stop_reason = "time_budget"
             break
 
-        kind = loss_kind_for_epoch(cfg, epoch)
-        tf = teacher_forcing_ratio(cfg, epoch)
+        kind = "token_ce" if is_tokens else loss_kind_for_epoch(cfg, epoch)
+        tf = 0.0 if is_tokens else teacher_forcing_ratio(cfg, epoch)
         train_gen.manual_seed(cfg["seed"] + 1000 * epoch)
         model.train()
         t0 = time.monotonic()
@@ -518,8 +598,11 @@ def train(
             lr_now = lr_at(state["global_step"], total_steps, warmup_steps, cfg["lr"])
             for group in optim.param_groups:
                 group["lr"] = lr_now
-            raw = model(x_seq, x_static, target_resid=tr, teacher_forcing=tf)
-            loss = batch_loss(raw, y_cv, y, kind, cfg)
+            if is_tokens:
+                loss = model.loss(x_seq, y)
+            else:
+                raw = model(x_seq, x_static, target_resid=tr, teacher_forcing=tf)
+                loss = batch_loss(raw, y_cv, y, kind, cfg)
             optim.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), cfg["grad_clip"])
@@ -529,8 +612,12 @@ def train(
             n_batches += 1
         epoch_seconds = time.monotonic() - t0
 
-        val = evaluate(model, val_loader, cfg)
-        tracking = cfg["loss"] == "mse" or epoch >= cfg["warmup_mse_epochs"]
+        if is_tokens:
+            val = evaluate_tokens(model, val_loader, val_subset_loader)
+        else:
+            val = evaluate(model, val_loader, cfg)
+        # The token model has no warm-up: its loss trains from the first epoch.
+        tracking = is_tokens or cfg["loss"] == "mse" or epoch >= cfg["warmup_mse_epochs"]
         metric = val[metric_name]
         improved = tracking and (state["best_metric"] is None or metric < state["best_metric"])
         if improved:

@@ -1,0 +1,46 @@
+# TrAISformer-style token model (src/aistraj/models/traisformer.py, docs/research/07-traisformer.md).
+# A causal Transformer over four-hot tokens (x, y, speed, course), trained by cross entropy.
+# Its forecast is sampled, so model selection uses the token loss, not ADE (see below).
+#
+# Choices, and where they differ from the paper (Nguyen and Fablet, arXiv 2109.03958):
+# * lr 6.0e-4 and weight_decay 0.1 with AdamW: as in the paper (S.IV-A). The loop applies the
+#   decay to every parameter; the paper's code skips biases, LayerNorm and embeddings.
+# * emb_dims [96, 96, 32, 32] (d_model 256), n_layer 4, n_head 8, dropout 0.1: the size set
+#   for this project. The parameter count is in the run summary (about 3.5M, above the CPU
+#   budget of about 1M in docs/environment.md, so full-data training goes to the GPU path).
+# * batch_size 256 and epochs 30 (paper: 32 and 50). Chosen for the CPU budget of this project.
+# * lr_warmup_epochs 1: one epoch of linear warm-up, then cosine decay, as in the loop.
+# * select_metric val_nll: val ADE of greedy decoding is noisy on a subset, so the best epoch
+#   is chosen by the token cross entropy. The loop refuses select_metric val_ade here.
+# * val_ade_windows 4096: greedy ADE on the first 4096 validation windows (deterministic).
+# * loss and warmup_mse_epochs are ignored by the token model. loss must still be a valid name.
+# data_dir is a placeholder: pass --data-dir with the processed hash directory.
+name: traisformer
+data_dir: data/processed/main
+seed: 0
+threads: null           # null: os.cpu_count() (nproc)
+device: auto            # auto | cpu | cuda | cuda:N (CUDA when visible)
+history_min: null       # null: full 30-minute history
+max_windows: null       # seeded subsample of train windows (ADR 0015); null = all
+ship_groups: null
+
+model:
+  name: traisformer
+  kwargs:
+    emb_dims: [96, 96, 32, 32]  # per-attribute embedding sizes; d_model = their sum (256)
+    n_layer: 4
+    n_head: 8
+    dropout: 0.1
+
+batch_size: 256
+lr: 6.0e-4
+weight_decay: 0.1
+lr_warmup_epochs: 1
+grad_clip: 1.0
+epochs: 30
+patience: 4
+loss: nll               # not used by the token model (it trains on model.loss)
+select_metric: val_nll  # val_ade is refused for this model (see src/aistraj/train/loop.py)
+standardize_inputs: false  # the tokens are discrete; the model has no input statistics
+val_ade_windows: 4096   # greedy val ADE on the first N validation windows
+max_minutes: 60
