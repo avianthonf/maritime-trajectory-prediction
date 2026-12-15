@@ -7,7 +7,12 @@ import torch
 from torch import nn
 
 from aistraj.models import heads
-from aistraj.models.registry import MODEL_NAMES, build_model, count_parameters
+from aistraj.models.registry import (
+    MODEL_NAMES,
+    RESIDUAL_MODEL_NAMES,
+    build_model,
+    count_parameters,
+)
 from aistraj.models.seq2seq import RNNSeq2Seq
 from aistraj.models.transformer import TransformerForecaster
 
@@ -207,17 +212,18 @@ def test_transformer_overfits_random_target() -> None:
 
 
 def test_registry_names() -> None:
-    assert MODEL_NAMES == ("gru_seq2seq", "lstm_seq2seq", "transformer", "tcn")
+    assert MODEL_NAMES == ("gru_seq2seq", "lstm_seq2seq", "transformer", "tcn", "traisformer")
+    assert MODEL_NAMES[:4] == RESIDUAL_MODEL_NAMES
 
 
-@pytest.mark.parametrize("name", MODEL_NAMES)
+@pytest.mark.parametrize("name", RESIDUAL_MODEL_NAMES)
 def test_registry_builds_each_model_with_forward_shape(name: str) -> None:
     model = build_model(name, dropout=0.0, horizon=T)
     x_seq, x_static = _inputs(hist=20)
     assert model(x_seq, x_static).shape == (B, T, 5)
 
 
-@pytest.mark.parametrize("name", MODEL_NAMES)
+@pytest.mark.parametrize("name", RESIDUAL_MODEL_NAMES)
 def test_registry_default_models_within_budget(name: str) -> None:
     assert count_parameters(build_model(name)) <= 500_000
 
@@ -239,7 +245,7 @@ def test_count_parameters_counts_trainable_only() -> None:
     assert count_parameters(model) == 2
 
 
-@pytest.mark.parametrize("name", MODEL_NAMES)
+@pytest.mark.parametrize("name", RESIDUAL_MODEL_NAMES)
 def test_untrained_mean_equals_constant_velocity(name: str) -> None:
     # The mean is y_cv + 100 * raw[..., 0:2], so an untrained model must give exactly zero
     # there, not merely a small value. This is the residual-over-CV contract (ADR 0011).
