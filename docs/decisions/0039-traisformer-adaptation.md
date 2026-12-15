@@ -159,9 +159,10 @@ forecasts are computed on a GPU (decision 7).
 
 ## Consequences
 
-- **Scope.** This ADR records design choices only. No TrAISformer result is reported here.
-  Results go in the report, with the point rule named each time (mean, or one of the two
-  oracles). Seeds run: placeholder, none yet. A single seed is the default unless more are run.
+- **Scope.** This ADR records the design choices, and the test result of one run in the Results
+  section below. Results in the report name the point rule each time (mean, or one of the two
+  oracles). Seeds run: one (seed 0). Seeds 1 and 2 were not trained, so the seed spread of this
+  model is not known. A single seed is the default unless more are run.
 - **No sweep.** The settings are: learning rate 6e-4, weight decay 0.1, batch 256, up to 30
   epochs, patience 4. They are in `configs/models/traisformer.yaml`. There is no hyperparameter
   sweep.
@@ -179,3 +180,69 @@ forecasts are computed on a GPU (decision 7).
   file. `scripts/modal_predict.py` writes the files, and `configs/models/traisformer.yaml` and the
   checksum tests in `tests/test_eval_predictions.py` cover them. An entry names a `config_hash` or
   a `run` to check against. Without either the evaluation warns that the hash was not checked.
+
+## Results
+
+Seed 0, one run. Best epoch 29 of 30, selected on validation token cross entropy (`val_nll`,
+1.6446), as the Decision says. The run was resumed from epoch 17 (`resumed_from_epoch` in its
+`summary.json`). Test split: 157,924 windows from 417 vessels. Calibration split for the
+conformal regions: 108,553 windows from 237 vessels. Scored by `scripts/evaluate.py` with
+`configs/eval_traisformer.yaml` at commit 7cb9744. The CSVs are in
+`reports/results/traisformer/`. The report (Section 7.1) and the slides show the same numbers,
+with the 95% vessel-cluster bootstrap intervals.
+
+Headline is the mean of the 16 samples, in metres:
+
+| Horizon | TrAISformer, mean [95% CI] | CV, mean | GRU+MDN (seed 0), mean | TrAISformer, median |
+|---|---|---|---|---|
+| +10 min | 330 [290, 381] | 347 | 312 | 131 |
+| +20 min | 978 [881, 1,091] | 1,048 | 918 | 450 |
+| +30 min | 1,807 [1,660, 1,979] | 1,963 | 1,680 | 946 |
+
+- **Stay still.** The model beats stay still at every horizon, as the sanity check requires.
+  Check 1 passes.
+- **Error grows with the horizon.** 10 < 20 < 30 minutes, for the mean and the median. Check 2
+  passes.
+- **Against CV.** The mean is lower by 17, 70 and 155 m. The paired bootstrap interval excludes
+  zero only at +30 min (-353 to -5 m); at +10 and +20 min it includes zero. The median is higher
+  than CV at every horizon (131 against 96 m at +10 min).
+- **Against GRU+MDN.** The model is worse on the mean by 17, 61 and 128 m. The individual
+  intervals overlap at every horizon. This pair was not tested with its own paired bootstrap.
+- **Conformal coverage.** Nominal 90%. Coverage is 89.5%, 89.9% and 89.9% at +10, +20 and +30
+  min, a gap of -0.5, -0.1 and -0.1 percentage points (`reports/results/traisformer/coverage.csv`).
+  Check 3 passes: the largest deviation over all models is 1.79 points (`stay_still_mondrian`),
+  and TrAISformer's is 0.95.
+- **Split.** No vessel appears in more than one split (check 4 passes, zero shared MMSI).
+
+The best-of-16 rows are oracles that use the ground truth. They are not forecasts, and they are
+not comparable with the mean. The per-step minimum (the authors' rule) gives 155, 448 and 808 m
+at +10, +20 and +30 min. The best whole trajectory gives 242, 493 and 933 m. Both are in
+`reports/results/traisformer/bestofn.csv`.
+
+Result against the paper. The paper reports 1, 2 and 3 hours, in nautical miles, with its
+best-of-16 rule (`docs/research/07-traisformer.md`, Table I). Its TrAISformer 1 hour number is
+0.48 nmi, which is 0.889 km (derived). Our numbers are for 10 to 30 minutes, so the two are not
+directly comparable. The 30 minute oracle is 808 m, below the paper's 1 hour figure, but the
+horizons differ and the oracle is not a forecast. The gap that the research note records:
+
+- Grid and horizon: 1-minute steps, not 10-minute steps (research note D1), and the horizon is
+  defined as steps after the last observed frame (X4).
+- History: 30 minutes, not 3 hours (D2). The paper argues that long history matters at waypoints.
+- Region and period: a 3.0 degree latitude box, and 1 to 28 March 2024, not the 2019 period (D4,
+  Section 8).
+- Split: held-out vessels, not a time split (D7).
+- Point rule: the mean of 16 samples here. The paper reports best-of-16 per trajectory and the
+  authors' code reports the per-step minimum (X3, D8).
+- Size: about 3.5 million parameters, not the derived 57 million (D9).
+- Heading frame and bins: 100 m bins in a heading frame, not 0.01 degree absolute bins (D10).
+
+We ran one configuration and no ablation, so we cannot split this gap among these causes.
+
+## Seeds and limits
+
+- One seed (seed 0). The seed spread is not known, so the difference to GRU+MDN (17 to 128 m) is
+  a single-run comparison.
+- The run was resumed from epoch 17. The resume is recorded in `summary.json`. Its effect on the
+  final weights was not checked.
+- The GPU predictions are git-ignored. The CPU evaluation checks them against the targets (SHA-1)
+  and the config hash `f9826027ed02`. The evaluation ran with no config hash warning.

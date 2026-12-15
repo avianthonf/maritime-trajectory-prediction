@@ -278,6 +278,9 @@ Mean error in metres with 95% vessel-cluster bootstrap CI (1000 resamples). Sing
 | TrAISformer (seed 0) | 329.9 [289.7, 380.6] | 978.3 [880.7, 1,091.4] | 1,807.4 [1,659.8, 1,978.8] |
 <!-- END TABLE:slides_traisformer -->
 
+- One seed. Its mean is below CV by 17 to 155 m, and above GRU+MDN by 17 to 128 m.
+- The paper's numbers are for 1 to 3 hours, with another grid and split, so they are not comparable (ADR 0039).
+
 Source: `reports/results/traisformer/bootstrap.csv`.
 
 ---

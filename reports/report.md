@@ -139,9 +139,10 @@ Given a window's history, predict the position offset at each minute of the 30-m
 - **Transformer.** An encoder with 3 layers, d_model 64 and 4 heads, with sinusoidal positions. The decoder has 30 learned horizon queries that cross-attend to the encoder, so it is non-autoregressive. Attention maps are saved (`docs/decisions/0010-deep-models.md`).
 - **TCN.** A causal dilated temporal convolutional network with 96 channels and the shared direct multi-horizon head. It has about 0.3 M parameters (`configs/models/tcn.yaml`; `docs/decisions/0028-tcn-and-mixture-head.md`).
 - **GRU+MDN.** The GRU encoder-decoder with a three-component bivariate Gaussian mixture head (`configs/models/gru_mdn.yaml`; `docs/decisions/0028-tcn-and-mixture-head.md`).
+- **TrAISformer (one seed).** A causal transformer over four-hot tokens, one token per attribute: x and y in metres in the heading frame (100 m bins), speed (1 kn bins) and course (5 degree bins). It predicts a distribution over tokens and is sampled 16 times per window. Its point forecast is the mean of the 16 samples. Its 3.52 M parameters are above the CPU cap, so it was trained on a GPU (`docs/decisions/0039-traisformer-adaptation.md`; `docs/research/07-traisformer.md`).
 - **Ensemble.** The mean of the three GRU+MDN seeds (0, 1 and 2). Its uncertainty is the moment-matched Gaussian of the three members (`src/aistraj/eval/run.py`). The ensemble was chosen because GRU+MDN had the lowest validation ADE, and not on test (`configs/eval_vessel_v5.yaml`).
 
-Parameter counts, from the seed-0 checkpoints: GRU 0.37 M, LSTM 0.49 M, Transformer 0.20 M, TCN 0.29 M and GRU+MDN 0.38 M. Both recurrent models must stay under about 0.5 M parameters (`docs/decisions/0010-deep-models.md`).
+Parameter counts, from the seed-0 checkpoints: GRU 0.37 M, LSTM 0.49 M, Transformer 0.20 M, TCN 0.29 M, GRU+MDN 0.38 M and TrAISformer 3.52 M. Both recurrent models must stay under about 0.5 M parameters (`docs/decisions/0010-deep-models.md`).
 
 **Residual over CV.** The deep models predict a residual over the CV position. The mean is the CV position plus a scaled network output (`docs/decisions/0021-robust-mean-loss.md`).
 
@@ -310,6 +311,8 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | GRU+MDN (seed 0) | 89.6% (-0.4 pp) | 89.8% (-0.2 pp) | 89.5% (-0.5 pp) |
 | TrAISformer (seed 0) | 89.5% (-0.5 pp) | 89.9% (-0.1 pp) | 89.9% (-0.1 pp) |
 <!-- END TABLE:traisformer_coverage -->
+
+TrAISformer (seed 0) is the one model here that predicts tokens, not a Gaussian or a mixture. Its mean error is below CV at all three horizons, by 17, 70 and 155 m. The interval excludes zero only at +30 minutes, and the median is above CV's at every horizon. Its mean is above GRU+MDN's by 17, 61 and 128 m. Its 90% conformal coverage is within 0.5 points of nominal. These are single-run numbers, so the seed spread is not known. Section 9.5 discusses the ranking. The paper's TrAISformer numbers are for 1 to 3 hours, with a different grid, history and split, so they are not comparable (ADR 0039, Results).
 
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
@@ -619,6 +622,8 @@ At +10 minutes the single deep models differ by about 11 m, from 307 m (TCN) to 
 
 The validation selection and the test ranking differ. The TCN has the highest validation ADE at seed 0 (562.9 m, Section 5.8). It is the best single model on test at all horizons. The ensemble was chosen from the GRU+MDN on validation before any test result was used, and we keep that choice. The report does not select a model on test.
 
+TrAISformer, the token model of ADR 0039, is 17 to 128 m above GRU+MDN on the mean. The seed SDs of the other models are 0.5 to 11 m (Section 7.6). TrAISformer has one seed, so its own seed spread is unknown, and we do not claim a ranking for the token model.
+
 ## 9.6 Calibration and shift
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
@@ -666,6 +671,7 @@ The following items are not in the listed results files, and are left as placeho
 - The source of the 547 m validation ADE for GRU+MDN in `configs/eval_vessel_v5.yaml`, against 548.0 m in the run record (Section 5.8).
 - The transfer experiment on the vessel-only split (Section 8.3).
 - A script that writes the tables of Sections 7 and 8 from the CSVs (Section 12).
+- A second and third TrAISformer seed. The result is one run, and the run was resumed from epoch 17 (ADR 0039, Results).
 
 One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 
