@@ -92,6 +92,7 @@ DEFAULTS: dict[str, Any] = {
     "max_test_windows": None,
     "ship_groups": None,  # restrict calib and test to these ship groups (transfer subset)
     "source_ship_groups": None,  # train groups checked against ship_groups (ADR 0040)
+    "calib_ship_groups": None,  # calibration groups when they differ from ship_groups (ADR 0040)
     "coverage_by_group": False,  # write coverage_by_group.csv (ADR 0029); off keeps old outputs
     "mondrian_by": None,  # null, "ship_group" or "speed_band": per-group thresholds (ADR 0029)
     "mondrian_min_count": 200,  # fewer calibration windows in a group: global fallback
@@ -160,6 +161,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"skill_vs {out['skill_vs']!r} is not in models")
     if out["source_ship_groups"] and not out["ship_groups"]:
         raise ValueError("source_ship_groups needs ship_groups (the target subset)")
+    if out["calib_ship_groups"] and not out["ship_groups"]:
+        raise ValueError("calib_ship_groups needs ship_groups (the target subset)")
     return out
 
 
@@ -746,8 +749,9 @@ def coverage_by_group_rows(
     # density_bin is a group kind only when the density join ran (density_breakdown on).
     kinds = [*BREAKDOWNS, *(["density_bin"] if "density_bin" in labels_by_kind else [])]
     rows: list[dict[str, Any]] = []
-    for kind in kinds:
-        labels = labels_by_kind[kind]
+    # "all" is the pooled test set: its vessel-cluster CI is the overall coverage CI.
+    for kind in ["all", *kinds]:
+        labels = np.full(N, "all") if kind == "all" else labels_by_kind[kind]
         present = sorted({lab for lab in labels if lab is not None})
         for group in present:
             idx = np.flatnonzero(np.asarray(labels == group, dtype=bool))
@@ -1058,8 +1062,9 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
         # Joined on the full test split, before any restriction or subsample changes the rows.
         test["density_bin"] = load_density(data_dir, test)
     if cfg["ship_groups"]:
-        # Calibration and test are both restricted, so the conformal radius is fitted on the
-        # same group it is applied to. The train split is not restricted here.
+        # Test is restricted to the target subset. Calibration uses ``calib_ship_groups`` when
+        # set (ADR 0040 addendum), else the same subset, so the radius is fitted on the group it
+        # is applied to. The train split is not restricted here.
         if cfg["source_ship_groups"]:
             # ADR 0040: no vessel may have train windows and target-test windows.
             assert_no_transfer_vessel_overlap(
@@ -1068,7 +1073,8 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                 source_groups=list(cfg["source_ship_groups"]),
                 target_groups=list(cfg["ship_groups"]),
             )
-        calib = restrict_to_groups(calib, list(cfg["ship_groups"]))
+        calib_groups = cfg["calib_ship_groups"] or cfg["ship_groups"]
+        calib = restrict_to_groups(calib, list(calib_groups))
         test = restrict_to_groups(test, list(cfg["ship_groups"]))
     if cfg["max_test_windows"]:
         test = subsample(test, int(cfg["max_test_windows"]), seed=0)
@@ -1287,6 +1293,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
         "n_test_vessels": int(len(np.unique(test_mmsi))),
         "max_test_windows": cfg["max_test_windows"],
         "ship_groups": cfg["ship_groups"],
+        "calib_ship_groups": cfg["calib_ship_groups"],
         "models": [m["name"] for m in cfg["models"]],
         "reference_model": cfg["reference_model"],
         "levels": list(levels),
