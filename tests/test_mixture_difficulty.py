@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal
 
-from aistraj.eval.conformal import fit_conformal
+from aistraj.eval.conformal import conformal_rank, fit_conformal
 from aistraj.eval.difficulty import (
     GroupedThresholds,
     auc,
@@ -229,5 +229,11 @@ def test_auc_is_one_for_perfect_separation_and_half_for_ties() -> None:
 def test_fitted_quantile_rank_is_used_per_step() -> None:
     rng = np.random.default_rng(9)
     s = rng.gamma(2.0, 1.0, size=(500, 2))
+    s[:, 1] *= 3.0  # different scale per step, so a shared threshold would fail below
     thr = fit_conformal(s, (0.9,))[0.9]
     assert thr.shape == (2,) and np.all(np.isfinite(thr))
+    k = conformal_rank(500, 0.9)  # ceil(501 * 0.9) = 451
+    assert k == 451
+    for step in range(2):
+        expected = np.sort(s[:, step])[k - 1]  # the k-th smallest calibration score of this step
+        assert thr[step] == expected

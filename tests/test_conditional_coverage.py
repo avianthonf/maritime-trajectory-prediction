@@ -61,6 +61,31 @@ def test_labels_are_defined_for_a_repeated_edge() -> None:
     assert labels.tolist() == ["turn2", "turn2", "turn2", "turn2"]
 
 
+def test_past_turn_bins_depend_only_on_history() -> None:
+    # past_turn_bins takes no future argument. The test checks that a change to the future part
+    # of a trajectory, cut off from the history, leaves the bins unchanged, while a change to
+    # the history itself changes them.
+    rng = np.random.default_rng(4)
+    n, h, f = 4, 30, 30
+    traj_lat = 55.0 + np.cumsum(rng.normal(scale=2e-4, size=(n, h + f)), axis=1)
+    traj_lon = 12.0 + np.cumsum(rng.normal(scale=2e-4, size=(n, h + f)), axis=1)
+    edges = [5.0, 20.0]
+    base = past_turn_bins(traj_lat[:, :h], traj_lon[:, :h], edges=edges, k=10)
+
+    future_lat = traj_lat.copy()
+    future_lon = traj_lon.copy()
+    future_lat[:, h:] += 0.5  # large changes to the future positions only
+    future_lon[:, h:] -= 0.5
+    after_future = past_turn_bins(future_lat[:, :h], future_lon[:, :h], edges=edges, k=10)
+    np.testing.assert_array_equal(after_future, base)
+
+    history_lat = traj_lat.copy()
+    history_lon = traj_lon.copy()
+    history_lat[:, h - 1] += 0.05  # a large move into the anchor point changes the history
+    after_history = past_turn_bins(history_lat[:, :h], history_lon[:, :h], edges=edges, k=10)
+    assert not np.array_equal(after_history, base)
+
+
 def test_past_turn_bins_separates_straight_from_turning_history() -> None:
     n_hist = 30
     # Straight east: every history step has the same course.
@@ -167,11 +192,13 @@ def test_mondrian_on_inflated_cov_covers_every_bin_at_the_nominal_level(s: float
     region = ConditionalRegion(s=s, edges=(5.0, 20.0)).fit(mu_c, cov_c, Y_c, feat_c)
     hits = region.hits(mu_t, cov_t, Y_t, feat_t)[0.9]
     labels = past_turn_labels(feat_t, (5.0, 20.0))
-    tol = 0.02
+    tol_below = 0.02
+    tol_above = 0.05  # over-coverage fails too: an infinite threshold would cover everything
     for lab in ("turn0", "turn1", "turn2"):
         member = labels == lab
         cov_bin = hits[member].mean(axis=0)  # per step
-        assert np.all(cov_bin >= 0.9 - tol), (s, lab, float(cov_bin.min()))
+        assert np.all(cov_bin >= 0.9 - tol_below), (s, lab, float(cov_bin.min()))
+        assert np.all(cov_bin <= 0.9 + tol_above), (s, lab, float(cov_bin.max()))
 
 
 def test_global_region_is_miscovered_for_a_bin_that_the_mondrian_fixes() -> None:
@@ -198,6 +225,12 @@ def test_tertile_region_fits_its_own_edges_and_labels_every_window() -> None:
     region = ConditionalRegion(s=0.0, edges="tertiles").fit(np.zeros_like(Y), cov, Y, feature)
     assert region.fitted_edges_ is not None
     assert np.all(np.diff(region.fitted_edges_) >= 0)
+    # Every window gets one of the three labels, and the label is the bin of the fitted edges.
+    labels = past_turn_labels(feature, region.fitted_edges_)
+    assert labels.shape == (n,)
+    assert set(labels.tolist()) <= {"turn0", "turn1", "turn2"}
+    expected = np.array([f"turn{i}" for i in np.digitize(feature, region.fitted_edges_)])
+    np.testing.assert_array_equal(labels, expected)
     areas = region.areas_km2(cov, feature)
     assert areas[0.9].shape == (n, T)
     assert np.all(np.isfinite(areas[0.9]))
