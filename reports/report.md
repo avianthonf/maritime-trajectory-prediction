@@ -10,9 +10,9 @@ status: "Final."
 
 Vessel positions 10, 20 and 30 minutes ahead are predicted from 30 minutes of AIS history for the Kattegat and the Øresund. The data are from the Danish Maritime Authority (DMA) for March 2024. The split is by vessel, so no vessel is in more than one split. Five deep sequence models are compared with four baselines on 157,924 test windows from 417 vessels. The deep models are a GRU, an LSTM, a Transformer, a temporal convolutional network (TCN) and a GRU with a three-component mixture head (GRU+MDN). The baselines are stay still, constant velocity (CV), constant turn rate and velocity (CTRV), and a Kalman filter.
 
-The ensemble of three GRU+MDN seeds has the lowest mean error: 306 m at +10 minutes, 900 m at +20 and 1,648 m at +30. CV has 347, 1,048 and 1,963 m. Every deep model has a lower mean than CV at every horizon, and the paired vessel-bootstrap intervals of the difference exclude zero. CV has the lower median on straight segments. For the ensemble the gap is 8, 25 and 42 m at +10, +20 and +30 minutes. A past-only gate that routes straight tracks to CV does not close the gap (ADR 0035). Taking the geometric median of the same pooled mixture as the point forecast does close the median gap to CV at +10, +20 and +30 minutes, with paired intervals that exclude zero. Its mean is lower than the ensemble mean at +10 and +20 minutes, and not significantly different at +30 (ADR 0036, Section 9.2). The median difference averaged over the horizon (ADE) is not significant.
+The ensemble of three GRU+MDN seeds has the lowest mean error: 306 m at +10 minutes, 900 m at +20 and 1,648 m at +30. CV has 347, 1,048 and 1,963 m. Every deep model has a lower mean than CV at every horizon, and the paired vessel-bootstrap intervals of the difference exclude zero. Over all windows the ensemble's median is 8.7 m above CV's at +10 minutes, with a vessel interval from +6.0 to +12.5 m. At +20 and +30 minutes the median difference has an interval that includes zero. On straight segments the ensemble's median is 8, 25 and 42 m above CV's at +10, +20 and +30 minutes, and each interval excludes zero. A past-only turn gate that routes straight tracks to CV does not close the gap (ADR 0035). Taking the geometric median of the same pooled mixture as the point forecast does close the median gap to CV at +10, +20 and +30 minutes, with paired intervals that exclude zero. Its mean is lower than the ensemble mean at +10 and +20 minutes, and not significantly different at +30 (ADR 0036, Section 9.2). The median difference averaged over the horizon (ADE) is not significant.
 
-Split conformal 90% regions of the deep models cover 89.5 to 90.8% of the test windows. On manoeuvring windows the ensemble's 90% region covers 75% of windows at +30 minutes, against 97% on straight windows. Huber loss gives the lowest error of the loss choices tested, at every horizon. The seed-to-seed standard deviations of the mean error are 0.5 to 11 m.
+Split conformal 90% regions of the deep models cover 89.5 to 90.8% of the test windows. On manoeuvring windows, labelled by the future track, the ensemble's 90% region covers 75% of windows at +30 minutes, against 97% on straight windows. With the past-only label (ADR 0045) the same region covers 89% of manoeuvring windows at +30 minutes (vessel interval 86.6 to 90.6%), and 90% of straight windows. Huber loss gives the lowest error of the loss choices tested, at every horizon. The seed-to-seed standard deviations of the mean error are 0.5 to 11 m.
 
 # 2. Introduction
 
@@ -36,7 +36,7 @@ The project does not claim any operational use. The data card says the data are 
 4. A robust mean loss, with the Gaussian head trained on the detached mean, and checkpoint selection on validation ADE (`docs/decisions/0020-select-metric-val-ade.md`, `docs/decisions/0021-robust-mean-loss.md`).
 5. Three conformal methods: split, Mondrian by ship group, and delayed adaptive conformal inference. Raw and calibrated coverage are reported (`docs/decisions/0012-conformal-calibration.md`, `docs/decisions/0029-conditional-coverage.md`).
 6. Breakdowns by traffic density, ship group, speed band and manoeuvre, and skill against CV (`docs/decisions/0030-traffic-density.md`, `docs/decisions/0031-evaluation-extensions.md`).
-7. A median-gap analysis against CV, a past-only gate that does not close the gap (`docs/decisions/0035-past-only-cv-gate.md`), and a geometric-median point forecast that closes it at each horizon (`docs/decisions/0036-geometric-median-point-forecast.md`).
+7. A median-gap analysis against CV, a past-only turn gate that does not close the gap (`docs/decisions/0035-past-only-cv-gate.md`), and a geometric-median point forecast that closes it at each horizon (`docs/decisions/0036-geometric-median-point-forecast.md`).
 8. Ablations with paired differences, and seed variation for the five deep models (`docs/decisions/0025-ablation-study.md`, `docs/decisions/0032-converged-training-on-modal.md`).
 
 # 3. Related work
@@ -118,6 +118,8 @@ Windows overlap, so the window counts overstate the number of independent sample
 ## 4.6 Known differences between splits
 
 Ship-group counts differ between the splits. The test split has 516 HSC windows from 4 vessels. The calibration split has 92 HSC windows, which is below the 200 needed for a Mondrian threshold of its own (`reports/results/mondrian_groups.csv`). Section 7.4 gives the test counts for each ship group. The HSC results rest on four vessels and should be read with that in mind.
+
+The validation split that stops training (`val_es`, 5 % of vessels) is small and skewed. It has 47,085 windows from 106 vessels, and its 10 largest vessels hold 41.6 % of its windows, against 15.6 % in test. Its ship-group mix also differs from train (population stability index 0.35, `docs/eda/02-processed-windows.md`). Early stopping and checkpoint choice therefore rest on a narrow sample. The splits are not re-weighted and no interval is widened for this (ADR 0047).
 
 # 5. Methods
 
@@ -201,7 +203,7 @@ Per horizon (+10, +20 and +30 minutes), as set in `docs/decisions/0013-metrics-a
 - Negative log-likelihood, and the energy score. The energy score uses 25 samples for every model, so every model gets the same estimator. The pairwise estimator is O(M²), and 25 samples keep the cost bounded (`configs/eval_vessel_v5.yaml`).
 - Inference time in ms per sample.
 
-Breakdowns. Ship-type group (seven groups). Speed band in knots (1 to 5, 5 to 10, 10 to 15, and 15 and above). Manoeuvre: straight or manoeuvring, where manoeuvring means that the absolute change in COG over the future 30 minutes is above 20° (`docs/decisions/0013-metrics-and-significance.md`). Traffic density: the number of other vessels within 5 km of the anchor, in three bins. Low is 0 to 2 vessels, medium is 3 to 9 and high is 10 or more (`docs/decisions/0030-traffic-density.md`).
+Breakdowns. Ship-type group (seven groups). Speed band in knots (1 to 5, 5 to 10, 10 to 15, and 15 and above). Manoeuvre, with two labels. The past-only label (ADR 0045) is the one to read. A window is "slow" when the median history SOG over the 30 minutes is below 3 kn. Otherwise it is "manoeuvring" when the course change between the first and last 5 history fixes is above 20°, and "straight" if not. It uses only the history. The future-track label of ADR 0013 takes the angle between the first and last 1-minute segments of the target, and is above 20° for "manoeuvring". It selects on the outcome, and it labels 58 % of windows at anchor SOG below 3 kn as manoeuvring (GPS jitter), so it is kept only as an analysis label. Both are in `reports/results/manoeuvre_v2/breakdown_by_label.csv`. Traffic density: the number of other vessels within 5 km of the anchor, in three bins. Low is 0 to 2 vessels, medium is 3 to 9 and high is 10 or more (`docs/decisions/0030-traffic-density.md`).
 
 Skill is 1 − error_model / error_CV, computed per window. Windows with a CV error under 1 m are dropped (`reports/results/skill.csv`; `reports/figures/README.md`).
 
@@ -210,6 +212,8 @@ Best-of-N is not the headline. Any best-of-N number is labelled and set next to 
 ## 6.2 Uncertainty of the estimates
 
 Intervals come from a paired bootstrap over vessels. There are 1,000 resamples over the 417 test vessels, with seed 0. The intervals are 95 % percentile intervals. The resampled quantity is the difference from CV, which is the reference model (`reports/results/bootstrap.csv`; `docs/decisions/0013-metrics-and-significance.md`).
+
+Every interval in the repository resamples vessels. `aistraj.eval.bootstrap` takes the vessel identifier as its cluster, and `run.py`, `hybrid_gate.py`, `point_forecast.py`, `ablation_paired.py`, `conditional_coverage.py`, `manoeuvre_breakdown.py` and `gap_flags.py` all call it that way. A window-level bootstrap is not used. It gives intervals 6 to 19 times narrower than vessel intervals (the +10 minute mean difference is 3.7 m wide against 43.6 m), because windows from one vessel share its track (`docs/eda/04-error-anatomy.md`, Section 1).
 
 Pre-specified and exploratory comparisons are kept apart. Each deep model against CV, paired per horizon, is pre-specified. The ablations, the seed analysis and the median-gap analysis are exploratory.
 
@@ -237,6 +241,8 @@ Each window has two flags (`docs/decisions/0027-quality-flags.md`).
 - `flag_speed_mismatch` is true if the median over the history of |SOG − implied speed| is above 10 kn.
 
 Flags do not remove windows. The evaluation reports every window and the unflagged subset (Section 7.5).
+
+The quality flags miss the largest raw-fix gaps. A post-hoc gap flag (`scripts/gap_flags.py`, ADR 0047) gives each window the longest silence between consecutive raw fixes of its vessel that overlaps its 59-minute span. The resampler interpolates straight across such silences, so the positions in them were never observed. In test, 8,636 windows (5.5 %, from 232 vessels) have a silence above 2 minutes, and 2,828 (1.8 %) have one above 5 minutes. The two quality flags catch none of the 8,636 windows, so the flags are not a proxy for the gap. The windows are kept. Their effect on the headline is in Section 7.5 (`reports/results/gap_flags/counts.csv`).
 
 # 7. Results
 
@@ -297,9 +303,9 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
-The deep models have lower means than CV. Their medians are close to CV's, and at +10 and +20 minutes they are slightly higher. At +10 minutes CV has a median of 96 m, and the deep models are at 102 to 109 m. At +20 minutes CV is at 335 m, and the deep models at 342 to 350 m. At +30 minutes CV is at 739 m, and the deep models at 707 to 733 m. Section 9.1 discusses this. These medians are for the ensemble's mean forecast. The geometric-median point forecast of ADR 0036 has a lower median than CV at each horizon (Section 9.2).
+The deep models have lower means than CV. Their medians are close to CV's, and at +10 and +20 minutes they are slightly higher. At +10 minutes the interval for the median difference excludes zero, and at +20 minutes it includes zero (Section 9.1). At +10 minutes CV has a median of 96 m, and the deep models are at 102 to 109 m. At +20 minutes CV is at 335 m, and the deep models at 342 to 350 m. At +30 minutes CV is at 739 m, and the deep models at 707 to 733 m. Section 9.1 discusses this. These medians are for the ensemble's mean forecast. The geometric-median point forecast of ADR 0036 has a lower median than CV at each horizon (Section 9.2).
 
-The ensemble is 41 m (12%) below CV on the mean at +10 minutes, 147 m (14%) below at +20 and 314 m (16%) below at +30.
+The ensemble is 40.3 m (12%) below CV on the mean at +10 minutes, 147 m (14%) below at +20 and 314 m (16%) below at +30.
 
 ## 7.2 Paired differences from CV
 
@@ -373,7 +379,9 @@ Marginal coverage hides groups. The table below gives the 90% coverage of the en
 
 On manoeuvring windows the ensemble's 90% split region covers 79.5, 77.4 and 75.2% of windows at +10, +20 and +30 minutes. On straight windows the same region covers 94.9 to 97.3%. Mondrian by ship group does not change this. It groups by ship type and not by manoeuvre, and the manoeuvring coverage at +30 minutes is 74.7% (Mondrian) and 75.7% (ACI). The HSC group falls back to the global threshold, so its coverage is the same under the split and Mondrian methods (78.1% at +30 minutes). Mondrian raises the coverage of the high-density bin from 81.6 to 83.5% at +10 minutes, and from 83.5 to 84.2% at +30 minutes. This is a partial effect.
 
-**Conditional coverage study (VES-7).** We tested whether a region that uses only information available at forecast time can close the manoeuvring gap. Fifteen candidate regions in seven families were fitted on the calibration split only. The selection rule was written and committed before the first test read. Round 1 of the study (M0 to M4) picked M2b. Round 2 then added M5, M5M1, M6 and M6b after round 1's test result had been read, and the same rule picked M5M1, by a tie-break of about half a point. The table below compares that pick with the production region (M0) and with the learned difficulty normaliser (M6), on the test windows, at 90%. No tested candidate reaches 90% on manoeuvring windows at +30 minutes, and the pick is no better than M0 there. Production keeps M0. The reasons, including the override of the rule's pick, are in ADR 0038 (`docs/decisions/0038-conditional-coverage-manoeuvres.md`).
+With the past-only label (ADR 0045) the same split region covers 86.7, 88.5 and 88.9% of manoeuvring windows at +10, +20 and +30 minutes, with vessel intervals of 85.0 to 88.3, 86.4 to 90.2 and 86.6 to 90.6%. Straight windows are covered at 90.8, 90.6 and 89.9%. Most of the gap in the table above is the label. The future-track label puts into the manoeuvring group the windows whose own future turns make their errors large, and a region calibrated on all windows is not expected to cover a group selected that way. The past-only label does not select on the outcome, and it puts the manoeuvring coverage within 1.1 points of 90% at +30 minutes (`reports/results/manoeuvre_v2/coverage_by_label.csv`).
+
+**Conditional coverage study (VES-7).** We tested whether a region that uses only information available at forecast time can close the manoeuvring gap. Fifteen candidate regions in seven families were fitted on the calibration split only. The selection rule was written and committed before the first test read. Round 1 of the study (M0 to M4) picked M2b. Round 2 then added M5, M5M1, M6 and M6b after round 1's test result had been read, and the same rule picked M5M1, by a tie-break of about half a point. The table below compares that pick with the production region (M0) and with the learned difficulty normaliser (M6), on the test windows, at 90%. The study used the future-track label. No tested candidate reaches 90% on future-labelled manoeuvring windows at +30 minutes, and the pick is no better than M0 there. Production keeps M0. The reasons, including the override of the rule's pick, are in ADR 0038 (`docs/decisions/0038-conditional-coverage-manoeuvres.md`).
 
 | Method | Group | +10 / +20 / +30 min (%) |
 |---|---|---|
@@ -386,7 +394,7 @@ On manoeuvring windows the ensemble's 90% split region covers 79.5, 77.4 and 75.
 
 Source: `reports/results/conditional_coverage.csv` (`group_kind` = `manoeuvre`, level 0.9). The pick is lower than M0 on manoeuvring windows at +10 and +20 minutes, and equal at +30. M6's thresholds were fitted on one calibration vessel half (about half the calibration windows), so M6 is not like-for-like with M0.
 
-**Straight ceiling.** VES-7's acceptance test has two parts: manoeuvring coverage within a few points of 90%, and straight windows no longer above 95%. Neither part is met. At 90% on test, straight coverage at +20 and +30 minutes is above 95% for each of the seven methods evaluated: M0 covers 96.6 and 97.3%, M5M1 covers 96.1 and 96.9%, and M6 covers 95.6 and 97.1% (`reports/results/conditional_coverage.csv`). At +10 minutes straight coverage is 93.5 to 94.9%.
+**Straight ceiling.** VES-7's acceptance test has two parts: manoeuvring coverage within a few points of 90%, and straight windows no longer above 95%. Under the future-track label neither part is met. At 90% on test, straight coverage at +20 and +30 minutes is above 95% for each of the seven methods evaluated: M0 covers 96.6 and 97.3%, M5M1 covers 96.1 and 96.9%, and M6 covers 95.6 and 97.1% (`reports/results/conditional_coverage.csv`). At +10 minutes straight coverage is 93.5 to 94.9%. Under the past-only label the production region covers 90.6 and 89.9% of straight windows at +20 and +30 minutes, so the straight ceiling came from grouping by the future track, not from the region.
 
 Conditioning on the past works in part, because the past is observable at forecast time. The second table splits the test windows by the past course change over the last 10 minutes, into three bins at the calibration tertiles. The edges are 1.07 and 5.46°, shown rounded. The bins hold 22.0%, 27.9% and 50.8% manoeuvring windows. M1 fits a separate threshold per bin. At 90%, its lowest bin covers 90.2 to 90.6%, where M0 covers 90.5 to 92.1%. Its top bin covers 88.4 to 88.9%, which is 1.1 to 1.6 points short of nominal, and its +10 minute interval excludes 90%. At 50%, the top bin moves from 38.0 to 39.5% under M0 to 47.3 to 49.6% under M1, and the lowest bin moves from 57.2 to 60.3% to 49.0 to 49.5%. The middle bin is near 90% under both methods. M1 is an option for users who want calibration conditional on observable state. It is not the headline method, because its gain at 90% is small (ADR 0038).
 
@@ -411,19 +419,32 @@ Source: `reports/results/conditional_coverage.csv` (`group_kind` = `past_turn`).
 
 The median 90% region at +30 minutes is 28.72 km² for the ensemble and 88.45 km² for CV (`reports/results/coverage.csv`). For 18 of the 60 ACI rows, some windows have an unbounded region, so the mean area was infinite before ADR 0037. The cause is a burst of misses that drives the delayed ACI level to zero or below, where the threshold is +inf (ADR 0037). The share of unbounded windows is below 1% in every row (at most 0.89%, `inf_share` in `reports/results/coverage.csv` and `reports/results/aci_diagnostics.csv`), and coverage does not change. In `area_km2`, the ACI rows are conditional means over bounded windows only, while the split, Mondrian and CV rows are unconditional means. The column mixes estimands, so compare medians (`area_km2_median`, all windows), or read an ACI mean with `inf_share`. For the ensemble at +30 minutes, the ACI conditional mean is 61.98 km² and the median is 30.09 km² (ADR 0037).
 
-The report does not claim conditional coverage on manoeuvring windows. No region that uses only the past reaches 90% there at +30 minutes (VES-7, above). The coverage is near nominal over all windows and over most groups. Conditional on the past-turn bin, M1 brings the lowest bin close to nominal at 90%, but not the top bin, where manoeuvres concentrate. These results are documented, and M1 is not adopted as the headline method (ADR 0038).
+The report does not claim conditional coverage on manoeuvring windows under the future-track label. Under that label no region that uses only the past reaches 90% there at +30 minutes (VES-7, above). Under the past-only label the production region covers 88.9% at +30 minutes (vessel interval 86.6 to 90.6%), within about one point of nominal. The VES-7 candidates were not rerun on that label. The coverage is near nominal over all windows and over most groups. Conditional on the past-turn bin, M1 brings the lowest bin close to nominal at 90%, but not the top bin, where manoeuvres concentrate. These results are documented, and M1 is not adopted as the headline method (ADR 0038).
 
 ## 7.4 Breakdowns
 
-Breakdowns have no intervals (`docs/decisions/0013-metrics-and-significance.md`). Groups with few vessels are less reliable. The table uses the means and medians in `reports/results/breakdown_density.csv`, `breakdown_manoeuvre.csv`, `breakdown_speed_band.csv` and `breakdown_ship_group.csv`. The last column is from `reports/results/skill.csv`.
+The breakdown tables from the earlier runs have no intervals (`docs/decisions/0013-metrics-and-significance.md`). The label comparison below has vessel-cluster intervals, and the segment table after it does not. Groups with few vessels are less reliable. The segment table uses the means and medians in `reports/results/breakdown_density.csv`, `breakdown_manoeuvre.csv`, `breakdown_speed_band.csv` and `breakdown_ship_group.csv`. The last column is from `reports/results/skill.csv`.
+
+The past-only label (ADR 0045) and the future-track label of ADR 0013 are compared below (`reports/results/manoeuvre_v2/breakdown_by_label.csv`, `scripts/manoeuvre_breakdown.py`). Differences are ensemble minus CV, in metres, with vessel-cluster 95 % intervals.
+
+| Label | Group | Windows | Vessels | Mean +30 m, CV / ensemble | Mean difference +30 m [CI] | Median +30 m, CV / ensemble | Median difference +30 m [CI] | Median difference +10 m [CI] | Ensemble better than CV, +30 min |
+|---|---|---:|---:|---|---|---|---|---|---:|
+| Both | all | 157,924 | 417 | 1,963 / 1,649 | −314 [−504, −154] | 739 / 707 | −31 [−69, +1] | +8.7 [+6.0, +12.5] | 55% |
+| Future | straight | 104,548 | 415 | 899 / 941 | +42 [−13, +119] | 415 / 456 | +42 [+33, +54] | +8.0 [+6.3, +10.2] | 45% |
+| Future | manoeuvring | 53,376 | 414 | 4,046 / 3,035 | −1,011 [−1,445, −649] | 3,103 / 2,315 | −788 [−1,020, −588] | −18.9 [−38.8, −1.4] | 73% |
+| Past | straight | 99,105 | 414 | 1,579 / 1,503 | −77 [−149, +1] | 597 / 619 | +22 [+9, +40] | +7.1 [+4.9, +9.7] | 52% |
+| Past | manoeuvring | 41,561 | 414 | 3,168 / 2,240 | −928 [−1,437, −508] | 1,630 / 1,195 | −435 [−712, −222] | +12.5 [−2.1, +26.2] | 61% |
+| Past | slow (history median SOG below 3 kn) | 17,258 | 240 | 1,262 / 1,063 | −199 [−365, −109] | 536 / 487 | −49 [−162, +7] | +2.0 [−8.7, +8.4] | 52% |
+
+On straight windows the ensemble's median is above CV's at +10 minutes under both labels. The future-label manoeuvring figure at +10 minutes (−19 m) is an outcome-selected group, and under the past label the manoeuvring and slow median differences at +10 minutes include zero.
 
 | Segment | Windows | Vessels | CV mean +10 / +30 m | Ensemble mean +10 / +30 m | CV median +30 m | Ensemble median +30 m | Ensemble windows better than CV, +30 min |
 |---|---:|---:|---|---|---:|---:|---:|
-| High density (10 or more vessels within 5 km) | 11,480 | 287 | 791 / 3,875 | 587 / 2,379 | 3,114 | 1,480 | 76% |
+| High density (10 or more vessels within 5 km) | 11,480 | 287 | 791 / 3,875 | 587 / 2,379 | 3,114 | 1,480 | 76%† |
 | Medium density (3-9) | 29,742 | 407 | 521 / 2,684 | 424 / 1,977 | 1,227 | 986 | 60% |
 | Low density (0-2) | 116,702 | 411 | 258 / 1,591 | 249 / 1,493 | 595 | 619 | 52% |
 | Straight | 104,548 | 415 | 191 / 899 | 187 / 941 | 415 | 456 | 45% |
-| Manoeuvring | 53,376 | 414 | 651 / 4,046 | 540 / 3,035 | 3,103 | 2,315 | 74% |
+| Manoeuvring | 53,376 | 414 | 651 / 4,046 | 540 / 3,035 | 3,103 | 2,315 | 74%† |
 | Speed 1-5 kn | 20,473 | 279 | 262 / 1,252 | 218 / 1,028 | 655 | 510 | – |
 | Speed 5-10 kn | 46,407 | 383 | 364 / 1,891 | 315 / 1,600 | 724 | 716 | – |
 | Speed 10-15 kn | 71,147 | 358 | 296 / 1,878 | 269 / 1,636 | 726 | 719 | – |
@@ -436,8 +457,10 @@ Breakdowns have no intervals (`docs/decisions/0013-metrics-and-significance.md`)
 | Other | 12,718 | 57 | 414 / 2,146 | 372 / 1,847 | 868 | 799 | 55% |
 | HSC | 516 | 4 | 1,478 / 6,991 | 1,239 / 5,198 | 5,762 | 3,839 | 62% |
 
-- **Traffic density.** In high-density water (10 or more vessels within 5 km, 11,480 windows), the ensemble's mean at +30 minutes is 2,379 m against 3,875 m for CV. The ensemble is better than CV on 76% of these windows. In low-density water the two are close (1,493 m against 1,591 m). CV has the lower median there (595 m against 619 m).
-- **Manoeuvre.** On manoeuvring windows (53,376), the ensemble's mean at +30 minutes is 3,035 m against 4,046 m for CV, and its median is 2,315 m against 3,103 m. On straight windows (104,548), the ensemble is better than CV at +10 minutes (187 m against 191 m) and worse at +20 and +30 minutes (533 m against 523 m, and 941 m against 899 m). The skill on straight windows is negative at all horizons (−1.9%, −3.8% and −3.2%). The gain of the deep models is concentrated in manoeuvring windows.
+† For the high-density and manoeuvring rows, 76% and 74% are after dropping windows with a CV error under 1 m, the basis of the skill table (Section 6.1). On all windows the shares are 73.7% and 73.1%. The manoeuvring share after the drop is 73.8%, and it uses the future-track label.
+
+- **Traffic density.** In high-density water (10 or more vessels within 5 km, 11,480 windows), the ensemble's mean at +30 minutes is 2,379 m against 3,875 m for CV. The ensemble is better than CV on 76% of these windows after dropping windows with a CV error under 1 m (73.7% on all windows). In low-density water the two are close (1,493 m against 1,591 m). CV has the lower median there (595 m against 619 m).
+- **Manoeuvre.** On manoeuvring windows (future-track label, 53,376), the ensemble's mean at +30 minutes is 3,035 m against 4,046 m for CV, and its median is 2,315 m against 3,103 m. On straight windows (104,548), the ensemble is better than CV at +10 minutes (187 m against 191 m) and worse at +20 and +30 minutes (533 m against 523 m, and 941 m against 899 m). The skill on straight windows is negative at all horizons (−1.9%, −3.8% and −3.2%). Under the past-only label the gain is still concentrated in manoeuvring windows, but the straight-window median gap is also present (see the label comparison above).
 - **Speed band.** At +20 and +30 minutes the ensemble's mean is below CV in every speed band. At +30 minutes the gap is 224 m at 1 to 5 kn, 291 m at 5 to 10 kn, 242 m at 10 to 15 kn and 1,051 m at 15 kn and above.
 - **Ship group.** At +30 minutes the ensemble's mean is below CV for every ship group. Cargo has the smallest gap in both absolute and relative terms (1,433 m against 1,519 m, or 6%). Passenger and tug/service have the largest gaps, but they have 20 and 27 vessels. HSC has 516 windows from 4 vessels.
 
@@ -448,6 +471,8 @@ Breakdowns have no intervals (`docs/decisions/0013-metrics-and-significance.md`)
 ![Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands. The file is `reports/figures/skill_vs_cv_by_segment.png` in the repository. Made by `scripts/make_figures.py`.](figures/skill_vs_cv_by_segment.png)
 
 ## 7.5 Quality flags and the unflagged subset
+
+Gap sensitivity (ADR 0047). Removing the 8,636 windows whose span holds a silence above 2 minutes changes the headline as follows. The ensemble's mean gain over CV at +10 minutes is 29 m [−49, −13] without them, against 40 m over all windows, and at +30 minutes it is 257 m [−465, −109] against 314 m. The median difference at +10 minutes is +8.9 m [+6.3, +12.3] without them, against +8.7 m over all windows. At +30 minutes it is −6 m [−33, +19] without them, against −31 m [−69, +1] over all windows, so the +30 median shift is not distinguishable from zero in either sample. The gap windows are 5.5 % of test windows and contribute 71 of the 314 m mean gain at +30 minutes (`reports/results/gap_flags/sensitivity.csv`).
 
 `flag_jump` marks 6 of the 157,924 test windows (0.004%). `flag_speed_mismatch` marks none at the 10 kn threshold (`reports/results/flags.json`). The unflagged subset has 157,918 windows.
 
@@ -575,7 +600,7 @@ The loss choice matters most. Huber is the best of the loss choices at every hor
 
 ## 9.1 Mean and median
 
-The gains are in the mean, and the median changes less. For the ensemble, the mean at +10 minutes is 41 m below CV, but the median is 9 m above CV (105 m against 96 m). The paired difference of the median between the gate hybrid and CV is +8.7 m, with a 95% interval from +6.0 to +12.5 m (`reports/results/hybrid/paired_test.csv`). The hybrid is the ensemble in practice (Section 9.2). At +20 minutes the median difference is about +7 m. At +30 minutes the mean falls by 314 m and the median falls by 31 m. For the hybrid, the paired median difference at +30 minutes is −31 m, with an interval from −69 to +2 m (`reports/results/hybrid/paired_test.csv`). That interval includes zero.
+The gains are in the mean, and the median changes less. For the ensemble, the mean at +10 minutes is 40.3 m below CV, but the median is 9 m above CV (105 m against 96 m). The paired difference of the median between the gate hybrid and CV is +8.7 m, with a 95% interval from +6.0 to +12.5 m (`reports/results/hybrid/paired_test.csv`). The hybrid is the ensemble in practice (Section 9.2). At +20 minutes the median difference is +7 m, with an interval from −5 to +21 m that includes zero. At +30 minutes the mean falls by 314 m and the median falls by 31 m, with an interval from −69 to +1 m that includes zero. For the hybrid, the paired median difference at +30 minutes is −31 m, with an interval from −69 to +2 m (`reports/results/hybrid/paired_test.csv`). That interval includes zero.
 
 The mean gains come from a small number of windows with large CV errors. Most of them are manoeuvring windows (Section 7.4). A report with medians alone would show the deep models as slightly worse than CV at +10 and +20 minutes. A report with means alone would hide that. Both are reported here.
 
@@ -585,7 +610,7 @@ On straight segments, CV has the lower median at every horizon. The ensemble's m
 
 We tested whether a past-only gate could fix this (`docs/decisions/0035-past-only-cv-gate.md`). The gate routes a window to CV when its past track is straight, measured as the absolute course change over the last 10 steps. The threshold is picked on the calibration split. The candidate thresholds are 0, 2, 5, 10, 15, 20 and 30 degrees. The rule is to minimise the calibration median ADE, subject to the calibration mean ADE staying within 1% of the ensemble's. Only the threshold of 0 degrees passes that rule. At 2 degrees, the gate routes 47% of calibration windows to CV, and the mean ADE is 633.5 m against a limit of 633.4 m (`reports/results/hybrid/grid_calib.csv`). At 0 degrees the gate routes 0.3% of calibration windows and 0.3% of test windows. The hybrid is therefore the ensemble in practice. On the test set its 10-minute mean is 306.3 m against 306.2 m for the ensemble, and its median is the same (`reports/results/hybrid/summary_test.csv`).
 
-So the gate is a negative result. A simple past-only feature does not separate the straight windows where CV has the better median. We did not find a cause that a past-only feature can detect.
+So the gate is a negative result. A simple past-only feature does not separate the straight windows where CV has the better median. We did not find a cause that a past-only feature can detect. This is a statement about past-only turn gates under the ADR 0035 rule. It does not hold for every past-only gate. A speed gate that routes windows above 5 kn to CV closes the +10 minute median gap in the analysis of `docs/eda/04-error-anatomy.md` (median 95.3 m against CV's 96.0 m), but it routes 83% of windows to CV and raises the ensemble mean from 306 m to 341 m.
 
 A different point forecast does close the median gap. ADR 0036 takes the geometric median of the same pooled mixture as the point, with no gate. The choice used the ADR 0035 rule on the calibration split, over 64 candidates. Test medians at +10, +20 and +30 minutes are 92.8, 319.2 and 684.5 m, against 96.0, 335.0 and 738.7 m for CV (`reports/results/point_forecast/summary_test.csv`). The differences of medians from CV are −3.1 m [−4.8, −0.6], −15.7 m [−26.2, −3.5] and −54.3 m [−88.8, −23.5] (`reports/results/point_forecast/paired_test.csv`). Over the 30-step ADE the median difference from CV is −10.2 m [−17.9, +0.4]. That interval includes zero. On straight windows the point is not distinguishable from CV at +20 and +30 minutes. On manoeuvring windows its median is higher than the ensemble mean forecast's at +20 and +30 minutes (`reports/results/point_forecast/by_manoeuvre_test.csv`). The point is a 256-sample approximation, and the conformal intervals are still centred on the mean (ADR 0036, caveats a to e).
 
@@ -607,7 +632,7 @@ The validation selection and the test ranking differ. The TCN has the highest va
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
 
-The per-segment coverage gap is the larger issue. Manoeuvring windows are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close the manoeuvre gap. A partition by the manoeuvre label itself cannot be used at forecast time, because the label is defined from the future track. Section 7.3 reports a study of regions that use only the past (ADR 0038). None of them brings manoeuvring windows to 90%; a partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and as under-covering manoeuvring windows.
+The per-segment coverage gap is the larger issue under the future-track label. Manoeuvring windows, labelled that way, are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close that gap. The future label cannot be used at forecast time, because it is defined from the future track. Under the past-only label (ADR 0045), the production region covers 87 to 89% of past-manoeuvring windows, within about three points of nominal, and its +30 minute interval includes 90%. Section 7.3 reports a study of regions that use only the past, run under the future label (ADR 0038). None of its candidates brings future-labelled manoeuvring windows to 90%. A partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and the coverage of turning windows depends on how turning is defined.
 
 ## 9.7 Scope and next steps
 
