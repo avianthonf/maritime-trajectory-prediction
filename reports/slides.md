@@ -279,6 +279,7 @@ Mean error in metres with 95% vessel-cluster bootstrap CI (1000 resamples). Sing
 <!-- END TABLE:slides_traisformer -->
 
 - One seed. Its mean is below CV by 17 to 155 m, and above GRU+MDN by 17 to 128 m.
+- The first invocation completed 17 epochs, and the run was resumed from that checkpoint. The best checkpoint is the last epoch (29 of 30) of the schedule, so a longer run was not tested (ADR 0039).
 - The paper's numbers are for 1 to 3 hours, with another grid and split, so they are not comparable (ADR 0039).
 
 Source: `reports/results/traisformer/bootstrap.csv`.
