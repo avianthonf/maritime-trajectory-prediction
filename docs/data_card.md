@@ -8,7 +8,7 @@
   checkout, not in a worktree. Nothing in this card is committed as data.
 - Every number below comes from `meta.json`, from the daily window logs in
   `data/interim/windows/773ce47f2150/`, from `data/raw/manifest.json`, or from a command listed in
-  section 10. Numbers that no file records are marked as placeholders.
+  section 10. Numbers that no file records are labelled as such.
 
 ## 1. Summary
 
@@ -32,6 +32,7 @@ one month of Class A traffic in one season. They are suitable for short-horizon 
   - `https://web.ais.dk/aisdata/` and `https://aisdata.ais.dk/` returned HTTP 503 (WebFetch) and a connection error (Firecrawl) on 2026-12-14.
   - Search snippets (not opened) quote a DMA conditions page saying data may be used commercially and non-commercially, the source must be credited, and the data are provided as-is with no responsibility for accuracy or damage. The AIS policy snippet says access can be cut off without notice on breach. These are unverified until the primary text is opened.
   - Source credit to the Danish Maritime Authority is required (snippet, unverified). The data are supplied "as is" with no warranty (snippet, unverified). Access can be revoked (snippet, unverified). Read the primary text before any redistribution.
+- Re-checked on 2026-12-16 (fetched directly): `https://www.dma.dk/safety-at-sea/navigational-information/ais-data` returned HTTP 200. It still gives no licence, attribution or terms text, and its navigation lists an "AIS data management policy" page in the same section, which this check did not open. Licence status: **unverified**. A person must read the primary terms before any redistribution.
 - Redistribution: none. Raw CSVs and processed windows are not committed (`CLAUDE.md`, section c).
 
 ## 3. Region, period and vessel classes
@@ -79,9 +80,9 @@ Later steps:
    positions (`src/aistraj/data/resample.py`; ADR 0005).
 2. **Window**: history of 30 minutes (30 steps) and future of 30 minutes (30 steps).
    Anchors are taken every 5 minutes inside a voyage (ADR 0006). A window is dropped when
-   the median SOG over its history is below 1 kn. The number of windows dropped this way
-   is not recorded in any file. The count of 1,113,614 windows
-   below is after this filter.
+   the median SOG over its history is below 1 kn or is NaN. The number of windows dropped this
+   way is 3,103,517 over the 28 days (`n_dropped_stationary` in `meta.json`, not split by period;
+   section 9). The count of 1,113,614 windows below is after this filter.
 3. **Local frame**: each window is centred on its anchor and rotated so that +x points
    along the anchor's course over ground. Units are metres (`src/aistraj/data/windows.py`,
    ADR 0007).
@@ -161,7 +162,7 @@ files. Rounded values may not sum to 100 %.
 
 The constant-velocity (CV) error is the distance in metres between `Y` and `Y_cv` at each evaluation
 horizon, computed in the build. The baseline is a straight line at the anchor's speed. The
-stay-still baseline is not computed in any file (placeholder: not recorded). These values are
+stay-still baseline (predict the last position) is computed only in `reports/results/summary.csv` (model `stay_still`, test split: 157,924 windows, 417 vessels, haversine metres). Mean and median error: at +10 min 2,899.2 and 3,137.6 m, at +20 min 5,683.1 and 6,188.8 m, at +30 min 8,370.7 and 9,166.8 m. These values are
 planar offsets from the build, so they differ slightly from the haversine errors in
 `reports/RESULTS.md` (for example, the test mean at +10 min is 347.4 m here and 346.5 m there).
 
@@ -207,8 +208,7 @@ grows with the horizon in every split (10 < 20 < 30 min), as `CLAUDE.md` section
   code treats SOG as knots and COG as degrees (`KN_TO_MS` in `windows.py`). The timestamp is read as
   UTC (`ingest.py` docstring). Neither is checked against the DMA specification or a known event
   (research note 01, section 5, item 10). Day boundaries depend on the UTC assumption.
-- **Stationary windows are dropped** (median SOG below 1 kn over the history). The count is not
-  recorded, so the population of stopped vessels cannot be sized from the files.
+- **Stationary windows are dropped** (median SOG below 1 kn over the history). The number dropped is in `meta.json` (`n_dropped_stationary`, section 4), so the population of stopped vessels can be sized from the files.
 - **Windows are not independent** (section 5).
 - **Licence.** The terms are unverified (section 2).
 - **Pilot build.** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty tree
@@ -229,17 +229,23 @@ grows with the horizon in every split (10 < 20 < 30 min), as `CLAUDE.md` section
 
 ```bash
 uv sync
-uv run python scripts/download_ais.py --config configs/download.yaml          # daily zips to parquet
-uv run python scripts/build_dataset.py --config configs/data_vessel.yaml --period main
+# 1. Download the 28 daily zips (2024-03-01 to 03-28) and ingest them to data/interim/daily/.
+#    Resumable: days already ingested are skipped. Logs append to data/raw/download.log.
+uv run python scripts/download_ais.py --config configs/download.yaml
+# 2. Build the main period with the vessel-only split (ADR 0026). The config hash must print 773ce47f2150.
+#    Output: data/processed/773ce47f2150/main/ (split files, meta.json, build.log).
+uv run python scripts/build_dataset.py --config configs/data_vessel.yaml --period main --workers 1
 ```
 
-`configs/download.yaml` covers the full study period, 2024-03-01 to 03-28. The data were fetched in
-two runs: the pilot week (03-01 to 03-07) first, then 03-08 to 03-28 with `--dates`. The downloader
-skips days already in the manifest, so the config alone reproduces all 28 days. `configs/data_vessel.yaml`
-gives build `773ce47f2150` (vessel split, ADR 0026). `configs/data.yaml` with the same command gives
-`b8df54efb1b3` (vessel-and-date split, ADR 0008). The build log is `data/interim/build_main.log` and the download log is
-`data/raw/download_main.log`. Neither file was found in the main checkout on 2026-12-14, so their
-location is a placeholder until the logs are located or regenerated.
+`configs/download.yaml` covers 2024-03-01 to 03-28, so the config alone fetches all 28 days; no `--dates` override is needed. The original fetch ran in two parts (pilot 03-01 to 03-07, then 03-08 to 03-28 with `--dates`), and that exact command was not recorded. The scripts write their logs to fixed paths since commit 32e03e4: the download log to `data/raw/download.log` and the build log to `data/processed/773ce47f2150/main/build.log`. Logs of runs made before that commit were not found on 2026-12-14.
+
+Reproduction check (2026-12-16): the 28 daily zips were downloaded and ingested again, then built with
+`--out-root data/processed_rebuild --interim-root data/interim/windows_rebuild` (both git-ignored; the
+build in `data/processed/773ce47f2150/` was not touched). The hash is `773ce47f2150`. The split counts,
+`splits`, `clean_totals` and `windows_total` match that build. The files are not identical: in 19 windows
+(17 train, 1 val_es, 1 test) the sine and cosine of the course in `X_seq` features 3 and 4 differ, by up
+to 0.72. Positions agree to about 1e-14 degrees. The cause is not identified. The rebuilt `meta.json`
+carries `n_dropped_stationary`; the original folder predates that counter.
 
 ## 10. Where each number comes from
 
@@ -250,6 +256,7 @@ Run from the repository root of the main checkout, where the git-ignored data li
 | Rows read and kept (ingest), days done | `data/raw/manifest.json` | `python3 -c "import json;d=json.load(open('data/raw/manifest.json'))['days'];print(len(d), sum(v['rows_read'] for v in d.values()), sum(v['rows_kept'] for v in d.values()))"` |
 | Cleaning counts, output rows, voyages | `meta.json` `clean_totals` | `python3 -c "import json;print(json.load(open('data/processed/773ce47f2150/main/meta.json'))['clean_totals'])"` |
 | Windows before split, per day, per split | `data/interim/windows/773ce47f2150/<day>.json`, key `labels.main` | `python3 -c "import json,glob;print(sum(json.load(open(f))['windows'] for f in glob.glob('data/interim/windows/773ce47f2150/2024-03-*.json')))"` |
+| Windows dropped by the 1 kn filter | `data/processed_rebuild/773ce47f2150/main/meta.json` `n_dropped_stationary` (reproduction, section 9) | `python3 -c "import json;print(json.load(open('data/processed_rebuild/773ce47f2150/main/meta.json'))['n_dropped_stationary'])"` |
 | Split counts, vessels, ship groups, median SOG, CV errors | `meta.json` `splits` | `python3 -c "import json;m=json.load(open('data/processed/773ce47f2150/main/meta.json'));[print(k,v['windows'],v['vessels'],v['median_sog0_kn'],v['cv_error_median_m']) for k,v in m['splits'].items()]"` |
 | Quality flag counts and rates (test) | `reports/results/flags.json` | `cat reports/results/flags.json` |
 | Shared vessels, first and last t0, ship-group shares, hash check | split `.npz` files (read-only) | see the command below |
@@ -292,9 +299,8 @@ counts above.
 
 ## 11. Open items
 
-- Read the DMA conditions-of-use text and fill in section 2 (placeholder).
-- Record the number of windows dropped by the 1 kn stationary filter (placeholder, section 4).
-- Record the date-override command used for the main download (placeholder, section 9).
+- Read the DMA conditions-of-use text and fill in section 2 (licence status unverified).
+- The date-override command of the original two-run fetch was not recorded (checked 2026-12-16). The single config run in section 9 fetches the same 28 days.
 - Measure the interpolation error on held-out fixes (ADR 0005).
 - Check the timestamp time zone and the SOG and COG units against a known event (research note 01,
   section 5).

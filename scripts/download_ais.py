@@ -306,6 +306,10 @@ def main(argv: list[str] | None = None) -> int:
     interim_dir = REPO_ROOT / cfg["interim_dir"]
     raw_dir.mkdir(parents=True, exist_ok=True)
     interim_dir.mkdir(parents=True, exist_ok=True)
+    # Append every log line to raw_dir/download.log, so the log sits at a fixed path.
+    file_log = logging.FileHandler(raw_dir / "download.log", mode="a")
+    file_log.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.getLogger().addHandler(file_log)
     manifest_path = raw_dir / "manifest.json"
     manifest = load_manifest(manifest_path)
     fingerprint = filter_fingerprint(cfg["bbox"], cfg["keep_mobile_types"])
