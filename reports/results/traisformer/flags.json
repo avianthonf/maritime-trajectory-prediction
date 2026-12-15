@@ -1,0 +1,16 @@
+{
+  "n_test_windows": 157924,
+  "n_unflagged_windows": 157918,
+  "flag_jump": {
+    "count": 6,
+    "rate": 3.799295863833236e-05
+  },
+  "flag_speed_mismatch": {
+    "count": 0,
+    "rate": 0.0
+  },
+  "flagged": {
+    "count": 6,
+    "rate": 3.799295863833236e-05
+  }
+}
