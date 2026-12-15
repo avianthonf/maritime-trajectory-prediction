@@ -331,3 +331,76 @@ def test_pipeline_anchor_reproduces_committed_eval_cv() -> None:
     for m in ("stay_still", "cv"):
         for j, h in enumerate(ss.HORIZONS):
             assert np.max(np.abs(pipe[m][:, j] - err[m][:, j])) < 1e-6, (m, h)
+
+
+# ---------------------------------------------------------------------------------------------
+# Causal variants, exclusion path and history index (review fixes)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_history_basis_never_uses_t0_itself() -> None:
+    # Index 29 of the 30-step history is t0; the history basis must stop at 28.
+    assert max(ss.HISTORY_KP) == 28
+    assert max(ss.ROUTE_KP) == 29
+
+
+def test_scored_mask_excludes_missing_course_and_missing_pipeline_kinematics() -> None:
+    causal = pd.DataFrame(
+        {
+            "lat0": [56.5, 56.5, 56.5, np.nan],
+            "lon0": [11.6, 11.6, 11.6, np.nan],
+            "cog0": [90.0, np.nan, 90.0, np.nan],
+            "sog0": [10.0, 10.0, 10.0, np.nan],
+            "fix_age_s": [30.0, 30.0, 30.0, np.nan],
+        }
+    )
+    sog_pipe = np.array([5.0, 5.0, np.nan, 5.0])
+    cog_pipe = np.array([90.0, 90.0, 90.0, 90.0])
+    mask = ss.scored_mask(causal, sog_pipe, cog_pipe)
+    assert mask.tolist() == [True, False, False, False]
+
+
+def test_excluded_summary_describes_the_excluded_windows() -> None:
+    causal = pd.DataFrame(
+        {
+            "lat0": [56.5, np.nan],
+            "lon0": [11.6, np.nan],
+            "cog0": [90.0, np.nan],
+            "sog0": [10.0, np.nan],
+            "fix_age_s": [30.0, np.nan],
+        }
+    )
+    mmsi = np.array([7, 8])
+    sog = np.array([5.0, 0.0])
+    cv30 = np.array([100.0, 130.0])
+    scored = np.array([True, False])
+    out = ss.excluded_summary(causal, mmsi, sog, cv30, scored)
+    assert out["n_excluded"] == 1 and out["n_mmsi"] == 1
+    assert out["share_no_prior_fix"] == 1.0
+    assert out["pipeline_sog0_share_exactly_zero"] == 1.0
+    assert out["cv30_median_m_pipeline_anchor_excluded"] == 130.0
+
+
+def test_causal_variant_rows_cover_full_position_only_and_course_only() -> None:
+    n = 4
+    base = {m: np.full((n, 3), 100.0) for m in ("stay_still", "cv")}
+    variants = {
+        name: {m: np.full((n, 3), 100.0 + k) for m in ("stay_still", "cv")}
+        for k, name in enumerate(
+            ["causal_last_fix", "causal_position_only", "causal_course_speed_only"], start=1
+        )
+    }
+    eval_err = {m: np.full((n, 3), 100.0) for m in ("stay_still", "cv")}
+    df = ss.causal_anchor_table(base, variants, eval_err, "scored_n=4")
+    assert len(df) == 2 * 3 * 4  # models x horizons x (pipeline + three variants)
+    assert set(df["anchor"]) == {
+        "pipeline_interpolated",
+        "causal_last_fix",
+        "causal_position_only",
+        "causal_course_speed_only",
+    }
+    cv10 = df[(df.model == "cv") & (df.horizon_min == 10)].set_index("anchor")
+    assert cv10.loc["causal_position_only", "median_shift_m"] == pytest.approx(2.0)
+    assert cv10.loc["causal_course_speed_only", "median_shift_m"] == pytest.approx(3.0)
+    assert cv10.loc["pipeline_interpolated", "eval_per_window_full_test_median_m"] == 100.0
+    assert df["population"].eq("scored_n=4").all()

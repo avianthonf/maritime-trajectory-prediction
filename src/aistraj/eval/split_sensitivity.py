@@ -17,7 +17,19 @@ dataset or re-runs a deep model:
 Errors come from ``runs/eval_vessel_v5/per_window_errors.npz`` for the first two checks. The
 causal check recomputes CV and stay-still with the project's own functions. Before any causal
 number is reported, the recomputed pipeline-anchor errors are checked against that file, and
-they match exactly.
+they match exactly. The causal anchor is split into a position part and a course-and-speed part,
+so the size of each can be read separately.
+
+Known approximations and definitions:
+
+- The shared-route match uses six track points per window (``ROUTE_KP``, or ``HISTORY_KP`` for the
+  history basis), not all 30. The RMS over six points approximates the RMS over the track. The
+  share with all 30 points is recomputed in ``run`` and recorded in ``meta.json``.
+- "Valid IMO" means non-placeholder only. The module does not check the IMO check digit or that
+  the IMO is registered. Matching is on the text after strip.
+- The history basis uses indices 0 to 28 of the 30-step history. Index 29 is t0 itself.
+- The causal fix is the cleaned daily fix, the input the resampler interpolates, not the original
+  DMA record.
 
 Usage: see ``scripts/split_sensitivity.py``. The module is pure: every function takes arrays or
 paths and returns tables, so the unit tests can run on tiny synthetic inputs.
@@ -61,9 +73,12 @@ REFERENCE_SPLITS = ("train", "val_es", "calib")
 TARGET_SPLIT = "test"
 # Placeholder IMO values, excluded before any matching (lower case). Matches the EDA (t1).
 PLACEHOLDER_IMO = frozenset({"", "0", "none", "nan", "unknown", "null", "n/a", "na", "-"})
-# Track points used for the route match (indices 0-29 of the 30-step future or history).
-# Future: minutes 1, 7, 13, 19, 25, 30 ahead. History: minutes 30, 24, 18, 12, 6 and 1 before t0.
+# Track points used for the route match. Future index k is k + 1 minutes ahead of t0, so
+# ROUTE_KP is minutes 1, 7, 13, 19, 25 and 30 ahead. Index 29 of the history is t0 itself, so the
+# history basis uses HISTORY_KP instead: index 28 is one minute before t0.
 ROUTE_KP = (0, 6, 12, 18, 24, 29)
+HISTORY_KP = (0, 6, 12, 18, 24, 28)
+ALL_TRACK_POINTS = tuple(range(30))
 ROUTE_ANCHOR_M = 1000.0
 ROUTE_RMS_M = 300.0
 DAILY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\.parquet$")
@@ -267,7 +282,6 @@ def route_duplicate_flags(
     query_vec: np.ndarray,
     anchor_m: float = ROUTE_ANCHOR_M,
     rms_m: float = ROUTE_RMS_M,
-    n_kp: int = len(ROUTE_KP),
     chunk: int = 20_000,
     workers: int = 1,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -278,9 +292,9 @@ def route_duplicate_flags(
     exactly: the anchor distance is at most ``anchor_m``, and the RMS over the ``n_kp`` track
     points is at most ``rms_m``. Returns (flag, n_candidates), each of length len(query_vec).
     """
-    n_kp_cols = (train_vec.shape[1] - 2) // 2
-    if n_kp_cols != n_kp:
-        raise ValueError("route vectors must hold n_kp east and n_kp north offsets")
+    n_kp = (train_vec.shape[1] - 2) // 2  # east and north offsets at each track point
+    if query_vec.shape[1] != train_vec.shape[1]:
+        raise ValueError("train and query route vectors must have the same width")
     tree = cKDTree(train_vec)
     radius = float(np.sqrt(anchor_m**2 + n_kp * rms_m**2))
     flag = np.zeros(len(query_vec), dtype=bool)
@@ -440,46 +454,85 @@ def anchor_errors(
     return {"stay_still": ss, "cv": cv}
 
 
+def scored_mask(causal: pd.DataFrame, sog0: np.ndarray, cog0: np.ndarray) -> np.ndarray:
+    """Windows scored on both anchors: a finite causal position, course and speed, and finite
+    pipeline course and speed. Every other window is excluded from every causal row."""
+    ok = np.all(np.isfinite(causal[["lat0", "lon0", "cog0", "sog0"]].to_numpy()), axis=1)
+    return ok & np.isfinite(np.asarray(sog0)) & np.isfinite(np.asarray(cog0))
+
+
+def excluded_summary(
+    causal: pd.DataFrame,
+    mmsi: np.ndarray,
+    sog0: np.ndarray,
+    pipe_cv30: np.ndarray,
+    scored: np.ndarray,
+) -> dict:
+    """Who the excluded windows are, so the exclusion can be disclosed and judged."""
+    bad = ~np.asarray(scored)
+    n_bad = int(bad.sum())
+    if n_bad == 0:
+        return {"n_excluded": 0}
+    sog_bad = np.asarray(sog0, dtype=np.float64)[bad]
+    return {
+        "n_excluded": n_bad,
+        "n_mmsi": int(len(np.unique(np.asarray(mmsi)[bad]))),
+        "share_no_prior_fix": float(causal["fix_age_s"].isna().to_numpy()[bad].mean()),
+        "share_fix_cog_missing": float(causal["cog0"].isna().to_numpy()[bad].mean()),
+        "share_fix_sog_missing": float(causal["sog0"].isna().to_numpy()[bad].mean()),
+        "pipeline_sog0_median_kn": float(np.median(sog_bad)),
+        "pipeline_sog0_share_exactly_zero": float(np.mean(sog_bad == 0)),
+        "pipeline_sog0_share_below_1kn": float(np.mean(sog_bad < 1.0)),
+        "pipeline_sog0_p95_kn": float(np.percentile(sog_bad, 95)),
+        "cv30_median_m_pipeline_anchor_excluded": float(np.median(pipe_cv30[bad])),
+        "cv30_median_m_pipeline_anchor_scored": float(np.median(pipe_cv30[scored])),
+    }
+
+
 def causal_anchor_table(
     pipeline: Mapping[str, np.ndarray],
-    causal: Mapping[str, np.ndarray],
+    variants: Mapping[str, Mapping[str, np.ndarray]],
     eval_err: Mapping[str, np.ndarray],
-    scope: str,
+    population: str,
 ) -> pd.DataFrame:
-    """Stay-still and CV medians and means for the pipeline and causal anchors, paired."""
+    """Stay-still and CV medians and means for the pipeline anchor and each causal variant.
+
+    ``pipeline`` and every variant are errors on the same scored windows (``population``), so the
+    shifts are paired. ``eval_per_window_full_test_median_m`` is the eval file's median over the
+    full test set, given on the pipeline row only as a cross-check; it covers all 157,924
+    windows, not the scored subset.
+    """
     rows = []
     for m in ("stay_still", "cv"):
         for j, h in enumerate(HORIZONS):
             p = pipeline[m][:, j]
-            c = causal[m][:, j]
+            base = {"model": m, "horizon_min": h, "population": population}
             rows.append(
                 {
-                    "model": m,
-                    "horizon_min": h,
+                    **base,
                     "anchor": "pipeline_interpolated",
                     "n_windows": int(len(p)),
                     "median_m": float(np.median(p)),
                     "mean_m": float(np.mean(p)),
                     "median_shift_m": 0.0,
                     "mean_shift_m": 0.0,
-                    "eval_per_window_median_m": float(np.median(eval_err[m][:, j])),
-                    "sample_scope": scope,
+                    "eval_per_window_full_test_median_m": float(np.median(eval_err[m][:, j])),
                 }
             )
-            rows.append(
-                {
-                    "model": m,
-                    "horizon_min": h,
-                    "anchor": "causal_last_fix",
-                    "n_windows": int(len(c)),
-                    "median_m": float(np.median(c)),
-                    "mean_m": float(np.mean(c)),
-                    "median_shift_m": float(np.median(c) - np.median(p)),
-                    "mean_shift_m": float(np.mean(c) - np.mean(p)),
-                    "eval_per_window_median_m": np.nan,
-                    "sample_scope": scope,
-                }
-            )
+            for name, v in variants.items():
+                c = v[m][:, j]
+                rows.append(
+                    {
+                        **base,
+                        "anchor": name,
+                        "n_windows": int(len(c)),
+                        "median_m": float(np.median(c)),
+                        "mean_m": float(np.mean(c)),
+                        "median_shift_m": float(np.median(c) - np.median(p)),
+                        "mean_shift_m": float(np.mean(c) - np.mean(p)),
+                        "eval_per_window_full_test_median_m": np.nan,
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -570,18 +623,27 @@ def run(
         scope = "full_test"
     flags: dict[str, np.ndarray] = {}
     cand_share: dict[str, float] = {}
-    for basis in ("future_track", "history_track"):
-        t_lat, t_lon = tr_track[basis]
-        q_lat, q_lon = te_track[basis]
-        train_vec = route_vectors(tr_lat0, tr_lon0, t_lat, t_lon, origin)
+    bases = {
+        "future_track": ROUTE_KP,
+        "history_track": HISTORY_KP,
+        # Check only: all 30 future points, to measure the six-point approximation.
+        "future_track_all30": ALL_TRACK_POINTS,
+    }
+    for basis, kp in bases.items():
+        src = "future_track" if basis.startswith("future") else "history_track"
+        t_lat, t_lon = tr_track[src]
+        q_lat, q_lon = te_track[src]
+        train_vec = route_vectors(tr_lat0, tr_lon0, t_lat, t_lon, origin, kp=kp)
         query_vec = route_vectors(
-            test["lat0"][q_idx], test["lon0"][q_idx], q_lat[q_idx], q_lon[q_idx], origin
+            test["lat0"][q_idx], test["lon0"][q_idx], q_lat[q_idx], q_lon[q_idx], origin, kp=kp
         )
         flags[basis], n_cand = route_duplicate_flags(train_vec, query_vec, workers=workers)
         cand_share[basis] = float((n_cand > 0).mean())
         del train_vec, query_vec
     del tr_track
-    routes_df = shared_route_table({m: err[m][q_idx] for m in MODELS}, flags, scope)
+    # The table reports the two main bases only, not the 30-point check.
+    main_flags = {b: flags[b] for b in ("future_track", "history_track")}
+    routes_df = shared_route_table({m: err[m][q_idx] for m in MODELS}, main_flags, scope)
     routes_df.to_csv(out_dir / "shared_routes.csv", index=False)
     timings["shared_routes_s"] = time.perf_counter() - t
 
@@ -593,25 +655,34 @@ def run(
         test["lat0"], test["lon0"], test["cog0"], test["sog0"], fut_lat, fut_lon
     )
     # Paired scoring: a window counts only if both anchors are finite.
-    ok = np.all(np.isfinite(causal[["lat0", "lon0", "cog0", "sog0"]].to_numpy()), axis=1)
-    ok &= np.isfinite(test["sog0"]) & np.isfinite(test["cog0"])
-    causal_err = anchor_errors(
-        causal["lat0"].to_numpy()[ok],
-        causal["lon0"].to_numpy()[ok],
-        causal["cog0"].to_numpy()[ok],
-        causal["sog0"].to_numpy()[ok],
-        fut_lat[ok],
-        fut_lon[ok],
-    )
-    pipe_err_ok = {m: pipe_err[m][ok] for m in ("stay_still", "cv")}
-    anchor_df = causal_anchor_table(pipe_err_ok, causal_err, err, "full_test")
+    ok = scored_mask(causal, test["sog0"], test["cog0"])
+    c_lat = causal["lat0"].to_numpy()[ok]
+    c_lon = causal["lon0"].to_numpy()[ok]
+    c_cog = causal["cog0"].to_numpy()[ok]
+    c_sog = causal["sog0"].to_numpy()[ok]
+    p_lat, p_lon = test["lat0"][ok], test["lon0"][ok]
+    p_cog, p_sog = test["cog0"][ok], test["sog0"][ok]
+    f_lat, f_lon = fut_lat[ok], fut_lon[ok]
+    variants = {
+        # Full causal anchor: causal position, course and speed.
+        "causal_last_fix": anchor_errors(c_lat, c_lon, c_cog, c_sog, f_lat, f_lon),
+        # Position only: causal position, pipeline course and speed.
+        "causal_position_only": anchor_errors(c_lat, c_lon, p_cog, p_sog, f_lat, f_lon),
+        # Course and speed only: pipeline position, causal course and speed.
+        "causal_course_speed_only": anchor_errors(p_lat, p_lon, c_cog, c_sog, f_lat, f_lon),
+    }
+    pipe_ok = {m: pipe_err[m][ok] for m in ("stay_still", "cv")}
+    population = f"scored_n={int(ok.sum())}"
+    anchor_df = causal_anchor_table(pipe_ok, variants, err, population)
     anchor_df.to_csv(out_dir / "causal_anchor_baselines.csv", index=False)
+    excluded = excluded_summary(causal, test_mmsi, test["sog0"], pipe_err["cv"][:, 2], ok)
     repro = {
         f"{m}_{h}min_max_abs_diff_m": float(np.max(np.abs(pipe_err[m][:, j] - err[m][:, j])))
         for m in ("stay_still", "cv")
         for j, h in enumerate(HORIZONS)
     }
     age = causal["fix_age_s"].to_numpy()[ok]
+    sog_scored_zero = float(np.mean(test["sog0"][ok] == 0))
     timings["causal_anchor_s"] = time.perf_counter() - t
 
     meta = {
@@ -641,7 +712,9 @@ def run(
             "n_queried": int(len(q_idx)),
             "anchor_m": ROUTE_ANCHOR_M,
             "rms_m": ROUTE_RMS_M,
-            "track_point_indices_0_to_29": list(ROUTE_KP),
+            "future_track_indices": list(ROUTE_KP),
+            "history_track_indices": list(HISTORY_KP),
+            "future_track_all30_indices": list(ALL_TRACK_POINTS),
             "share_with_shared_route_by_basis": {b: float(f.mean()) for b, f in flags.items()},
             "share_with_train_within_anchor_m_by_basis": cand_share,
             "anchor_origin_lat_lon": list(origin),
@@ -653,6 +726,8 @@ def run(
         "causal_anchor": {
             "n_windows_scored": int(ok.sum()),
             "n_windows_excluded_nan": int((~ok).sum()),
+            "excluded_windows": excluded,
+            "share_scored_windows_with_sog0_exactly_zero": sog_scored_zero,
             "fix_age_s_median": float(np.median(age)),
             "fix_age_s_p90": float(np.percentile(age, 90)),
             "share_fix_older_than_10min": float((age > 600).mean()),
