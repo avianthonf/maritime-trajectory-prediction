@@ -388,6 +388,29 @@ def git_commit() -> tuple[str, bool]:
         return "unknown", True
 
 
+class DirtyTreeError(RuntimeError):
+    """Results were about to be written from a tree with uncommitted changes."""
+
+
+def require_clean_tree(allow_dirty: bool) -> tuple[str, bool]:
+    """Return ``(sha, dirty)`` from ``git_commit``, refusing a dirty tree unless ``allow_dirty``.
+
+    meta.json must tie the numbers to a commit. A dirty tree, or a git failure (reported as
+    dirty by ``git_commit``), gives numbers no commit reproduces, so it raises
+    ``DirtyTreeError`` unless the caller passes ``allow_dirty``. The dirty flag is still
+    recorded in that case.
+    """
+    sha, dirty = git_commit()
+    if dirty and not allow_dirty:
+        raise DirtyTreeError(
+            "The git tree has uncommitted changes (or git could not report its state). "
+            "Results must come from a clean commit, so meta.json cannot tie them to one. "
+            "Commit or stash your changes and rerun, or pass --allow-dirty to write "
+            "meta.json with git_dirty: true."
+        )
+    return sha, dirty
+
+
 # ---------------------------------------------------------------------------
 # Kalman noise terms
 # ---------------------------------------------------------------------------
@@ -900,8 +923,13 @@ def _data_meta(data_dir: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
-    """Run every model and write the results. Returns a summary of what was written."""
+def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, Any]:
+    """Run every model and write the results. Returns a summary of what was written.
+
+    Raises ``DirtyTreeError`` before any work if the git tree is dirty, and again before
+    meta.json is written if it became dirty during the run, unless ``allow_dirty``.
+    """
+    require_clean_tree(allow_dirty)
     cfg = resolve_config(cfg)
     torch.set_num_threads(int(cfg["threads"]))
     t_start = time.perf_counter()
@@ -1120,7 +1148,7 @@ def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
     )
     (out_dir / "sanity.json").write_text(json.dumps(sanity, indent=2) + "\n", encoding="utf-8")
 
-    commit, dirty = git_commit()
+    commit, dirty = require_clean_tree(allow_dirty)
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_commit": commit,

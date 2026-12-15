@@ -32,7 +32,8 @@ Usage::
 
 Predictions are cached under ``runs/ves7_cache/`` (git-ignored, keyed by split and an input hash),
 so the run can resume. No predictions are written to ``reports/``. Only the three summary files
-are written.
+are written. The run refuses a dirty git tree, so the meta file always names a commit;
+``--allow-dirty`` overrides that and records ``git_dirty: true``.
 """
 
 from __future__ import annotations
@@ -79,7 +80,14 @@ from aistraj.eval.metrics import (
     region_area_km2,
 )
 from aistraj.eval.mixture import mc_area_km2, mixture_logpdf, pool_members, sample_mixture
-from aistraj.eval.run import _run_history_min, data_hash, git_commit, load_split, predict_model
+from aistraj.eval.run import (
+    DirtyTreeError,
+    _run_history_min,
+    data_hash,
+    load_split,
+    predict_model,
+    require_clean_tree,
+)
 from aistraj.models.baselines import Prediction
 from aistraj.train.data import WindowDataset
 from aistraj.train.loop import load_model
@@ -759,7 +767,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--out-dir", type=Path, default=Path("reports/results"))
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--cache-dir", type=Path, default=Path("runs/ves7_cache"))
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="write meta.json even if the git tree has uncommitted changes (git_dirty: true)",
+    )
     args = parser.parse_args(argv)
+
+    try:
+        require_clean_tree(args.allow_dirty)
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
 
     t0 = time.perf_counter()
     torch.set_num_threads(int(args.threads))
@@ -852,7 +870,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     pd.DataFrame(sel_rows).to_csv(out_dir / "conditional_coverage_selection.csv", index=False)
     pd.DataFrame(test_rows).to_csv(out_dir / "conditional_coverage.csv", index=False)
 
-    commit, dirty = git_commit()
+    try:
+        commit, dirty = require_clean_tree(args.allow_dirty)
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
     selected = specs[selected_name]
     fitted_edges: dict[str, Any] = {}
     for name in test_names:

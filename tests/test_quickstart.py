@@ -73,7 +73,13 @@ def test_vessel_split_is_used_when_every_split_has_a_window(sample_arrays) -> No
     assert all(set(np.unique(splits[s]["mmsi"])) == {chosen[s]} for s in qs.SPLITS)
 
 
-def test_quickstart_runs_end_to_end_in_a_temporary_directory(tmp_path: Path) -> None:
+def test_quickstart_runs_end_to_end_in_a_temporary_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The quickstart is a demo, not a provenance-bearing result: it must not depend on whether
+    # the developer's tree is clean.
+    real_evaluate = qs.evaluate
+    monkeypatch.setattr(qs, "evaluate", lambda cfg: real_evaluate(cfg, allow_dirty=True))
     processed = tmp_path / "processed"
     runs = tmp_path / "runs"
     assert qs.main(["--processed-dir", str(processed), "--runs-root", str(runs)]) == 0

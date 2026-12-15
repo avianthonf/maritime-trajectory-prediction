@@ -9,6 +9,8 @@ Usage::
 ``--set key=value`` takes dotted keys (``bootstrap.n_boot=100``). Values are parsed as YAML.
 The results go to ``out_dir``: summary, coverage, breakdowns, bootstrap CIs, per-window
 errors, calibrators, sanity.json and meta.json. Then run ``scripts/make_results_md.py``.
+Results refuse to run from a dirty git tree (meta.json must name a commit); ``--allow-dirty``
+overrides that and records ``git_dirty: true``.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from aistraj.eval.run import evaluate
+from aistraj.eval.run import DirtyTreeError, evaluate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,6 +56,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", type=Path, required=True, help="YAML config")
     parser.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="write meta.json even if the git tree has uncommitted changes (git_dirty: true)",
+    )
     args = parser.parse_args(argv)
 
     config_path = args.config if args.config.is_absolute() else REPO_ROOT / args.config
@@ -61,7 +68,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     for item in args.overrides:
         apply_override(cfg, item)
 
-    result = evaluate(cfg)
+    try:
+        result = evaluate(cfg, allow_dirty=args.allow_dirty)
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
     meta = result["meta"]
     print(f"Wrote {result['out_dir']}")
     print(

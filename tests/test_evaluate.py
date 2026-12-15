@@ -114,7 +114,7 @@ def _config(root: Path, data: Path) -> dict:
 def evaluated(tmp_path_factory) -> dict:
     root = tmp_path_factory.mktemp("eval")
     data = _write_splits(root)
-    result = run.evaluate(_config(root, data))
+    result = run.evaluate(_config(root, data), allow_dirty=True)
     return {"result": result, "out": Path(result["out_dir"]), "root": root}
 
 
@@ -351,7 +351,7 @@ def evaluated_by_group(tmp_path_factory) -> dict:
     data = _write_splits(root)
     cfg = _config(root, data)
     cfg["coverage_by_group"] = True
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     return {"out": Path(result["out_dir"]), "meta": result["meta"]}
 
 
@@ -409,7 +409,7 @@ def test_mondrian_variant_rows_and_fallback_table(tmp_path) -> None:
     cfg = _config(tmp_path, data)
     cfg["mondrian_by"] = "ship_group"
     cfg["mondrian_min_count"] = 3  # the synthetic calibration has 5 windows per vessel
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     out = Path(result["out_dir"])
     coverage = pd.read_csv(out / "coverage.csv")
     names = set(coverage["model"])
@@ -432,7 +432,7 @@ def test_aci_variant_rows_are_written(tmp_path) -> None:
     cfg = _config(tmp_path, data)
     cfg["aci"] = True
     cfg["aci_gamma"] = 0.01
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     coverage = pd.read_csv(Path(result["out_dir"]) / "coverage.csv")
     aci = coverage[coverage["model"].str.endswith("_aci")]
     assert set(aci["model"]) == {f"{m['name']}_aci" for m in BASELINE_MODELS}
@@ -496,7 +496,7 @@ def evaluated_density(tmp_path_factory) -> dict:
     cfg = _config(root, data)
     cfg["density_breakdown"] = True
     cfg["coverage_by_group"] = True
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     return {"out": Path(result["out_dir"]), "meta": result["meta"]}
 
 
@@ -530,7 +530,7 @@ def test_density_join_raises_when_rows_are_reordered(tmp_path) -> None:
     cfg = _config(tmp_path, data)
     cfg["density_breakdown"] = True
     with pytest.raises(ValueError, match="row for row"):
-        run.evaluate(cfg)
+        run.evaluate(cfg, allow_dirty=True)
 
 
 def test_density_join_raises_when_row_counts_differ(tmp_path) -> None:
@@ -589,11 +589,11 @@ def evaluated_flags(tmp_path_factory) -> dict:
     root = tmp_path_factory.mktemp("eval_flags")
     data = _write_splits(root)
     flagged = _flag_test_split(data)
-    base = run.evaluate(_config(root, data))
+    base = run.evaluate(_config(root, data), allow_dirty=True)
     cfg = _config(root, data)
     cfg["out_dir"] = str(root / "out_flags")
     cfg["flag_variants"] = True
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     return {
         "base": Path(base["out_dir"]),
         "out": Path(result["out_dir"]),
@@ -676,7 +676,7 @@ def evaluated_robust(tmp_path_factory) -> dict:
     flagged = _flag_test_split(data)
     cfg = _config(root, data)
     cfg["robust_summary"] = True
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     return {"out": Path(result["out_dir"]), "flagged": flagged}
 
 
@@ -769,7 +769,7 @@ def evaluated_skill(tmp_path_factory) -> dict:
     cfg = _config(root, data)
     cfg["density_breakdown"] = True
     cfg["skill_vs"] = "cv"
-    result = run.evaluate(cfg)
+    result = run.evaluate(cfg, allow_dirty=True)
     return {"out": Path(result["out_dir"]), "meta": result["meta"]}
 
 
