@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,7 +55,14 @@ from aistraj.eval.point import (
     select_candidate,
     top_mode_point,
 )
-from aistraj.eval.run import _run_history_min, data_hash, load_split, subsample
+from aistraj.eval.run import (
+    DirtyTreeError,
+    _run_history_min,
+    data_hash,
+    load_split,
+    require_clean_tree,
+    subsample,
+)
 from aistraj.train.data import WindowDataset
 from aistraj.train.loop import load_model
 from aistraj.train.predict import iter_mixtures
@@ -89,26 +95,6 @@ def resolve_data_dir(path: Path) -> Path:
     if (path / "main" / "calib.npz").exists():
         return path / "main"
     raise FileNotFoundError(f"no calib.npz in {path} or {path / 'main'}")
-
-
-def git_state() -> tuple[str, bool]:
-    """HEAD sha and whether tracked files differ from HEAD (untracked files are ignored)."""
-    try:
-        head = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
-        ).stdout.strip()
-        dirty = bool(
-            subprocess.run(
-                ["git", "status", "--porcelain", "--untracked-files=no"],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-        )
-        return head, dirty
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown", True
 
 
 def ade_and_horizons(err: np.ndarray) -> dict[str, np.ndarray]:
@@ -241,7 +227,17 @@ def main(argv: list[str] | None = None) -> None:
         help="smoke runs only: subsample calib and test. Recorded in meta.json.",
     )
     parser.add_argument("--n-boot", type=int, default=N_BOOT)
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="write meta.json even if the git tree has uncommitted changes (git_dirty: true)",
+    )
     args = parser.parse_args(argv)
+
+    try:
+        start_sha, _ = require_clean_tree(args.allow_dirty, watch_dir=_resolve(args.out))
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
 
     torch.set_num_threads(args.threads)
     t_start = time.perf_counter()
@@ -509,13 +505,30 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("the mean variant does not reproduce the existing ensemble test medians")
 
     # ---------------------------------------------------------------------------- meta
-    head, dirty = git_state()
+    # Only the files this run writes are excluded from the dirty check. HEAD must still be the
+    # commit the run started from.
+    own_outputs = [
+        out / name
+        for name in (
+            "grid_calib.csv",
+            "summary_test.csv",
+            "paired_test.csv",
+            "by_manoeuvre_test.csv",
+            "meta.json",
+        )
+    ]
+    try:
+        commit, dirty = require_clean_tree(
+            args.allow_dirty, exclude=own_outputs, expected_sha=start_sha
+        )
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
     hd_it = pts_cal["_hd_iters"]
     geo_it = pts_cal["_geo_iters"]
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
-        "git_commit": head,
-        "git_dirty_tracked_files": dirty,
+        "git_commit": commit,
+        "git_dirty": dirty,
         "data_dir": str(data_dir),
         "data_hash": data_hash(data_dir),
         "runs": runs,
