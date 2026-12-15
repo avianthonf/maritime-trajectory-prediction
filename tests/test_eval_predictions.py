@@ -100,6 +100,66 @@ def test_mismatched_split_raises(splits, stored) -> None:
         run.predict_model(_entry(stored), dropped)
 
 
+def _write_split_files(directory: Path, data: Path, config_hash: str = "abc") -> Path:
+    """A run directory with one predictions_<split>.npz per split, as modal_predict writes them.
+
+    The arrays are cut from the single-file layout, so both layouts hold the same numbers.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    single = dict(np.load(_write_predictions(directory / "_single.npz", data)))
+    (directory / "_single.npz").unlink()
+    for split in ("calib", "test"):
+        part = {
+            k: v for k, v in single.items() if k.startswith((f"{split}_", f"ms_per_window_{split}"))
+        }
+        part["n_samples"] = single["n_samples"]
+        part["config_hash"] = np.asarray(config_hash)
+        np.savez_compressed(directory / f"predictions_{split}.npz", **part)
+    # A benchmark file with 64 windows must be ignored, not read as the test split.
+    bench = {k: v[:64] if k.startswith("test_") and v.ndim else v for k, v in single.items()}
+    bench["test_n"] = np.int64(64)
+    np.savez_compressed(directory / "predictions_test_limit64.npz", **bench)
+    return directory
+
+
+def test_run_directory_entry_matches_the_single_file(splits, stored, tmp_path) -> None:
+    directory = _write_split_files(tmp_path / "run", splits)
+    for split_name in ("calib", "test"):
+        arrays = run.load_split(splits / f"{split_name}.npz")
+        from_file, _ = run.predict_model(_entry(stored), arrays)
+        from_dir, _ = run.predict_model(_entry(directory), arrays)
+        np.testing.assert_array_equal(from_dir.mu, from_file.mu)
+        np.testing.assert_array_equal(from_dir.cov, from_file.cov)
+
+
+def test_run_directory_ignores_benchmark_files(splits, tmp_path) -> None:
+    directory = _write_split_files(tmp_path / "run", splits)
+    files = [p.name for p in run.prediction_files(directory)]
+    assert files == ["predictions_calib.npz", "predictions_test.npz"]
+
+
+def test_empty_run_directory_is_refused(tmp_path) -> None:
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError, match="predictions_<split>.npz"):
+        run.prediction_files(empty)
+
+
+def test_split_files_from_different_models_are_refused(splits, tmp_path) -> None:
+    directory = tmp_path / "mixed"
+    _write_split_files(directory, splits, config_hash="abc")
+    np.savez_compressed(
+        directory / "predictions_test.npz",
+        **{
+            **dict(np.load(directory / "predictions_test.npz")),
+            "config_hash": np.asarray("other"),
+        },
+    )
+    test = run.load_split(splits / "test.npz")
+    with pytest.raises(ValueError, match="different models"):
+        run.predict_model(_entry(directory), test)
+
+
 def test_y_sha1_is_sha1_of_float32_bytes(splits) -> None:
     Y = run.load_split(splits / "test.npz")["Y"]
     expected = hashlib.sha1(np.ascontiguousarray(Y, dtype=np.float32).tobytes()).hexdigest()

@@ -142,7 +142,10 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
                 raise ValueError(f"{name}: ensemble entries need at least two run_dirs")
         elif kind == "predictions":
             if not entry.get("path"):
-                raise ValueError(f"{name}: predictions entries need path (a predictions.npz)")
+                raise ValueError(
+                    f"{name}: predictions entries need path (a predictions.npz, or a run "
+                    "directory with predictions_<split>.npz files)"
+                )
         else:
             raise ValueError(f"{name}: kind must be 'baseline', 'run', 'ensemble' or 'predictions'")
         if int(entry.get("mc_samples", 0)) < 0:
@@ -590,7 +593,10 @@ def combine_ensemble(preds: list[Prediction]) -> Prediction:
 
 PREDICTION_SPLIT_SUFFIX = "_y_sha1"
 BESTOFN_VARIANTS = ("best_step", "best_traj")  # oracle best-of-N errors, see bestofn_rows
-_STORE_CACHE: dict[tuple[str, int, int], dict[str, np.ndarray]] = {}
+# One file per split, as scripts/modal_predict.py writes them. Benchmark files (_limitN) do not
+# match, so they are never read as predictions of the full split.
+PREDICTIONS_SPLIT_FILE_RE = re.compile(r"predictions_(calib|test)\.npz")
+_STORE_CACHE: dict[tuple[str, tuple[tuple[str, int, int], ...]], dict[str, np.ndarray]] = {}
 
 
 def y_sha1(Y) -> str:
@@ -598,14 +604,39 @@ def y_sha1(Y) -> str:
     return hashlib.sha1(np.ascontiguousarray(Y, dtype=np.float32).tobytes()).hexdigest()
 
 
+def prediction_files(path: Path) -> list[Path]:
+    """The files behind a predictions entry.
+
+    ``path`` is either one predictions.npz that holds every split, or a run directory that holds
+    ``predictions_<split>.npz`` per split. The directory's split files are read in name order.
+    """
+    if not path.is_dir():
+        return [path]
+    files = sorted(p for p in path.iterdir() if PREDICTIONS_SPLIT_FILE_RE.fullmatch(p.name))
+    if not files:
+        raise FileNotFoundError(f"no predictions_<split>.npz files in {path}")
+    return files
+
+
 def _load_store(path: Path) -> dict[str, np.ndarray]:
-    """Every array of a predictions.npz, read once per file (keyed by path, mtime and size)."""
-    stat = path.stat()
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    """Every array of a predictions entry, read once per set of files (keyed by path and stats).
+
+    Split files from one run carry the same ``config_hash``. Files that disagree are refused,
+    because their splits would then come from different models.
+    """
+    files = prediction_files(path)
+    stats = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    key = (str(path), stats)
     if key not in _STORE_CACHE:
-        with np.load(path, allow_pickle=False) as npz:
-            _STORE_CACHE.clear()  # one file at a time keeps the memory bounded
-            _STORE_CACHE[key] = {k: npz[k] for k in npz.files}
+        _STORE_CACHE.clear()  # one set of files at a time keeps the memory bounded
+        store: dict[str, np.ndarray] = {}
+        for f in files:
+            with np.load(f, allow_pickle=False) as npz:
+                for k in npz.files:
+                    if k == "config_hash" and str(store.get(k, npz[k])) != str(npz[k]):
+                        raise ValueError(f"{path}: split files come from different models")
+                    store[k] = npz[k]
+        _STORE_CACHE[key] = store
     return _STORE_CACHE[key]
 
 

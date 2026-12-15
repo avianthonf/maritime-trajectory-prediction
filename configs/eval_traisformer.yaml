@@ -3,12 +3,13 @@
 # precomputed predictions, not a checkpoint, because autoregressive sampling (16 samples x 30
 # steps per window) is too slow on this CPU for 158k test windows.
 #
-# The predictions file is made on a Modal GPU, once, before this evaluation runs:
+# The predictions files are made on a Modal GPU, once, before this evaluation runs:
 #
 #   uv run modal run scripts/modal_predict.py --run-name v_traisformer_s0 \
 #       --data-subdir vessel_773ce47f2150 --splits calib,test --n-samples 16 --gpu T4 --timeout-min 60
 #
-# It writes runs/v_traisformer_s0/predictions.npz, which is git-ignored. Then:
+# It writes runs/v_traisformer_s0/predictions_calib.npz and predictions_test.npz, which are
+# git-ignored. A split that times out is finished by running the same command again. Then:
 #
 #   uv run python scripts/evaluate.py --config configs/eval_traisformer.yaml
 #
@@ -37,7 +38,7 @@ models:
     kind: ensemble
     run_dirs: [runs/v_gru_mdn_s0, runs/v_gru_mdn_s1, runs/v_gru_mdn_s2]
   # Precomputed by scripts/modal_predict.py (16 samples per window, mean point forecast).
-  - {name: traisformer, kind: predictions, path: runs/v_traisformer_s0/predictions.npz}
+  - {name: traisformer, kind: predictions, path: runs/v_traisformer_s0}
 
 levels: [0.5, 0.9]                       # fixed by summarize(); do not change
 coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
