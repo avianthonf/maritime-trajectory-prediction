@@ -567,7 +567,7 @@ def coverage_rows(
                 else np.nan
             )
             area = np.broadcast_to(areas[p], (N, T))[:, step]
-            unbounded = ~np.isfinite(area)
+            unbounded = np.isposinf(area)
             finite_area = area[~unbounded]
             rows.append(
                 {

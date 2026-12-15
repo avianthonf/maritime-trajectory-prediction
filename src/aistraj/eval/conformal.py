@@ -461,11 +461,17 @@ class AdaptiveRun:
         return dict(self._hits)
 
     def areas_km2(self, cov) -> dict[float, np.ndarray]:
-        """Per level, the region area in km^2, shape [N, T], from each window's threshold."""
+        """Per level, the region area in km^2, shape [N, T], from each window's threshold.
+
+        A threshold of -inf is an empty region (see ``_quantile_threshold``) and has area 0.
+        Without the clamp below, its squared radius is +inf, so an empty region would be
+        counted as unbounded. Only +inf is unbounded. Nonnegative thresholds are unchanged.
+        """
+        radii = {p: np.maximum(thr, 0.0) for p, thr in self.thresholds.items()}
         if self.score == "euclidean" or cov is None:
-            return {p: circle_area_km2(thr) for p, thr in self.thresholds.items()}
+            return {p: circle_area_km2(r) for p, r in radii.items()}
         cov_arr = _as_cov(cov)
-        return {p: region_area_km2(cov_arr, thr) for p, thr in self.thresholds.items()}
+        return {p: region_area_km2(cov_arr, r) for p, r in radii.items()}
 
 
 def _quantile_threshold(sorted_column: np.ndarray, n: int, level: float) -> float:

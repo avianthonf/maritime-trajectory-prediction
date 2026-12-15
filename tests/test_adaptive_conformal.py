@@ -244,8 +244,10 @@ def test_coverage_rows_use_finite_area_and_report_the_true_inf_share() -> None:
         row = by_horizon[horizon]
         assert row["inf_share"] == pytest.approx(float(np.isposinf(thr).mean()), abs=0.0)
         assert np.isfinite(row["area_km2"])
-        finite = np.isfinite(thr)
-        assert row["area_km2"] == pytest.approx(float(circle_area_km2(thr[finite]).mean()))
+        # Bounded means not +inf. An empty region (-inf) is bounded and has area 0.
+        bounded = ~np.isposinf(thr)
+        expected = circle_area_km2(np.maximum(thr[bounded], 0.0)).mean()
+        assert row["area_km2"] == pytest.approx(float(expected))
         # The median is over all windows: inf only when more than half are unbounded.
         if row["inf_share"] > 0.5:
             assert row["area_km2_median"] == np.inf
@@ -284,3 +286,84 @@ def test_all_unbounded_regions_give_nan_area_not_inf() -> None:
         assert math.isnan(row["area_km2"])
         assert row["area_km2_median"] == math.inf
         assert row["inf_share"] == 1.0
+
+
+def _empty_run(N: int, steps: int, thr_value: float) -> AdaptiveRun:
+    return AdaptiveRun(
+        score="euclidean",
+        thresholds={0.9: np.full((N, steps), thr_value)},
+        hits_={0.9: np.zeros((N, steps), dtype=bool)},
+    )
+
+
+def test_all_empty_regions_have_zero_area_and_no_unbounded_share() -> None:
+    # A threshold of -inf is an empty region (alpha_t >= 1), not an unbounded one.
+    N, steps = 10, 30
+    Y = np.zeros((N, steps, 2))
+    rows = eval_run.coverage_rows(
+        "all_empty",
+        Prediction(mu=np.zeros_like(Y), cov=None),
+        {"Y": Y},
+        _empty_run(N, steps, -math.inf),
+        (0.9,),
+    )
+    assert len(rows) == 3
+    for row in rows:
+        assert row["inf_share"] == 0.0
+        assert row["area_km2"] == 0.0
+        assert row["area_km2_median"] == 0.0
+
+
+def test_half_empty_half_finite_regions_average_with_zeros_included() -> None:
+    N, steps = 20, 30
+    Y = np.zeros((N, steps, 2))
+    thr = np.full((N, steps), 10.0)
+    thr[: N // 2] = -math.inf
+    run = AdaptiveRun(
+        score="euclidean",
+        thresholds={0.9: thr},
+        hits_={0.9: np.zeros((N, steps), dtype=bool)},
+    )
+    rows = eval_run.coverage_rows(
+        "half_empty", Prediction(mu=np.zeros_like(Y), cov=None), {"Y": Y}, run, (0.9,)
+    )
+    for row in rows:
+        assert row["inf_share"] == 0.0
+        # Ten windows have area 0 and ten have the circle of radius 10, so the mean is half.
+        assert row["area_km2"] == pytest.approx(0.5 * float(circle_area_km2(10.0)))
+        assert row["area_km2_median"] == pytest.approx(0.5 * float(circle_area_km2(10.0)))
+
+
+def test_empty_regions_have_zero_area_for_mahalanobis_scores() -> None:
+    N, steps = 6, T
+    cov = _cov(N, steps)
+    run = AdaptiveRun(
+        score="mahalanobis",
+        thresholds={0.9: np.full((N, steps), -math.inf)},
+        hits_={0.9: np.zeros((N, steps), dtype=bool)},
+    )
+    areas = run.areas_km2(cov)[0.9]
+    assert areas.shape == (N, steps)
+    assert (areas == 0.0).all()
+
+
+def test_empty_region_is_never_a_hit_in_a_real_stream() -> None:
+    # Every window is inside (norm 0). With gamma 5 the hits push alpha past 1 after a few
+    # windows, so the thresholds become -inf. A nonnegative score is never <= -inf.
+    n_windows, steps = 60, 30
+    rng = np.random.default_rng(7)
+    Y_cal = _draw(rng, 200, 1.0, steps=steps)
+    Y_t = np.zeros((n_windows, steps, 2))
+    run = (
+        AdaptiveConformal(levels=(0.9,), gamma=5.0)
+        .fit(np.zeros_like(Y_cal), None, Y_cal)
+        .run(np.zeros_like(Y_t), None, Y_t, times=_minute_times(n_windows))
+    )
+    thr = run.thresholds[0.9]
+    neg = np.isneginf(thr)
+    assert neg.any(), "the hit streak should drive alpha to 1 or above"
+    hits = run.hits(np.zeros_like(Y_t), None, Y_t)[0.9]
+    assert not hits[neg].any()
+    areas = run.areas_km2(None)[0.9]
+    assert (areas[neg] == 0.0).all()
+    np.testing.assert_array_equal(np.isposinf(areas), np.isposinf(thr))
