@@ -327,7 +327,130 @@ def test_validate_n_samples_bounds() -> None:
             mp.validate_n_samples(bad)
 
 
-def test_output_path_is_under_the_run_directory() -> None:
-    assert mp.output_path("v_traisformer_s0") == "/runs/v_traisformer_s0/predictions.npz"
+def test_output_path_is_one_file_per_split_under_the_run_directory() -> None:
+    assert mp.output_path("v_traisformer_s0", "calib") == (
+        "/runs/v_traisformer_s0/predictions_calib.npz"
+    )
+    assert mp.output_path("v_traisformer_s0", "test", limit=512) == (
+        "/runs/v_traisformer_s0/predictions_test_limit512.npz"
+    )
     with pytest.raises(ValueError):
-        mp.output_path("../escape")
+        mp.output_path("../escape", "test")
+
+
+def test_part_and_split_file_names_keep_the_limit_apart() -> None:
+    assert mp.part_file_name("test", 3) == "predictions_test.part003.npz"
+    assert mp.part_file_name("test", 3, limit=64) == "predictions_test_limit64.part003.npz"
+    assert mp.split_file_name("calib") == "predictions_calib.npz"
+
+
+def test_plan_chunks_covers_every_window_once() -> None:
+    assert mp.plan_chunks(10, chunk=4) == [(0, 4), (4, 8), (8, 10)]
+    assert mp.plan_chunks(8, chunk=4) == [(0, 4), (4, 8)]
+    assert mp.plan_chunks(0, chunk=4) == []
+    assert mp.CHUNK_WINDOWS == 16384
+    with pytest.raises(ValueError):
+        mp.plan_chunks(5, chunk=0)
+
+
+def test_done_parts_ignore_other_splits_limits_and_temporary_files() -> None:
+    names = [
+        "predictions_test.part000.npz",
+        "predictions_test.part002.npz",
+        "predictions_test.part001.tmp.npz",  # a write that never finished
+        "predictions_test_limit64.part000.npz",  # the benchmark's parts
+        "predictions_calib.part000.npz",
+        "predictions_test.npz",
+    ]
+    assert mp.done_part_indices(names, "test") == {0, 2}
+    assert mp.done_part_indices(names, "test", limit=64) == {0}
+    assert mp.pending_part_indices(4, {0, 2}) == [1, 3]
+    assert not mp.is_split_complete(3, {0, 2})
+    assert mp.is_split_complete(3, {0, 1, 2})
+
+
+def test_slice_arrays_cuts_window_arrays_and_keeps_the_rest() -> None:
+    arrays = {
+        "Y": np.arange(10 * 3 * 2, dtype=np.float32).reshape(10, 3, 2),
+        "mmsi": np.arange(10),
+        "period": np.asarray(7),
+    }
+    part = mp.slice_arrays(arrays, 4, 8, n_total=10)
+    np.testing.assert_array_equal(part["Y"], arrays["Y"][4:8])
+    np.testing.assert_array_equal(part["mmsi"], np.arange(4, 8))
+    assert int(part["period"]) == 7
+
+
+def _part(n: int, ms: float, *, n_samples: int = 16, config_hash: str = "abc") -> dict:
+    rng = np.random.default_rng(n)
+    return {
+        "mu": rng.normal(size=(n, 30, 2)).astype(np.float32),
+        "cov": np.ones((n, 30, 2, 2), dtype=np.float32),
+        "best_step_err": np.ones((n, 30), dtype=np.float32),
+        "best_traj_err": np.full((n, 30), 2.0, dtype=np.float32),
+        "n": np.int64(n),
+        "ms_per_window": np.float64(ms),
+        "n_samples": np.int64(n_samples),
+        "config_hash": np.asarray(config_hash),
+    }
+
+
+def test_merge_parts_concatenates_and_weights_the_timing_by_windows() -> None:
+    parts = [_part(3, 10.0), _part(1, 2.0)]
+    merged = mp.merge_parts(parts, "test", "sha", n_samples=16, config_hash="abc")
+    assert set(mp.output_keys("test")) <= set(merged)
+    assert merged["test_mu"].shape == (4, 30, 2)
+    np.testing.assert_array_equal(merged["test_mu"][3:], parts[1]["mu"])
+    assert int(merged["test_n"]) == 4
+    assert str(merged["test_y_sha1"]) == "sha"
+    assert float(merged["ms_per_window_test"]) == pytest.approx((3 * 10.0 + 1 * 2.0) / 4)
+    assert int(merged["n_samples"]) == 16 and str(merged["config_hash"]) == "abc"
+
+
+def test_merge_parts_refuses_parts_from_another_model() -> None:
+    with pytest.raises(ValueError, match="another model"):
+        mp.merge_parts(
+            [_part(2, 1.0), _part(2, 1.0, config_hash="other")],
+            "test",
+            "sha",
+            n_samples=16,
+            config_hash="abc",
+        )
+    with pytest.raises(ValueError, match="another model"):
+        mp.merge_parts([_part(2, 1.0, n_samples=8)], "test", "sha", 16, "abc")
+
+
+def test_stop_margin_leaves_three_minutes_before_the_timeout() -> None:
+    assert mp.stop_after_seconds(60) == 57 * 60
+    assert mp.STOP_MARGIN_MIN == 3
+    with pytest.raises(ValueError):
+        mp.stop_after_seconds(3)
+
+
+@pytest.mark.parametrize("limit", [-1, True, 1.5])
+def test_validate_limit_refuses_bad_values(limit) -> None:
+    with pytest.raises(ValueError):
+        mp.validate_limit(limit)
+    assert mp.validate_limit(0) == 0 and mp.validate_limit(512) == 512
+
+
+LEDGER_WITH_PENDING = """# Modal cost ledger
+
+| Date | Run | GPU | Timeout | Estimate ($) | Actual ($) | Running total ($) | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-14 | Smoke | T4 ($0.59/h) | 2 min | 0.02 | <0.01 | 0.35 | x |
+| 2026-12-15 | Seed 0 | T4 ($0.59/h) | 240 min | 2.36 | (pending) | 0.35 | y |
+| 2026-12-15 | Predict | T4 ($0.59/h) | 60 min | 0.59 | (pending) | 0.35 | z |
+| 2026-12-15 | Done | T4 ($0.59/h) | 10 min | 0.10 | 0.05 | 0.40 | w |
+"""
+
+
+def test_pending_rows_are_held_back_from_the_remaining_budget() -> None:
+    assert mp.spent_usd(LEDGER_WITH_PENDING) == pytest.approx(0.40)
+    assert mp.pending_estimate_usd(LEDGER_WITH_PENDING) == pytest.approx(2.36 + 0.59)
+    assert mp.remaining_budget_usd(LEDGER_WITH_PENDING) == pytest.approx(25.0 - 0.40 - 2.95)
+
+
+def test_ledger_without_pending_rows_is_unchanged() -> None:
+    assert mp.pending_estimate_usd(LEDGER_SAMPLE) == pytest.approx(0.0)
+    assert mp.remaining_budget_usd(LEDGER_SAMPLE) == pytest.approx(25.0 - 0.35)
