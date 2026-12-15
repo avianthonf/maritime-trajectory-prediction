@@ -653,6 +653,39 @@ The following items are not in the listed results files, and are left as placeho
 
 One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 
+## 10.4 Split integrity and leakage
+
+The split is vessel-disjoint at the MMSI level (Section 4.5). An audit of build `773ce47f2150`
+(`docs/eda/03-split-integrity-leakage.md`) found three partial leaks. `scripts/split_sensitivity.py`
+measures each one on the frozen build and writes `reports/results/split_sensitivity/` (ADR 0045).
+No dataset was rebuilt and no deep model was re-run.
+
+- **IMO twins.** Two test MMSIs (255805937 and 314843000) share an IMO with a train or calibration
+  MMSI. They account for 371 test windows (0.23%). Without them the median error of CV, GRU and the
+  ensemble changes by +0.1 to +0.7 m, depending on the horizon (`imo_twins.csv`).
+- **Shared routes.** On the brief's definition, 68.0% of test windows have a train window within
+  1 km whose 30-minute future track is within 300 m RMS. That definition conditions on the realised
+  future. On the history track, which uses only the past, 67.0% of windows share a route. At
+  30 minutes the GRU/CV mean-error ratio is 0.813 with a shared future route and 0.911 without. On
+  the history track it is 0.847 with a shared route and 0.871 without, and 0.858 over all windows
+  (`shared_routes.csv`). The history-track gap is the one to quote.
+- **Causal anchor.** The pipeline anchor uses the next raw fix. A causal anchor, the last cleaned
+  fix at or before t0 dead-reckoned to t0, moves the CV median by +3.2, +6.1 and +9.1 m at 10, 20
+  and 30 minutes (157,723 windows; 201 windows whose fix has no course are excluded from both
+  anchors). Stay-still moves by under 0.3 m. The deep models were not re-scored, so their shift is
+  not measured. Absolute errors in this report are optimistic by about these amounts. The audit
+  estimated +7 to +11 m using the previous fix position without extrapolation. The sensitivity uses
+  the extrapolated anchor, so the two figures differ (`causal_anchor_baselines.csv`).
+
+**Disclosure.** The vessel-only split (commits `cced91c` and `c44b09e`, dated 14 December) was
+adopted after the main test tables of the earlier `vessel_date` build were committed (`c34974a`,
+13 December). ADR 0026 gives a data-volume reason, and nothing links the change to any metric, but
+test numbers existed when it was made. The test split shares all 28 calendar days with the training
+split (checked from the window timestamps), so there is no test of later dates. The processed build
+records git commit `b9456bb`. The evaluation metadata (`runs/eval_vessel_v5/meta.json` and
+`reports/results/meta.json`) records `425e32e`, while Section 12 cites `5c69c97`. These two commits
+were not reconciled, so the exact code behind the evaluation is not confirmed.
+
 # 11. Syllabus mapping
 
 The module titles below follow the brief. The course syllabus text is not in the repository.
@@ -697,6 +730,9 @@ uv run python scripts/evaluate.py --config configs/eval_vessel_v5.yaml
 uv run python scripts/evaluate.py --config configs/eval_vessel_v5_seeds.yaml
 uv run python scripts/evaluate.py --config configs/eval_ablations_v2.yaml
 uv run python scripts/ablation_paired.py --eval-dir reports/results/ablations_v2
+
+# Split-integrity sensitivities (Section 10.4, ADR 0045; needs the daily cleaned fixes)
+uv run python scripts/split_sensitivity.py --daily-dir data/interim/daily
 uv run python scripts/hybrid_gate.py --data-dir data/processed/773ce47f2150/main \
     --runs runs/v_gru_mdn_s0 runs/v_gru_mdn_s1 runs/v_gru_mdn_s2
 
