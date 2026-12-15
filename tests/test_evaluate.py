@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,10 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def _load_script(name: str):
+    # Scripts that import a sibling script (make_results_md -> make_report_tables) need scripts/
+    # on the path, as they have when run from the command line.
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
