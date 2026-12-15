@@ -518,15 +518,27 @@ def selection_rows(
     return rows
 
 
-def candidate_test_rows(
+PAST_TURN_METHODS = ("M0_global", "M1_turn_tertiles", "M5M1_mdn_turn_tertiles")
+
+
+def past_turn_names(edges) -> list[str]:
+    """Readable names of the three past-turn bins, from the degree edges, e.g. "<1.1 deg"."""
+    e = [float(x) for x in edges]
+    if len(e) != 2:
+        raise ValueError("the past-turn names are written for the three tertile bins")
+    return [f"<{e[0]:.1f} deg", f"{e[0]:.1f}-{e[1]:.1f} deg", f">={e[1]:.1f} deg"]
+
+
+def _group_rows(
     name: str,
     hits: dict[float, np.ndarray],
     areas: dict[float, np.ndarray],
-    man: np.ndarray,
     mmsi: np.ndarray,
+    groups: dict[str, tuple[str, np.ndarray]],
 ) -> list[dict[str, Any]]:
+    """One row per (group, level, horizon). ``groups`` maps a group name to (group_kind, mask)."""
     rows = []
-    for group, gm in _masks(man).items():
+    for group, (kind, gm) in groups.items():
         idx = np.flatnonzero(gm)
         for level in LEVELS:
             for j, horizon in enumerate(HORIZONS):
@@ -540,6 +552,7 @@ def candidate_test_rows(
                         "level": level,
                         "horizon": horizon,
                         "group": group,
+                        "group_kind": kind,
                         "n_windows": int(idx.size),
                         "n_vessels": int(np.unique(mmsi[idx]).size),
                         "coverage": cov,
@@ -551,6 +564,34 @@ def candidate_test_rows(
                     }
                 )
     return rows
+
+
+def candidate_test_rows(
+    name: str,
+    hits: dict[float, np.ndarray],
+    areas: dict[float, np.ndarray],
+    man: np.ndarray,
+    mmsi: np.ndarray,
+) -> list[dict[str, Any]]:
+    """Overall and manoeuvre-group rows. The overall rows have group_kind "overall"."""
+    groups = {}
+    for group, gm in _masks(man).items():
+        kind = "overall" if group == "overall" else GROUP_KIND
+        groups[group] = (kind, gm)
+    return _group_rows(name, hits, areas, mmsi, groups)
+
+
+def past_turn_test_rows(
+    name: str,
+    hits: dict[float, np.ndarray],
+    areas: dict[float, np.ndarray],
+    labels: np.ndarray,
+    mmsi: np.ndarray,
+    names: list[str],
+) -> list[dict[str, Any]]:
+    """Rows per past-turn bin (group_kind "past_turn"). ``labels`` holds turn0..turn2 per window."""
+    groups = {names[k]: ("past_turn", labels == f"turn{k}") for k in range(len(names))}
+    return _group_rows(name, hits, areas, mmsi, groups)
 
 
 def _rule_entries(
@@ -657,7 +698,9 @@ def reference_check(test_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """M0 on test against the reference table: rows model=ensemble, group_kind=manoeuvre."""
     ref = pd.read_csv(REPO_ROOT / REFERENCE_CSV)
     ref = ref[(ref["model"] == "ensemble") & (ref["group_kind"] == GROUP_KIND)]
-    ours = pd.DataFrame([r for r in test_rows if r["method"] == "M0_global"])
+    ours = pd.DataFrame(
+        [r for r in test_rows if r["method"] == "M0_global" and r["group_kind"] == GROUP_KIND]
+    )
     merged = ours.merge(ref, on=["level", "horizon", "group"], suffixes=("", "_ref"))
     merged = merged[merged["group"].isin(["manoeuvring", "straight"])]
     diffs = np.abs(merged["coverage"].to_numpy() - merged["coverage_ref"].to_numpy())
@@ -766,11 +809,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     test_names = list(dict.fromkeys(test_names))
     all_idx_c = np.arange(len(cal.Y))
     all_idx_t = np.arange(len(ev_t.Y))
+    # Past-turn bins: edges from the full calibration set, as M1 uses at test.
+    turn_edges = tertile_edges(cal.feat10)
+    turn_names = past_turn_names(turn_edges)
+    turn_labels_t = past_turn_labels(ev_t.feat10, turn_edges)
     test_rows: list[dict[str, Any]] = []
     for name in test_names:
         spec = specs[name]
         hits, areas, _ = run_candidate(spec, cal, all_idx_c, ev_t, all_idx_t)
         test_rows += candidate_test_rows(name, hits, areas, ev_t.man, ev_t.mmsi)
+        if name in PAST_TURN_METHODS:
+            test_rows += past_turn_test_rows(
+                name, hits, areas, turn_labels_t, ev_t.mmsi, turn_names
+            )
+    turn_share = {
+        turn_names[k]: {
+            "n_windows": int((turn_labels_t == f"turn{k}").sum()),
+            "manoeuvring_share": float(
+                (ev_t.man[turn_labels_t == f"turn{k}"] == "manoeuvring").mean()
+            ),
+        }
+        for k in range(len(turn_names))
+    }
 
     check = reference_check(test_rows)
     if not check["passed"]:
@@ -897,6 +957,18 @@ def main(argv: Sequence[str] | None = None) -> None:
                 "edges_deg_full_calib": fitted_edges.get(name),
             }
             for name in test_names
+        },
+        "past_turn_bins": {
+            "feature": "past_course_change_deg, k = 10, degrees",
+            "edges_deg": [float(e) for e in turn_edges],
+            "edges_source": "full calibration tertiles (the edges M1 uses at test)",
+            "names": turn_names,
+            "methods": [m for m in PAST_TURN_METHODS if m in test_names],
+            "test_bins": turn_share,
+            "note": (
+                "Rows with group_kind past_turn are test coverage per bin, added in round 3 after "
+                "the round-2 test read. No selection uses them."
+            ),
         },
         "reference_check": check,
         "m3_s0_equals_m0_heldout": bool(m3_zero_matches),
