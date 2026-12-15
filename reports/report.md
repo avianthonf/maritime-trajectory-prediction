@@ -12,7 +12,7 @@ Vessel positions 10, 20 and 30 minutes ahead are predicted from 30 minutes of AI
 
 The ensemble of three GRU+MDN seeds has the lowest mean error: 306 m at +10 minutes, 900 m at +20 and 1,648 m at +30. CV has 347, 1,048 and 1,963 m. Every deep model has a lower mean than CV at every horizon, and the paired vessel-bootstrap intervals of the difference exclude zero. Over all windows the ensemble's median is 8.7 m above CV's at +10 minutes, with a vessel interval from +6.0 to +12.5 m. At +20 and +30 minutes the median difference has an interval that includes zero. On straight segments the ensemble's median is 8, 25 and 42 m above CV's at +10, +20 and +30 minutes, and each interval excludes zero. A past-only turn gate that routes straight tracks to CV does not close the gap (ADR 0035). Taking the geometric median of the same pooled mixture as the point forecast does close the median gap to CV at +10, +20 and +30 minutes, with paired intervals that exclude zero. Its mean is lower than the ensemble mean at +10 and +20 minutes, and not significantly different at +30 (ADR 0036, Section 9.2). The median difference averaged over the horizon (ADE) is not significant.
 
-Split conformal 90% regions of the deep models cover 89.5 to 90.8% of the test windows. On manoeuvring windows, labelled by the future track, the ensemble's 90% region covers 75% of windows at +30 minutes, against 97% on straight windows. With the past-only label (ADR 0045) the same region covers 89% of manoeuvring windows at +30 minutes (vessel interval 86.6 to 90.6%), and 90% of straight windows. Huber loss gives the lowest error of the loss choices tested, at every horizon. The seed-to-seed standard deviations of the mean error are 0.5 to 11 m.
+Split conformal 90% regions of the deep models cover 89.5 to 90.8% of the test windows. On manoeuvring windows, labelled by the future track, the ensemble's 90% region covers 75% of windows at +30 minutes, against 97% on straight windows. With the past-only label (ADR 0046) the same region covers 89% of manoeuvring windows at +30 minutes (vessel interval 86.6 to 90.6%), and 90% of straight windows. Huber loss gives the lowest error of the loss choices tested, at every horizon. The seed-to-seed standard deviations of the mean error are 0.5 to 11 m.
 
 # 2. Introduction
 
@@ -203,7 +203,7 @@ Per horizon (+10, +20 and +30 minutes), as set in `docs/decisions/0013-metrics-a
 - Negative log-likelihood, and the energy score. The energy score uses 25 samples for every model, so every model gets the same estimator. The pairwise estimator is O(M²), and 25 samples keep the cost bounded (`configs/eval_vessel_v5.yaml`).
 - Inference time in ms per sample.
 
-Breakdowns. Ship-type group (seven groups). Speed band in knots (1 to 5, 5 to 10, 10 to 15, and 15 and above). Manoeuvre, with two labels. The past-only label (ADR 0045) is the one to read. A window is "slow" when the median history SOG over the 30 minutes is below 3 kn. Otherwise it is "manoeuvring" when the course change between the first and last 5 history fixes is above 20°, and "straight" if not. It uses only the history. The future-track label of ADR 0013 takes the angle between the first and last 1-minute segments of the target, and is above 20° for "manoeuvring". It selects on the outcome, and it labels 58 % of windows at anchor SOG below 3 kn as manoeuvring (GPS jitter), so it is kept only as an analysis label. Both are in `reports/results/manoeuvre_v2/breakdown_by_label.csv`. Traffic density: the number of other vessels within 5 km of the anchor, in three bins. Low is 0 to 2 vessels, medium is 3 to 9 and high is 10 or more (`docs/decisions/0030-traffic-density.md`).
+Breakdowns. Ship-type group (seven groups). Speed band in knots (1 to 5, 5 to 10, 10 to 15, and 15 and above). Manoeuvre, with two labels. The past-only label (ADR 0046) is the one to read. A window is "slow" when the median history SOG over the 30 minutes is below 3 kn. Otherwise it is "manoeuvring" when the course change between the first and last 5 history fixes is above 20°, and "straight" if not. It uses only the history. The future-track label of ADR 0013 takes the angle between the first and last 1-minute segments of the target, and is above 20° for "manoeuvring". It selects on the outcome, and it labels 58 % of windows at anchor SOG below 3 kn as manoeuvring (GPS jitter), so it is kept only as an analysis label. Both are in `reports/results/manoeuvre_v2/breakdown_by_label.csv`. Traffic density: the number of other vessels within 5 km of the anchor, in three bins. Low is 0 to 2 vessels, medium is 3 to 9 and high is 10 or more (`docs/decisions/0030-traffic-density.md`).
 
 Skill is 1 − error_model / error_CV, computed per window. Windows with a CV error under 1 m are dropped (`reports/results/skill.csv`; `reports/figures/README.md`).
 
@@ -379,7 +379,7 @@ Marginal coverage hides groups. The table below gives the 90% coverage of the en
 
 On manoeuvring windows the ensemble's 90% split region covers 79.5, 77.4 and 75.2% of windows at +10, +20 and +30 minutes. On straight windows the same region covers 94.9 to 97.3%. Mondrian by ship group does not change this. It groups by ship type and not by manoeuvre, and the manoeuvring coverage at +30 minutes is 74.7% (Mondrian) and 75.7% (ACI). The HSC group falls back to the global threshold, so its coverage is the same under the split and Mondrian methods (78.1% at +30 minutes). Mondrian raises the coverage of the high-density bin from 81.6 to 83.5% at +10 minutes, and from 83.5 to 84.2% at +30 minutes. This is a partial effect.
 
-With the past-only label (ADR 0045) the same split region covers 86.7, 88.5 and 88.9% of manoeuvring windows at +10, +20 and +30 minutes, with vessel intervals of 85.0 to 88.3, 86.4 to 90.2 and 86.6 to 90.6%. Straight windows are covered at 90.8, 90.6 and 89.9%. Most of the gap in the table above is the label. The future-track label puts into the manoeuvring group the windows whose own future turns make their errors large, and a region calibrated on all windows is not expected to cover a group selected that way. The past-only label does not select on the outcome, and it puts the manoeuvring coverage within 1.1 points of 90% at +30 minutes (`reports/results/manoeuvre_v2/coverage_by_label.csv`).
+With the past-only label (ADR 0046) the same split region covers 86.7, 88.5 and 88.9% of manoeuvring windows at +10, +20 and +30 minutes, with vessel intervals of 85.0 to 88.3, 86.4 to 90.2 and 86.6 to 90.6%. Straight windows are covered at 90.8, 90.6 and 89.9%. Most of the gap in the table above is the label. The future-track label puts into the manoeuvring group the windows whose own future turns make their errors large, and a region calibrated on all windows is not expected to cover a group selected that way. The past-only label does not select on the outcome, and it puts the manoeuvring coverage within 1.1 points of 90% at +30 minutes (`reports/results/manoeuvre_v2/coverage_by_label.csv`).
 
 **Conditional coverage study (VES-7).** We tested whether a region that uses only information available at forecast time can close the manoeuvring gap. Fifteen candidate regions in seven families were fitted on the calibration split only. The selection rule was written and committed before the first test read. Round 1 of the study (M0 to M4) picked M2b. Round 2 then added M5, M5M1, M6 and M6b after round 1's test result had been read, and the same rule picked M5M1, by a tie-break of about half a point. The table below compares that pick with the production region (M0) and with the learned difficulty normaliser (M6), on the test windows, at 90%. The study used the future-track label. No tested candidate reaches 90% on future-labelled manoeuvring windows at +30 minutes, and the pick is no better than M0 there. Production keeps M0. The reasons, including the override of the rule's pick, are in ADR 0038 (`docs/decisions/0038-conditional-coverage-manoeuvres.md`).
 
@@ -425,7 +425,7 @@ The report does not claim conditional coverage on manoeuvring windows under the 
 
 The breakdown tables from the earlier runs have no intervals (`docs/decisions/0013-metrics-and-significance.md`). The label comparison below has vessel-cluster intervals, and the segment table after it does not. Groups with few vessels are less reliable. The segment table uses the means and medians in `reports/results/breakdown_density.csv`, `breakdown_manoeuvre.csv`, `breakdown_speed_band.csv` and `breakdown_ship_group.csv`. The last column is from `reports/results/skill.csv`.
 
-The past-only label (ADR 0045) and the future-track label of ADR 0013 are compared below (`reports/results/manoeuvre_v2/breakdown_by_label.csv`, `scripts/manoeuvre_breakdown.py`). Differences are ensemble minus CV, in metres, with vessel-cluster 95 % intervals.
+The past-only label (ADR 0046) and the future-track label of ADR 0013 are compared below (`reports/results/manoeuvre_v2/breakdown_by_label.csv`, `scripts/manoeuvre_breakdown.py`). Differences are ensemble minus CV, in metres, with vessel-cluster 95 % intervals.
 
 | Label | Group | Windows | Vessels | Mean +30 m, CV / ensemble | Mean difference +30 m [CI] | Median +30 m, CV / ensemble | Median difference +30 m [CI] | Median difference +10 m [CI] | Ensemble better than CV, +30 min |
 |---|---|---:|---:|---|---|---|---|---|---:|
@@ -632,7 +632,7 @@ The validation selection and the test ranking differ. The TCN has the highest va
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
 
-The per-segment coverage gap is the larger issue under the future-track label. Manoeuvring windows, labelled that way, are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close that gap. The future label cannot be used at forecast time, because it is defined from the future track. Under the past-only label (ADR 0045), the production region covers 87 to 89% of past-manoeuvring windows, within about three points of nominal, and its +30 minute interval includes 90%. Section 7.3 reports a study of regions that use only the past, run under the future label (ADR 0038). None of its candidates brings future-labelled manoeuvring windows to 90%. A partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and the coverage of turning windows depends on how turning is defined.
+The per-segment coverage gap is the larger issue under the future-track label. Manoeuvring windows, labelled that way, are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close that gap. The future label cannot be used at forecast time, because it is defined from the future track. Under the past-only label (ADR 0046), the production region covers 87 to 89% of past-manoeuvring windows, within about three points of nominal, and its +30 minute interval includes 90%. Section 7.3 reports a study of regions that use only the past, run under the future label (ADR 0038). None of its candidates brings future-labelled manoeuvring windows to 90%. A partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and the coverage of turning windows depends on how turning is defined.
 
 ## 9.7 Scope and next steps
 
@@ -678,6 +678,51 @@ The following items are not in the listed results files, and are left as placeho
 
 One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 
+## 10.4 Split integrity and leakage
+
+The split is vessel-disjoint at the MMSI level (Section 4.5). An audit of build `773ce47f2150`
+(`docs/eda/03-split-integrity-leakage.md`) found three partial leaks. `scripts/split_sensitivity.py`
+measures each one on the frozen build and writes `reports/results/split_sensitivity/` (ADR 0045).
+No dataset was rebuilt and no deep model was re-run.
+
+- **IMO twins.** Two test MMSIs (255805937 and 314843000) share an IMO with a train, validation
+  (`val_es`) or calibration MMSI. "Valid IMO" here means non-placeholder only: no check digit is
+  tested. They account for 371 test windows (0.23%). Without them the median error of CV, GRU and
+  the ensemble changes by +0.1 to +0.7 m. Stay-still changes by -10.9 m at 30 minutes
+  (`imo_twins.csv`).
+- **Shared routes.** On the brief's definition, 68.0% of test windows have a train window within
+  1 km whose 30-minute future track is within 300 m RMS. That definition conditions on the realised
+  future. The match uses six track points, not all 30. With all 30 points the share is 68.9%, so
+  the six-point approximation moves it by about 0.9 points. On the history track, which uses only the
+  past (indices 0 to 28), 66.9% of windows share a route. At 30 minutes the GRU/CV mean-error ratio
+  is 0.813 with a shared future route and 0.911 without. On the history track it is 0.848 with a
+  shared route and 0.870 without, and 0.858 over all windows (`shared_routes.csv`). The
+  history-track gap is the one to quote.
+- **Causal anchor.** The pipeline anchor uses the next raw fix. A causal anchor, the last cleaned
+  fix at or before t0 dead-reckoned to t0, moves the CV median by +3.2, +6.1 and +9.1 m at 10, 20
+  and 30 minutes. Almost all of that comes from the course and speed at t0, not from the position:
+  the position alone moves it by +0.05, +0.09 and +0.63 m, and the course and speed alone by +3.08,
+  +5.86 and +8.66 m (`causal_anchor_baselines.csv`). Stay-still moves by under 0.3 m. The 201
+  windows (0.13%) excluded from every causal row are not a random subset. They come from 18 MMSIs,
+  every one has a causal fix with no course, and the pipeline SOG has a median of 0 kn (55% exactly 0
+  kn, 83% under 1 kn). Their CV 30-minute median is 129.6 m, against 739.2 m for the scored windows.
+  The deep models were not re-scored, so their shift is not measured. Absolute errors in this report
+  may be optimistic by roughly the CV amounts above. The audit estimated +7 to +11 m using the
+  previous fix's position and its course and speed, without extrapolation to t0. The sensitivity
+  extrapolates, so the two figures differ.
+
+**Disclosure.** The vessel-only split (commits `cced91c` and `c44b09e`, dated 14 December) was
+adopted after the main test tables of the earlier `vessel_date` build were committed (`c34974a`,
+13 December). ADR 0026 gives a data-volume reason, and nothing links the change to any metric, but
+test numbers existed when it was made. The test split shares all 28 calendar days with the training
+split (checked from the window timestamps), so there is no test of later dates. The processed build
+records git commit `b9456bb`. The evaluation metadata (`runs/eval_vessel_v5/meta.json` and
+`reports/results/meta.json`) records `425e32e`, the commit of the rerun `c33eaa0` ("rerun the v5
+evaluation at 425e32e"). Section 12 earlier cited `5c69c97`, the commit before that rerun. Between
+the two, the predict path is unchanged: `predict()` in `src/aistraj/train/predict.py` and the
+per-window error code in `src/aistraj/eval/run.py` are not modified. The changes add an unused
+`iter_mixtures` function, the `inf_share` coverage field and the point-forecast code.
+
 # 11. Syllabus mapping
 
 The module titles below follow the brief. The course syllabus text is not in the repository.
@@ -697,7 +742,7 @@ The module titles below follow the brief. The course syllabus text is not in the
 
 # 12. Reproducibility
 
-Run from the repository root. The data are git-ignored and are rebuilt from the scripts. The main evaluation was run at commit `5c69c97` on data hash `a59929d79a62` (`reports/results/meta.json`).
+Run from the repository root. The data are git-ignored and are rebuilt from the scripts. The main evaluation was run at commit `425e32e` (the rerun `c33eaa0`) on data hash `a59929d79a62` (`reports/results/meta.json`).
 
 ```bash
 uv sync                                    # install the locked environment
@@ -722,8 +767,12 @@ uv run python scripts/evaluate.py --config configs/eval_vessel_v5.yaml
 uv run python scripts/evaluate.py --config configs/eval_vessel_v5_seeds.yaml
 uv run python scripts/evaluate.py --config configs/eval_ablations_v2.yaml
 uv run python scripts/ablation_paired.py --eval-dir reports/results/ablations_v2
+
 uv run python scripts/hybrid_gate.py --data-dir data/processed/773ce47f2150/main \
     --runs runs/v_gru_mdn_s0 runs/v_gru_mdn_s1 runs/v_gru_mdn_s2
+
+# Split-integrity sensitivities (Section 10.4, ADR 0045; needs the daily cleaned fixes)
+uv run python scripts/split_sensitivity.py --daily-dir data/interim/daily
 
 # Results table (reads reports/results; see the check note below)
 uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md

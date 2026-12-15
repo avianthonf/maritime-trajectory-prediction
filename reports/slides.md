@@ -180,7 +180,7 @@ Every model's error rises from +10 to +20 to +30 min (sanity check 2). Paired di
 
 ## Breakdown: traffic density and manoeuvre
 
-Mean error at +30 min, in metres. The future-track label selects on the outcome, so it is an analysis only (ADR 0013). The past-only label (ADR 0045) is the one to read: straight, manoeuvring, and slow below 3 kn of history SOG.
+Mean error at +30 min, in metres. The future-track label selects on the outcome, so it is an analysis only (ADR 0013). The past-only label (ADR 0046) is the one to read: straight, manoeuvring, and slow below 3 kn of history SOG.
 
 | Segment | Windows | CV | Ensemble | Stay still |
 |---|---|---|---|---|
@@ -191,7 +191,7 @@ Mean error at +30 min, in metres. The future-track label selects on the outcome,
 | Straight | 104,548 | 899 | 941 | 9,302 |
 
 - The ensemble beats CV in dense and medium traffic and on manoeuvring segments (future label).
-- Past-only label: the ensemble's +30 min median is 22 m above CV on straight windows (9 to 40 m). Its +30 min 90 % coverage on manoeuvring windows is 89 % (vessel interval 86.6 to 90.6 %), against 75 % under the future label (ADR 0045).
+- Past-only label: the ensemble's +30 min median is 22 m above CV on straight windows (9 to 40 m). Its +30 min 90 % coverage on manoeuvring windows is 89 % (vessel interval 86.6 to 90.6 %), against 75 % under the future label (ADR 0046).
 - On straight segments the mean is lower for CV at +20 and +30 min, as well as the median.
 
 Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`, `reports/results/manoeuvre_v2/`.

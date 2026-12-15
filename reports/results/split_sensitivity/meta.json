@@ -1,0 +1,137 @@
+{
+  "build_config_hash_check": true,
+  "build_git_commit": "b9456bb582407d6e4aac70d411925a547c48c657",
+  "build_hash": "773ce47f2150",
+  "causal_anchor": {
+    "deep_models_rescored": false,
+    "excluded_windows": {
+      "cv30_median_m_pipeline_anchor_excluded": 129.62130225102692,
+      "cv30_median_m_pipeline_anchor_scored": 739.2411182681794,
+      "n_excluded": 201,
+      "n_mmsi": 18,
+      "pipeline_sog0_median_kn": 0.0,
+      "pipeline_sog0_p95_kn": 5.388052919269663,
+      "pipeline_sog0_share_below_1kn": 0.8258706467661692,
+      "pipeline_sog0_share_exactly_zero": 0.5472636815920398,
+      "share_fix_cog_missing": 1.0,
+      "share_fix_sog_missing": 0.18407960199004975,
+      "share_no_prior_fix": 0.0
+    },
+    "fix_age_s_median": 4.0,
+    "fix_age_s_p90": 9.0,
+    "n_windows_excluded_nan": 201,
+    "n_windows_scored": 157723,
+    "reproduction_max_abs_diff_m_pipeline_anchor": {
+      "cv_10min_max_abs_diff_m": 0.0,
+      "cv_20min_max_abs_diff_m": 0.0,
+      "cv_30min_max_abs_diff_m": 0.0,
+      "stay_still_10min_max_abs_diff_m": 9.06311470316723e-10,
+      "stay_still_20min_max_abs_diff_m": 9.058567229658365e-10,
+      "stay_still_30min_max_abs_diff_m": 9.067662176676095e-10
+    },
+    "share_fix_older_than_10min": 0.0,
+    "share_scored_windows_with_sog0_exactly_zero": 0.018285221559316014
+  },
+  "eval_git_commit": "425e32e115a071cb8c95ef5aad29c18f52556605",
+  "git_code_dirty": false,
+  "git_commit": "26ebf9048fedb41bb90f59d2e6f84a4a771b800c",
+  "imo_twins": {
+    "n_dropped_windows": 371,
+    "n_twin_mmsi": 2,
+    "twin_mmsi": [
+      255805937,
+      314843000
+    ]
+  },
+  "inputs": {
+    "daily_dir": "/home/user/maritime-trajectory-prediction/data/interim/daily",
+    "processed_dir": "/home/user/wt-ves26/data/processed/773ce47f2150/main",
+    "run_dir": "/home/user/wt-ves26/runs/eval_vessel_v5"
+  },
+  "runtime_s": {
+    "causal_anchor_s": 19.853802260000066,
+    "imo_twins_s": 20.51282606399991,
+    "shared_routes_s": 36.94487973000014,
+    "total_s": 77.82565591899993
+  },
+  "seeds": {
+    "route_sample_n": 0,
+    "route_sample_seed": 0
+  },
+  "shared_routes": {
+    "anchor_m": 1000.0,
+    "anchor_origin_lat_lon": [
+      56.61458747619048,
+      11.455806722727273
+    ],
+    "future_track_all30_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "future_track_indices": [
+      0,
+      6,
+      12,
+      18,
+      24,
+      29
+    ],
+    "history_track_indices": [
+      0,
+      6,
+      12,
+      18,
+      24,
+      28
+    ],
+    "n_queried": 157924,
+    "note": "future_track is the brief's definition and conditions on the realised future; history_track uses only the observed past and is the outcome-free check.",
+    "rms_m": 300.0,
+    "scope": "full_test",
+    "share_with_shared_route_by_basis": {
+      "future_track": 0.6799156556318229,
+      "future_track_all30": 0.6886033788404549,
+      "history_track": 0.6686697398748765
+    },
+    "share_with_train_within_anchor_m_by_basis": {
+      "future_track": 0.762797294901345,
+      "future_track_all30": 0.7118550695271143,
+      "history_track": 0.7594792431802639
+    }
+  },
+  "sizes": {
+    "n_daily_mmsi_pairs_with_imo": 2221,
+    "n_fixes_test_vessels": 12677479,
+    "n_test_vessels": 417,
+    "n_test_windows": 157924,
+    "n_train_windows": 800052
+  }
+}
