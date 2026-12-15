@@ -1,6 +1,6 @@
 {
-  "created_utc": "2026-12-15T09:39:00+00:00",
-  "git_commit": "2a44f0a88703a6f2e321315c074f4fa9c0308c21",
+  "created_utc": "2026-12-15T09:56:12+00:00",
+  "git_commit": "00df8c7ce17514133c3d87db3c1ef02abd8b1e0e",
   "git_dirty": true,
   "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
   "data_hash": "a59929d79a62",
@@ -33,53 +33,119 @@
     "criterion": "worst |coverage - 0.9| over {manoeuvring, straight} x {10, 20, 30} min",
     "marginal_constraint_tol": 0.02,
     "tie_tol": 0.005,
-    "tie_break": "smaller median 0.9 area at +30 min over all windows",
-    "tertile_edges": "fitted on the fitting half in selection, on the full calib at test"
+    "tie_break": "smaller median 0.9 area at +30 min over all windows"
   },
-  "s_grid_m_per_min": [
-    0.0,
-    10.0,
-    20.0,
-    40.0,
-    80.0,
-    160.0
-  ],
-  "fixed_edges_deg": {
-    "M2a_turn_5_20": [
-      5.0,
-      20.0
+  "round": {
+    "round": 2,
+    "added_after_round1_test_result": true,
+    "round1_selected": "M2b_turn_2_10_30",
+    "round1_test_reads": 1,
+    "round2_test_reads": 1,
+    "round2_note": "M5, M5M1, M6 and M6b were added after round 1's test result. Round 1's test candidates are evaluated again once in this run; the numbers reproduce round 1 (see round1_reproduction).",
+    "round1_reproduction": {
+      "available": true,
+      "methods": [
+        "M0_global",
+        "M1_turn_tertiles",
+        "M2b_turn_2_10_30",
+        "M3_inflate_s0",
+        "M4_inflate_s0_turn_tertiles"
+      ],
+      "rows_compared": 90,
+      "max_abs_coverage_diff": 0.0,
+      "max_abs_area_diff_km2": 0.0
+    }
+  },
+  "mixture": {
+    "members": [
+      "runs/v_gru_mdn_s0",
+      "runs/v_gru_mdn_s1",
+      "runs/v_gru_mdn_s2"
     ],
-    "M2b_turn_2_10_30": [
-      2.0,
-      10.0,
-      30.0
-    ]
+    "components_per_member": 3,
+    "pooled_components": 9,
+    "weights": "equal, 1 / number of seeds",
+    "steps_cached": [
+      9,
+      19,
+      29
+    ],
+    "pooled_mean_vs_ensemble_mu_max_abs_m": 0.0023522781957581174,
+    "score": "-log p_mix(Y)",
+    "region": "{y : p_mix(y) >= tau}, tau = exp(-q) with q the split conformal rank",
+    "area": {
+      "method": "Monte Carlo, E_p[1{p >= tau} / p]",
+      "samples_per_window": 500,
+      "sample_seed": 0,
+      "subsample_windows_calib": 20000,
+      "subsample_windows_test": 20000,
+      "subsample_seed": 0,
+      "subsample_note": "M5 areas use a fixed random subsample of up to 20,000 windows per split; their coverage uses all windows"
+    }
   },
-  "mondrian_min_count": 200,
+  "difficulty": {
+    "model": "HistGradientBoostingRegressor(random_state=0), defaults, one per step",
+    "target": "log of the M0 ensemble Mahalanobis score at the step",
+    "features": [
+      "ship_group code (categorical)",
+      "past course change at k = 3, 5, 10, 20, 29 (degrees)",
+      "sog0 (knots) and its change over the history (knots)",
+      "trace and log-determinant of the ensemble covariance at the step",
+      "mixture weight entropy and RMS spread of the mixture means at the step"
+    ],
+    "normaliser": "s' = d / exp(pred); region {d <= q exp(pred)}",
+    "area": "region_area_km2(cov, q exp(pred)): area scales with the squared radius",
+    "split_choice": "Selection: the fitting half is split again by vessel (seed 0) into a regressor part and a threshold part, so the held-out half is never used. Test: the regressor is fitted on one calibration vessel half and the thresholds on the other.",
+    "heldout_auc_manoeuvring": {
+      "M6_difficulty_global": {
+        "pred_auc_heldout": [
+          0.6521030910596379,
+          0.6249981171885449,
+          0.5996425359632115
+        ],
+        "course_k10_auc_heldout": [
+          0.6609614896536167,
+          0.6609614896536167,
+          0.6609614896536167
+        ]
+      },
+      "M6b_difficulty_pred_tertiles": {
+        "pred_auc_heldout": [
+          0.6521030910596379,
+          0.6249981171885449,
+          0.5996425359632115
+        ],
+        "course_k10_auc_heldout": [
+          0.6609614896536167,
+          0.6609614896536167,
+          0.6609614896536167
+        ]
+      }
+    },
+    "course_k10_auc_full_calib": 0.6604326504527616
+  },
   "bootstrap": {
     "n_boot": 1000,
     "seed": 0,
     "unit": "vessel"
   },
   "selected": {
-    "name": "M2b_turn_2_10_30",
-    "family": "M2",
-    "s_m_per_min": 0.0,
+    "name": "M5M1_mdn_turn_tertiles",
+    "family": "M5",
+    "s_m_per_min": null,
     "edges_deg": [
-      2.0,
-      10.0,
-      30.0
+      1.0717806390593907,
+      5.459195646085933
     ],
-    "edges_source": "fixed",
-    "criterion_gap": 0.15670997796266928,
-    "marginal_gap": 0.005649314623519475,
-    "area30_median_km2_heldout": 26.57065711062519
+    "criterion_gap": 0.15187917976897936,
+    "marginal_gap": 0.00788264076529721,
+    "area30_median_km2_heldout": 24.51693447160396
   },
   "selection_outcome": {
-    "selected": "M2b_turn_2_10_30",
-    "criterion_gap": 0.15670997796266928,
-    "marginal_gap": 0.005649314623519475,
-    "area30_median_km2": 26.57065711062519,
+    "selected": "M5M1_mdn_turn_tertiles",
+    "criterion_gap": 0.15187917976897936,
+    "marginal_gap": 0.00788264076529721,
+    "area30_median_km2": 24.51693447160396,
     "eligible": [
       "M0_global",
       "M1_turn_tertiles",
@@ -91,19 +157,34 @@
       "M3_inflate_s20",
       "M3_inflate_s40",
       "M3_inflate_s80",
-      "M4_inflate_s0_turn_tertiles"
+      "M4_inflate_s0_turn_tertiles",
+      "M5M1_mdn_turn_tertiles",
+      "M5_mdn_global",
+      "M6_difficulty_global",
+      "M6b_difficulty_pred_tertiles"
     ],
     "tie_set": [
       "M0_global",
       "M1_turn_tertiles",
       "M2a_turn_5_20",
-      "M2b_turn_2_10_30",
       "M3_inflate_s0",
-      "M3_inflate_s10",
-      "M3_inflate_s20",
-      "M4_inflate_s0_turn_tertiles"
+      "M4_inflate_s0_turn_tertiles",
+      "M5M1_mdn_turn_tertiles",
+      "M5_mdn_global"
     ],
     "ranking": [
+      {
+        "name": "M5_mdn_global",
+        "gap": 0.15026311515363744,
+        "marginal_gap": 0.007777708271650252,
+        "area30": 25.671216486284905
+      },
+      {
+        "name": "M5M1_mdn_turn_tertiles",
+        "gap": 0.15187917976897936,
+        "marginal_gap": 0.00788264076529721,
+        "area30": 24.51693447160396
+      },
       {
         "name": "M1_turn_tertiles",
         "gap": 0.15344718641167798,
@@ -153,6 +234,12 @@
         "area30": 28.909987861305115
       },
       {
+        "name": "M6_difficulty_global",
+        "gap": 0.15978556524093268,
+        "marginal_gap": 0.012734372983285724,
+        "area30": 21.42787331023911
+      },
+      {
         "name": "M3_inflate_s40",
         "gap": 0.15990690913879047,
         "marginal_gap": 0.01054645733042292,
@@ -169,51 +256,108 @@
         "gap": 0.16323029223466212,
         "marginal_gap": 0.012185597224995015,
         "area30": 42.972045598931174
+      },
+      {
+        "name": "M6b_difficulty_pred_tertiles",
+        "gap": 0.1661498672812941,
+        "marginal_gap": 0.014871602728561806,
+        "area30": 22.81117982662397
       }
     ],
     "m3_selected_s": 0.0,
     "m3_selected_name": "M3_inflate_s0",
+    "m4_name": "M4_inflate_s0_turn_tertiles",
     "family_best": {
       "M2": "M2b_turn_2_10_30",
-      "M3": "M3_inflate_s0"
+      "M3": "M3_inflate_s0",
+      "M5": "M5M1_mdn_turn_tertiles",
+      "M6": "M6_difficulty_global"
     },
-    "m4_name": "M4_inflate_s0_turn_tertiles"
+    "difficulty_heldout_auc": {
+      "M6_difficulty_global": {
+        "pred_auc_heldout": [
+          0.6521030910596379,
+          0.6249981171885449,
+          0.5996425359632115
+        ],
+        "course_k10_auc_heldout": [
+          0.6609614896536167,
+          0.6609614896536167,
+          0.6609614896536167
+        ]
+      },
+      "M6b_difficulty_pred_tertiles": {
+        "pred_auc_heldout": [
+          0.6521030910596379,
+          0.6249981171885449,
+          0.5996425359632115
+        ],
+        "course_k10_auc_heldout": [
+          0.6609614896536167,
+          0.6609614896536167,
+          0.6609614896536167
+        ]
+      }
+    }
   },
   "test_candidates": {
     "M0_global": {
       "family": "M0",
+      "kind": "region",
       "s_m_per_min": 0.0,
-      "edges_deg": null
+      "bins": "",
+      "edges_deg_full_calib": null
     },
     "M1_turn_tertiles": {
       "family": "M1",
+      "kind": "region",
       "s_m_per_min": 0.0,
-      "edges_deg": [
+      "bins": "tertiles",
+      "edges_deg_full_calib": [
         1.0717806390593907,
         5.459195646085933
       ]
     },
     "M2b_turn_2_10_30": {
       "family": "M2",
+      "kind": "region",
       "s_m_per_min": 0.0,
-      "edges_deg": [
-        2.0,
-        10.0,
-        30.0
-      ]
+      "bins": "2|10|30",
+      "edges_deg_full_calib": null
     },
     "M3_inflate_s0": {
       "family": "M3",
+      "kind": "region",
       "s_m_per_min": 0.0,
-      "edges_deg": null
+      "bins": "",
+      "edges_deg_full_calib": null
     },
     "M4_inflate_s0_turn_tertiles": {
       "family": "M4",
+      "kind": "region",
       "s_m_per_min": 0.0,
-      "edges_deg": [
+      "bins": "tertiles",
+      "edges_deg_full_calib": [
         1.0717806390593907,
         5.459195646085933
       ]
+    },
+    "M5M1_mdn_turn_tertiles": {
+      "family": "M5",
+      "kind": "mdn",
+      "s_m_per_min": null,
+      "bins": "past_turn",
+      "edges_deg_full_calib": [
+        1.0717806390593907,
+        5.459195646085933
+      ]
+    },
+    "M6_difficulty_global": {
+      "family": "M6",
+      "kind": "difficulty",
+      "s_m_per_min": null,
+      "bins": "global",
+      "edges_deg_full_calib": null
     }
   },
   "reference_check": {
@@ -225,6 +369,7 @@
     "tolerance": 0.002,
     "passed": true
   },
+  "m3_s0_equals_m0_heldout": true,
   "separation_calib": {
     "auc": 0.6604326504527616,
     "base_rate": 0.32834652197544056,
@@ -234,6 +379,5 @@
       "turn2": 0.49061765925107087
     }
   },
-  "m3_s0_equals_m0_heldout": true,
-  "runtime_s": 19.3
+  "runtime_s": 95.6
 }
