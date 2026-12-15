@@ -65,21 +65,45 @@ vessels shared. Full tables: `reports/results/transfer_v/RESULTS.md`, `summary.c
   3,174 ± 1 m, CV 3,264 m (mean ± sd over seeds; baselines are single runs).
 - Fine-tuning and training from scratch differ by less than the seed spread at every horizon.
   This experiment does not show a transfer benefit.
-- Sanity check 3 (conformal coverage within 5 points of nominal) **fails**. The largest
-  deviation is 14.4 points (stay still, 50% level). CV, CTRV and the pretrain arm deviate by
-  9.5 to 10.7 points at the 50% level, and seeds 1 and 2 of the fine-tune and scratch arms by
-  5.5 to 6.4 points. The cause is the small calibration set: the conformal radius is fitted on
-  11 vessels, so the coverage error reflects vessel-to-vessel differences. This is not leakage,
-  since check 4 and the new assertion both pass. The 5-point tolerance is fixed in
-  `COVERAGE_TOLERANCE_PTS` and was not loosened.
+- Sanity check 3 (conformal coverage within 5 points of nominal, at the 50% and 90% levels and all
+  horizons) **fails**. The largest deviation is 14.4 points: stay still at +30 min and the 50%
+  level, where conformal coverage is 35.6%. Stay still over-covers the 90% level instead (98.4%).
+  Pretrain-only, CV and CTRV deviate by 9.5 to 10.7 points, and seeds 1 and 2 of the fine-tune
+  and scratch arms by 5.4 to 6.4 points. The 5-point tolerance is fixed in
+  `COVERAGE_TOLERANCE_PTS` and was not loosened. The check is not leakage: check 4 and the new
+  assertion both pass.
+- The pooled 90% coverage has a vessel-cluster CI (`coverage_by_group.csv`, group kind `all`).
+  The nominal 90% lies inside the 95% CI for 22 of 27 transfer rows. The other five miss the CI by
+  about one point, and stay still over-covers. So the subset's misses are mostly within sampling
+  noise for 24 test vessels.
+
+## Addendum: full-calibration sensitivity
+
+The 11-vessel calibration set was a candidate cause, so the same models were re-scored with the
+90% radius fitted on all seven ship groups (`calib_ship_groups`, 237 vessels, 108,553 windows).
+The test set is still the passenger and HSC subset. Config `configs/eval_transfer_v_fullcalib.yaml`,
+out dir `reports/results/transfer_v_fullcalib`. Point errors are unchanged, since calibration
+only sets the region size.
+
+- Check 3 still **fails**, now more widely. At 90%, pooled coverage is 57 to 60% for stay still,
+  73 to 82% for CV and CTRV, and 78 to 88% for the transfer arms. The nominal 90% lies inside the
+  vessel-cluster CI for 6 of 27 transfer rows.
+- So the subset run's misses are not mainly a small-calibration effect. Radii fitted on other ship
+  groups under-cover passenger and HSC, which violates the exchangeability conformal coverage
+  needs. A calibration set from the target group, or a conditional method, is needed for a
+  coverage claim on this subset.
+- The subset calibration stays the primary result, because the full-calibration run does not pass
+  the check either. Both are reported. The full-calibration results are in
+  `reports/results/transfer_v_fullcalib/`.
+
 
 ## Consequences
 
 - The transfer section of the report (8.3) and the transfer slide use these numbers. The
   claim is limited to "no measurable transfer benefit at this scale and this sample size".
-- Coverage on this subset does not meet the sanity check. Any later use of the subset needs
-  more calibration vessels, or a coverage method that does not rely on a single 11-vessel
-  calibration set, before the coverage claim can be made.
+- No coverage claim is made for this subset. Coverage does not pass the sanity check with either
+  calibration set. Recalibrating on more ship groups does not fix it, so a coverage claim on
+  passenger and HSC needs calibration on that group with more vessels, or a conditional method.
 - The pretrained model is not converged: its best epoch is the last one (3 of 3) in all seeds.
   Fine-tuning and scratch stopped on patience in some seeds. Longer pretraining is a possible
   change, but it would need its own decision.
