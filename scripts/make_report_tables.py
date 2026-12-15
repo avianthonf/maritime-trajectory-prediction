@@ -249,7 +249,8 @@ def _pattern(name: str) -> re.Pattern[str]:
     )
 
 
-def _wrap(name: str, table: str) -> str:
+def wrap_block(name: str, table: str) -> str:
+    """The block ``name`` with its BEGIN and END markers around ``table``."""
     return f"<!-- BEGIN TABLE:{name} -->\n{table}\n<!-- END TABLE:{name} -->"
 
 
@@ -276,7 +277,7 @@ def stale_blocks(results: Path, root: Path = ROOT) -> list[str]:
             match = _pattern(name).search(text)
             if match is None:
                 raise ValueError(f"{doc}: block TABLE:{name} is missing")
-            expected = _wrap(name, rendered[name])
+            expected = wrap_block(name, rendered[name])
             if match.group(0) != expected:
                 stale.append(f"{doc}:{name}")
     return stale
