@@ -1,0 +1,61 @@
+# Causal-anchor rescoring (ADR 0046): the checkpoints and baselines of eval_vessel_v5, on the causal
+# build 7d76105076dd (history and anchor from fixes at or before t0). The models were trained on
+# non-causal anchors and are NOT retrained, so this measures the input change only. Calibration is
+# fitted on the causal calib split. Read by scripts/evaluate.py.
+#
+# v5: v4 plus the 3-seed GRU+MDN ensemble, after seeds 1 and 2 finished on Modal (ADR 0032).
+# Evaluation of the vessel-only build with the density, flag, robust and skill extensions
+# (ADR 0031, which builds on ADRs 0027, 0029 and 0030). Read by scripts/evaluate.py.
+#
+#   uv run python scripts/evaluate.py --config configs/eval_vessel_v4.yaml
+#
+# Models: the four baselines, and the five deep models trained on the vessel-only split at
+# runs/v_<name>_s0 (seed 0). The checkpoints are not committed. Run it only after training has
+# written them. The split is data/processed/773ce47f2150/main.
+#
+# Outputs beyond the v3 set: breakdown_density.csv (ADR 0030), summary_unflagged.csv and
+# flags.json (ADR 0027), summary_robust.csv, and skill.csv against the cv reference.
+# coverage_by_group.csv also has the density_bin group kind. Conformal calibration is always
+# fitted on the full calib split.
+
+data_dir: data/processed/7d76105076dd/main
+out_dir: runs/eval_causal_anchor
+kalman_params: runs/kalman_vessel/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: kalman, kind: baseline, baseline: kalman}
+  - {name: gru, kind: run, run_dir: runs/v_gru_s0, mc_samples: 0}
+  - {name: lstm, kind: run, run_dir: runs/v_lstm_s0, mc_samples: 0}
+  - {name: transformer, kind: run, run_dir: runs/v_transformer_s0, mc_samples: 0}
+  - {name: tcn, kind: run, run_dir: runs/v_tcn_s0, mc_samples: 0}
+  - {name: gru_mdn, kind: run, run_dir: runs/v_gru_mdn_s0, mc_samples: 0}
+  # 3-seed ensemble of the model with the best mean validation ADE (GRU+MDN, 547 m); chosen on
+  # validation, never on test.
+  - name: ensemble
+    kind: ensemble
+    run_dirs: [runs/v_gru_mdn_s0, runs/v_gru_mdn_s1, runs/v_gru_mdn_s2]
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # the paired difference is taken against this model
+max_test_windows: null                   # null uses every test window
+energy_samples: 25                       # pairwise estimator is O(M^2): M=100 takes hours per model on
+                                         # 158k windows; M=25 is the same estimator for every model
+threads: 2
+
+coverage_by_group: true                  # coverage_by_group.csv, with the density_bin kind
+mondrian_by: ship_group                  # per-group thresholds
+mondrian_min_count: 200
+aci: true                                # adaptive variant, aci_gamma below
+aci_gamma: 0.005
+
+density_breakdown: true                  # breakdown_density.csv (ADR 0030)
+flag_variants: true                      # summary_unflagged.csv and flags.json (ADR 0027)
+robust_summary: true                     # summary_robust.csv
+skill_vs: cv                             # skill.csv, per segment, against this model
