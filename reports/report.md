@@ -119,6 +119,12 @@ Windows overlap, so the window counts overstate the number of independent sample
 
 Ship-group counts differ between the splits. The test split has 516 HSC windows from 4 vessels. The calibration split has 92 HSC windows, which is below the 200 needed for a Mondrian threshold of its own (`reports/results/mondrian_groups.csv`). Section 7.4 gives the test counts for each ship group. The HSC results rest on four vessels and should be read with that in mind.
 
+## 4.7 Split integrity and leakage checks
+
+**Provenance of the split (disclosure).** The main test tables of the earlier `vessel_date` build were generated on 13 December 2026. The vessel-only split (ADR 0026) was added afterwards: its code and ADR were committed on 14 December (`c44b09e`, `cced91c`). The stated reason is data volume, since the date test discarded 51% of windows. The choice was made after those earlier test numbers had been seen, and readers should weigh it with that order of events in mind. The build `773ce47f2150` records git commit `b9456bb` in its `meta.json`. The evaluation `runs/eval_vessel_v5` records its own commit in `meta.json` (35d62b6 in the local copy; the v5 configs were added in `5c69c97`). The code paths are the same, but the hashes differ.
+
+**Shared days.** Test windows share the same 28 calendar days with the training windows. The split is by vessel, not by date (ADR 0026). No vessel is in two splits, but day-level conditions such as weather and traffic peaks are common to all splits.
+
 # 5. Methods
 
 ## 5.1 Task
