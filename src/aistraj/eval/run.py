@@ -964,6 +964,21 @@ def _data_meta(data_dir: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _refuse_out_dir_around_repo(out_dir: Path) -> None:
+    """Refuse an out_dir that is the repo root or one of its ancestors.
+
+    The run's own outputs are excluded from the dirty check by folder. If that folder held the
+    repo, the exclusion would hide every file in the checkout, so the run would never see dirt.
+    """
+    root = REPO_ROOT.resolve()
+    target = out_dir.resolve()
+    if target == root or target in root.parents:
+        raise ValueError(
+            f"out_dir {out_dir} is the repository root or contains it; choose a folder inside "
+            "the repository for the results."
+        )
+
+
 def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, Any]:
     """Run every model and write the results. Returns a summary of what was written.
 
@@ -976,6 +991,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
     t_start = time.perf_counter()
     data_dir = _resolve(cfg["data_dir"])
     out_dir = _resolve(cfg["out_dir"])
+    _refuse_out_dir_around_repo(out_dir)
     (out_dir / "calibrators").mkdir(parents=True, exist_ok=True)
 
     calib = load_split(data_dir / "calib.npz")

@@ -264,3 +264,26 @@ def test_git_failure_is_reported_as_a_failure_not_as_a_moved_head(monkeypatch) -
     assert "git could not report the repository state" in str(info.value)
     assert "HEAD changed" not in str(info.value)
     assert run.require_clean_tree(True, expected_sha=SHA) == ("unknown", True)
+
+
+@pytest.mark.parametrize("which", ["repo_root", "ancestor"])
+def test_out_dir_that_contains_the_repo_is_refused_before_any_write(
+    tmp_path, monkeypatch, which
+) -> None:
+    # The run's own outputs are excluded from the dirty check by folder. An out_dir that holds
+    # the whole repo would hide every file, so the run must refuse it before writing anything.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(run, "REPO_ROOT", repo)
+    _stub_git(monkeypatch, (SHA, False))
+    target = repo if which == "repo_root" else tmp_path
+    models = [{"name": "cv", "kind": "baseline", "baseline": "cv"}]
+    cfg = {
+        "models": models,
+        "reference_model": "cv",
+        "data_dir": str(tmp_path / "missing"),
+        "out_dir": str(target),
+    }
+    with pytest.raises(ValueError, match="repository root or contains it"):
+        run.evaluate(cfg)
+    assert list(repo.iterdir()) == []
