@@ -93,3 +93,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0037 | [Unbounded ACI regions: keep the method, report the share, average over bounded regions](0037-aci-unbounded-regions.md) | Accepted |
 | 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |
 | 0044 | [Generated result tables in the report, slides and RESULTS](0044-generated-report-tables.md) | Accepted |
+| 0045 | [Split-integrity sensitivity: report three sensitivities, do not rebuild now](0045-split-integrity-sensitivity.md) | Accepted |
