@@ -13,12 +13,14 @@ from aistraj.geo import to_heading_frame
 from aistraj.models.registry import build_model, count_parameters
 from aistraj.models.traisformer import (
     ATTR_RANGES,
+    COV_EPS_M2,
     DT_S,
     KN_TO_MS,
     N_BINS,
     TrAISformer,
     _wrap_deg,
     bin_centres,
+    covariance_floor,
     future_kinematics,
     to_bins,
     tokens_from_window,
@@ -287,13 +289,44 @@ def test_forecast_shapes_symmetric_positive_definite_and_inside_box() -> None:
 
 
 def test_forecast_median_and_floor() -> None:
+    # Jitter off: the samples carry no quantisation variance, so the bin floor is the covariance.
     model = _small()
     x, _ = _tracks(2)
-    mu, cov, _ = model.forecast(x, n_samples=1, point="median")
+    mu, cov, _ = model.forecast(x, n_samples=1, point="median", jitter=False)
     floor_x = (ATTR_RANGES[0][1] - ATTR_RANGES[0][0]) / N_BINS[0]
+    floor_y = (ATTR_RANGES[1][1] - ATTR_RANGES[1][0]) / N_BINS[1]
     assert torch.allclose(cov[..., 0, 0], torch.full_like(cov[..., 0, 0], floor_x**2 / 12.0))
+    assert torch.allclose(cov[..., 1, 1], torch.full_like(cov[..., 1, 1], floor_y**2 / 12.0))
     with pytest.raises(ValueError, match="point must be"):
         model.forecast(x, n_samples=2, point="max")
+
+
+def test_collapsed_jittered_samples_have_bin_variance_not_double() -> None:
+    # temperature=0 collapses every sample onto the same bin centre, so the only spread is the
+    # uniform jitter within the bin. Its variance is w^2/12 (833 m^2 for 100 m bins). The floor
+    # must not add that again: the diagonal should be near 833, not near 1667.
+    model = _small()
+    x, _ = _tracks(2)
+    gen = torch.Generator().manual_seed(1)
+    _, cov, _ = model.forecast(x, n_samples=64, temperature=0.0, jitter=True, generator=gen)
+    width_x = (ATTR_RANGES[0][1] - ATTR_RANGES[0][0]) / N_BINS[0]
+    width_y = (ATTR_RANGES[1][1] - ATTR_RANGES[1][0]) / N_BINS[1]
+    target = torch.tensor([width_x**2 / 12.0, width_y**2 / 12.0])
+    diag = torch.diagonal(cov, dim1=-2, dim2=-1)  # (B, T, 2)
+    # Averaged over windows and steps the estimate is tight: within 25% of w^2/12, not ~2x.
+    mean_ratio = diag.mean(dim=(0, 1)) / target
+    assert ((mean_ratio > 0.75) & (mean_ratio < 1.25)).all(), mean_ratio
+    # A single cell has about 18% sampling noise at 64 samples, so only a loose bound per cell.
+    cell_ratio = diag / target
+    assert ((cell_ratio > 0.5) & (cell_ratio < 1.5)).all()
+
+
+def test_covariance_floor_depends_on_jitter() -> None:
+    widths = (100.0, 50.0)
+    assert covariance_floor(widths, jitter=True) == [COV_EPS_M2, COV_EPS_M2]
+    no_jitter = covariance_floor(widths, jitter=False)
+    assert no_jitter[0] == pytest.approx(100.0**2 / 12.0 + COV_EPS_M2)
+    assert no_jitter[1] == pytest.approx(50.0**2 / 12.0 + COV_EPS_M2)
 
 
 # Registry

@@ -33,9 +33,25 @@ N_BINS = (600, 300, 30, 72)
 ATTR_RANGES = ((-30000.0, 30000.0), (-15000.0, 15000.0), (0.0, 30.0), (-180.0, 180.0))
 
 
+COV_EPS_M2 = 1e-6  # diagonal epsilon (m^2) that keeps a collapsed covariance positive definite
+
+
 def _wrap_deg(deg: torch.Tensor) -> torch.Tensor:
     """Wrap angles in degrees into [-180, 180)."""
     return torch.remainder(deg + 180.0, 360.0) - 180.0
+
+
+def covariance_floor(xy_widths, jitter: bool) -> list[float]:
+    """Diagonal added to a sample covariance, in m^2 per axis (x, y).
+
+    With jitter on, every sample already carries uniform noise within its bin, so the sample
+    covariance contains the quantisation variance w^2/12 per axis. Adding it again would count
+    it twice, so only the epsilon is added. With jitter off the samples sit on bin centres and
+    carry no quantisation variance, so w^2/12 is added here.
+    """
+    if jitter:
+        return [COV_EPS_M2, COV_EPS_M2]
+    return [w * w / 12.0 + COV_EPS_M2 for w in xy_widths]
 
 
 def to_bins(values, lo: float, hi: float, n: int, wrap: bool = False) -> torch.Tensor:
@@ -304,15 +320,18 @@ class TrAISformer(nn.Module):
         x_static: torch.Tensor | None = None,
         n_samples: int = 16,
         point: str = "mean",
+        jitter: bool = True,
         **sample_kwargs,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Point forecast, covariance and the samples: (mu (B,T,2), cov (B,T,2,2), samples).
 
         ``point`` is "mean" or "median" (coordinate-wise). The covariance is the sample
-        covariance about mu, plus a diagonal floor of bin_width^2 / 12 per axis (the variance
-        of the quantisation). The floor keeps it positive definite even when samples collapse.
+        covariance about mu plus ``covariance_floor(xy_widths, jitter)``: with jitter on, the
+        quantisation variance is already in the samples and only an epsilon is added; with
+        jitter off, bin_width^2 / 12 per axis is added. Either way it stays positive definite
+        when the samples collapse.
         """
-        samples = self.sample(x_seq, n_samples=n_samples, **sample_kwargs)
+        samples = self.sample(x_seq, n_samples=n_samples, jitter=jitter, **sample_kwargs)
         if point == "mean":
             mu = samples.mean(dim=0)
         elif point == "median":
@@ -322,6 +341,6 @@ class TrAISformer(nn.Module):
         diff = samples - mu
         dof = max(n_samples - 1, 1)
         cov = torch.einsum("nbti,nbtj->btij", diff, diff) / dof
-        floor = [w * w / 12.0 for w in self.xy_widths]
+        floor = covariance_floor(self.xy_widths, jitter)
         cov = cov + torch.diag(torch.tensor(floor, dtype=cov.dtype))
         return mu, cov, samples

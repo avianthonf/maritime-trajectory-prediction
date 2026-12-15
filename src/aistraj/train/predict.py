@@ -23,6 +23,7 @@ from torch import Tensor, nn
 
 from aistraj.models import heads
 from aistraj.models.baselines import Prediction
+from aistraj.models.traisformer import covariance_floor
 from aistraj.train.data import WindowDataset
 from aistraj.train.loop import load_model, resolve_device
 
@@ -62,12 +63,15 @@ def predict_with_samples(
     point: str = "mean",
     device: str | torch.device | None = None,
     seed: int = 0,
+    jitter: bool = True,
 ) -> tuple[Prediction, float, np.ndarray, np.ndarray]:
     """Sample forecasts from a TrAISformer and score them against the truth.
 
     Returns ``(Prediction, ms_per_window, best_step_err, best_traj_err)``. ``Prediction`` holds
-    ``mu`` (mean or median of the samples, see ``point``) and the sample covariance with the
-    quantisation floor, both float64 (N, T, 2) and (N, T, 2, 2).
+    ``mu`` (mean or median of the samples, see ``point``) and the sample covariance plus
+    ``covariance_floor(xy_widths, jitter)``, both float64 (N, T, 2) and (N, T, 2, 2). With
+    jitter on (the default) the quantisation variance is already in the samples, so the floor
+    is only an epsilon; the w^2/12 floor applies only when jitter is off.
 
     ``best_step_err`` (N, T) float32 is the per-step oracle of the TrAISformer code: for each
     window and step, the minimum over the ``n_samples`` samples of the Euclidean error to the
@@ -111,14 +115,14 @@ def predict_with_samples(
         xs, yb = x_seq[sl].to(dev), y[sl].to(dev)
         t0 = time.perf_counter()
         with torch.no_grad(), autocast:
-            samples = model.sample(xs, n_samples=n_samples).double()  # (S, B, T, 2)
+            samples = model.sample(xs, n_samples=n_samples, jitter=jitter).double()  # (S,B,T,2)
         elapsed += time.perf_counter() - t0
         with torch.no_grad():
             mu = samples.mean(dim=0) if point == "mean" else torch.quantile(samples, 0.5, dim=0)
             diff = samples - mu
             dof = max(n_samples - 1, 1)
             cov = torch.einsum("nbti,nbtj->btij", diff, diff) / dof
-            floor = [w * w / 12.0 for w in model.xy_widths]
+            floor = covariance_floor(model.xy_widths, jitter)
             cov = cov + torch.diag(torch.tensor(floor, dtype=cov.dtype, device=dev))
             err = torch.linalg.norm(samples - yb.double().unsqueeze(0), dim=-1)  # (S, B, T)
             best_step = err.min(dim=0).values  # (B, T)
