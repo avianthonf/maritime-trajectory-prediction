@@ -11,13 +11,14 @@ Usage::
         [--max-windows 5000]
 
 Only the summary CSVs and meta.json are written. No predictions or npz files are written.
+The run refuses a dirty git tree, so meta.json always names a commit; ``--allow-dirty``
+overrides that and records ``git_dirty: true``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,7 +30,13 @@ import torch
 from aistraj.eval.bootstrap import paired_difference_ci, paired_median_difference_ci
 from aistraj.eval.hybrid import gate_predictions, past_course_change_deg, select_threshold
 from aistraj.eval.metrics import HORIZON_STEPS, displacement_errors, manoeuvre_labels
-from aistraj.eval.run import load_split, predict_model, subsample
+from aistraj.eval.run import (
+    DirtyTreeError,
+    load_split,
+    predict_model,
+    require_clean_tree,
+    subsample,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 THRESHOLDS_DEG = (0.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0)  # 0 routes only exactly straight tracks
@@ -56,19 +63,6 @@ def horizon_col(err: np.ndarray, step: int) -> np.ndarray:
 
 def describe(x: np.ndarray) -> tuple[float, float, float]:
     return float(np.mean(x)), float(np.median(x)), float(np.percentile(x, 90))
-
-
-def git_commit() -> str:
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return out.stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
 
 
 def predict_all(split: dict, runs: list[str]) -> tuple[np.ndarray, np.ndarray]:
@@ -285,7 +279,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", default="reports/results/hybrid")
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--max-windows", type=int, default=None)
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="write meta.json even if the git tree has uncommitted changes (git_dirty: true)",
+    )
     args = parser.parse_args(argv)
+
+    out_dir = _resolve(args.out)
+    try:
+        start_sha, _ = require_clean_tree(args.allow_dirty, watch_dir=out_dir)
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
 
     torch.set_num_threads(args.threads)
     t_start = time.perf_counter()
@@ -311,9 +316,29 @@ def main(argv: list[str] | None = None) -> None:
     paired.to_csv(out / "paired_test.csv", index=False)
     by_man.to_csv(out / "by_manoeuvre_test.csv", index=False)
 
+    # Only the files this run writes are excluded from the dirty check. HEAD must still be the
+    # commit the run started from.
+    own_outputs = [
+        out / name
+        for name in (
+            "grid_calib.csv",
+            "summary_test.csv",
+            "paired_test.csv",
+            "by_manoeuvre_test.csv",
+            "meta.json",
+        )
+    ]
+    try:
+        commit, dirty = require_clean_tree(
+            args.allow_dirty, exclude=own_outputs, expected_sha=start_sha
+        )
+    except DirtyTreeError as exc:
+        raise SystemExit(str(exc)) from None
+
     meta = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
-        "git_commit": git_commit(),
+        "git_commit": commit,
+        "git_dirty": dirty,
         "data_dir": str(data_dir),
         "runs": runs,
         "max_windows": args.max_windows,

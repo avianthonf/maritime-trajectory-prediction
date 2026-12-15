@@ -1093,8 +1093,9 @@ history and static-feature arms, `nostatic` is the lowest at every horizon, by 6
 about one SD of the reference seeds at +30 min. History length changes the +30 min mean by 1 to 3 %.
 The loss choice changes it by 4 to 6 %. These are three-seed means without intervals.
 
-The ablation run folder records `git_dirty: true` (`reports/results/ablations_v2/meta.json`), so the
-code state of these runs is not a clean commit.
+The ablation evaluation was re-run from clean commit `054c818` (`git_dirty: false` in
+`reports/results/ablations_v2/meta.json`), using the same trained checkpoints. Every prediction and
+coverage metric matched the earlier dirty-tree run exactly; only the wall-clock timing column differs.
 
 ## Source files for this section
 

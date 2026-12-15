@@ -140,7 +140,9 @@ def evaluate_quickstart(data_dir: Path, run_dir: Path, out_dir: Path) -> dict[st
         "reference_model": "cv",
         "threads": 2,
     }
-    return evaluate(cfg)
+    # A smoke run into runs/ on the sample data, not a reported result: a fresh clone or a
+    # developer tree may be dirty, so the clean-tree guard does not apply here.
+    return evaluate(cfg, allow_dirty=True)
 
 
 def print_table(out_dir: Path) -> None:

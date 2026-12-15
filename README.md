@@ -180,7 +180,7 @@ Notes on the pipeline:
 | Module 2 | Adam and AdamW | `src/aistraj/train/loop.py` (`torch.optim.AdamW`, with linear warm-up then cosine decay) |
 | Module 2 | Initialisation, including the zero-init residual head | `src/aistraj/models/seq2seq.py` (`_init_weights`: the mean rows start at zero, so the untrained model predicts constant velocity); `src/aistraj/models/transformer.py` (`_init_weights`, same rule for the head) |
 | Module 3 | Transformer encoder-decoder with an attention map | `src/aistraj/models/transformer.py` (`TransformerForecaster`, `return_attention`); `src/aistraj/viz/figures.py` (`attention_map`); figure `reports/figures/attention_map.png` |
-| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Results (older build `b8df54efb1b3`): [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md) (fine-tuned 2,886 m vs scratch 3,231 m vs CV 4,515 m mean error at +30 min, 8 passenger test vessels). |
+| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Results (older build `b8df54efb1b3`): [`reports/results/superseded/transfer/RESULTS.md`](reports/results/superseded/transfer/RESULTS.md) (fine-tuned 2,886 m vs scratch 3,231 m vs CV 4,515 m mean error at +30 min, 8 passenger test vessels). |
 | Module 4 | GRU and LSTM seq2seq | `src/aistraj/models/seq2seq.py` (`RNNSeq2Seq`, with `cell="gru"` or `cell="lstm"`); `configs/models/gru.yaml`, `configs/models/lstm.yaml`; ADR [0010](docs/decisions/0010-deep-models.md) |
 | Module 4 | Teacher forcing schedule | `src/aistraj/train/loop.py` (`teacher_forcing_ratio`: linear decay from `tf_start` to 0 over `tf_decay_epochs`); `src/aistraj/models/seq2seq.py` (teacher forcing per sample and step). The code default is `tf_start: 0.5`. The model configs set `tf_start: 0.0`, a free-running decoder. The comment in `configs/models/gru.yaml` says teacher forcing hurt with the robust loss (ADR [0021](docs/decisions/0021-robust-mean-loss.md)). |
 
@@ -229,9 +229,9 @@ Notes on the pipeline:
 - [`reports/report.md`](reports/report.md): the written report. The PDF build is [`reports/report.pdf`](reports/report.pdf).
 - [`reports/slides.md`](reports/slides.md): the presentation deck (Marp).
 - [`reports/results/ablations_v2/`](reports/results/ablations_v2/): the final ablations, three seeds per arm (history length, static features, loss). Summary in `reports/RESULTS.md`.
-- [`reports/results/ablations/RESULTS.md`](reports/results/ablations/RESULTS.md): the earlier ablations at reduced scale (history length, static features, loss, uncertainty method).
+- [`reports/results/superseded/ablations/RESULTS.md`](reports/results/superseded/ablations/RESULTS.md): the earlier ablations at reduced scale (history length, static features, loss, uncertainty method).
 - [`reports/results/hybrid/`](reports/results/hybrid/) and [ADR 0035](docs/decisions/0035-past-only-cv-gate.md): the past-only CV gate, a negative result.
-- [`reports/results/transfer/RESULTS.md`](reports/results/transfer/RESULTS.md): transfer learning results.
+- [`reports/results/superseded/transfer/RESULTS.md`](reports/results/superseded/transfer/RESULTS.md): transfer learning results.
 - [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0035).
 - [`docs/data_card.md`](docs/data_card.md): data source, processing, splits and counts.
 - [`docs/environment.md`](docs/environment.md): measured compute environment and sizing budgets.
