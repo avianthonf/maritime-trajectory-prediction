@@ -12,6 +12,7 @@ import shutil
 from pathlib import Path
 from types import ModuleType
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,8 @@ def test_every_block_in_a_document_is_registered() -> None:
         assert found == names, doc
 
 
-def test_drift_is_detected(tmp_path: Path) -> None:
+def _copy_tree(tmp_path: Path) -> tuple[Path, Path]:
+    """A scratch repo with the input CSVs and the three documents, as committed."""
     root = tmp_path / "repo"
     results = root / "reports" / "results"
     for name in INPUTS:
@@ -53,20 +55,92 @@ def test_drift_is_detected(tmp_path: Path) -> None:
     for doc in tables.TARGETS:
         (root / doc).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / doc, root / doc)
+    return root, results
+
+
+# One cell per input CSV, each feeding a known block. The nudge must mark exactly those blocks.
+DRIFT_CASES = [
+    pytest.param(
+        "bootstrap.csv",
+        {"model": "gru", "horizon": 10},
+        "mean",
+        1.0,
+        {"reports/report.md:main_10", "reports/slides.md:slides_mean"},
+        id="bootstrap",
+    ),
+    pytest.param(
+        "coverage.csv",
+        {"model": "gru", "horizon": 10, "level": 0.9},
+        "conformal_cov",
+        0.01,
+        {"reports/report.md:main_10"},
+        id="coverage",
+    ),
+    pytest.param(
+        "summary.csv",
+        {"model": "cv", "horizon": 10},
+        "mean_err_m",
+        1.0,
+        {"reports/RESULTS.md:results_reference"},
+        id="summary",
+    ),
+    pytest.param(
+        "seeds/summary.csv",
+        {"model": "gru_s0", "horizon": 10},
+        "mean_err_m",
+        1.0,
+        {
+            "reports/report.md:seeds_report",
+            "reports/slides.md:slides_seeds",
+            "reports/RESULTS.md:results_seeds",
+        },
+        id="seeds",
+    ),
+]
+
+
+@pytest.mark.parametrize(("csv", "where", "column", "delta", "expected"), DRIFT_CASES)
+def test_drift_is_detected_per_input(
+    tmp_path: Path,
+    csv: str,
+    where: dict[str, object],
+    column: str,
+    delta: float,
+    expected: set[str],
+) -> None:
+    root, results = _copy_tree(tmp_path)
     assert tables.stale_blocks(results, root) == []
 
-    boot = results / "bootstrap.csv"
-    lines = boot.read_text(encoding="utf-8").splitlines()
-    gru = next(i for i, line in enumerate(lines) if line.startswith("gru,10,"))
-    fields = lines[gru].split(",")
-    fields[2] = str(float(fields[2]) + 1.0)  # mean error, nudged by 1 m
-    lines[gru] = ",".join(fields)
-    boot.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path = results / csv
+    df = pd.read_csv(path)
+    mask = pd.Series(True, index=df.index)
+    for key, value in where.items():
+        mask &= df[key].astype(str) == str(value)
+    assert mask.sum() == 1, f"{csv}: {where} must pick one row"
+    df.loc[mask, column] = df.loc[mask, column] + delta
+    df.to_csv(path, index=False)
 
-    stale = tables.stale_blocks(results, root)
-    assert "reports/report.md:main_10" in stale
-    assert "reports/slides.md:slides_mean" in stale
-    assert "reports/report.md:main_20" not in stale
+    assert set(tables.stale_blocks(results, root)) == expected
+
+
+def test_results_md_writer_output_passes_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """make_results_md writes the two RESULTS blocks, so step 6 then 6b of the README works."""
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_file_location(
+        "make_results_md", ROOT / "scripts" / "make_results_md.py"
+    )
+    assert spec is not None and spec.loader is not None
+    writer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(writer)
+
+    root = tmp_path / "repo"
+    (root / "reports").mkdir(parents=True)
+    for doc in tables.TARGETS:
+        shutil.copy(ROOT / doc, root / doc)
+    (root / "reports" / "RESULTS.md").write_text(writer.build(RESULTS), encoding="utf-8")
+    assert tables.stale_blocks(RESULTS, root) == []
 
 
 def test_replace_block_touches_only_the_block() -> None:
