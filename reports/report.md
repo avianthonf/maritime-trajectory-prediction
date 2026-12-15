@@ -94,6 +94,7 @@ The duplicate rate here (41.3 %) differs from the 27.3 % that ADR 0004 measured 
 
 ## 4.4 Resampling and windows
 
+- Each day is processed on its own, so a voyage that crosses midnight UTC is cut into two voyages (`docs/decisions/0043-no-voyage-stitching-across-days.md`). Joining 1 and 2 March gives about 2 % more windows.
 - Each voyage is resampled to a 1-minute grid. Positions are interpolated linearly in a local frame. COG is interpolated through sine and cosine (`docs/decisions/0005-resampling-interval.md`).
 - A window has 30 minutes of history and 30 future minutes. Anchors are taken every 5 minutes. A window is dropped when its median history SOG is below 1 kn (`docs/decisions/0006-windowing-and-history.md`).
 - Each window is centred on its anchor and rotated so that +x follows the anchor's course over ground (`docs/decisions/0007-coordinate-frame-and-features.md`).
