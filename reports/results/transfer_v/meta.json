@@ -1,6 +1,6 @@
 {
-  "created_utc": "2026-12-15T22:02:42+00:00",
-  "git_commit": "592e2ef915a52ddf946d9818c0d6b411571ba571",
+  "created_utc": "2026-12-15T22:35:38+00:00",
+  "git_commit": "2dda314929588c9ba38ff27df8d63d707178cfec",
   "git_dirty": false,
   "data_dir": "/Users/avinash/Projects/mtp-wt/ves-5-transfer-vessel/data/processed/773ce47f2150/main",
   "data_hash": "a59929d79a62",
@@ -15,6 +15,7 @@
     "passenger",
     "hsc"
   ],
+  "calib_ship_groups": null,
   "models": [
     "stay_still",
     "cv",
@@ -58,67 +59,67 @@
   "kalman": null,
   "timings": {
     "stay_still": {
-      "predict_s": 0.0,
-      "summarise_s": 0.157,
+      "predict_s": 0.001,
+      "summarise_s": 0.241,
       "ms_per_window": 0.0
     },
     "cv": {
       "predict_s": 0.002,
-      "summarise_s": 0.145,
+      "summarise_s": 0.213,
       "ms_per_window": 0.0
     },
     "ctrv": {
-      "predict_s": 0.033,
-      "summarise_s": 0.144,
+      "predict_s": 0.071,
+      "summarise_s": 0.22,
       "ms_per_window": 0.0013
     },
     "transfer_scratch_s0": {
-      "predict_s": 3.11,
-      "summarise_s": 76.617,
-      "ms_per_window": 0.1195
+      "predict_s": 4.23,
+      "summarise_s": 91.688,
+      "ms_per_window": 0.1549
     },
     "transfer_scratch_s1": {
-      "predict_s": 10.001,
-      "summarise_s": 83.661,
-      "ms_per_window": 0.3438
+      "predict_s": 4.806,
+      "summarise_s": 84.284,
+      "ms_per_window": 0.1535
     },
     "transfer_scratch_s2": {
-      "predict_s": 5.771,
-      "summarise_s": 74.856,
-      "ms_per_window": 0.2788
+      "predict_s": 3.821,
+      "summarise_s": 80.378,
+      "ms_per_window": 0.1465
     },
     "transfer_finetune_s0": {
-      "predict_s": 3.121,
-      "summarise_s": 74.056,
-      "ms_per_window": 0.1156
+      "predict_s": 3.508,
+      "summarise_s": 78.803,
+      "ms_per_window": 0.1242
     },
     "transfer_finetune_s1": {
-      "predict_s": 3.833,
-      "summarise_s": 74.031,
-      "ms_per_window": 0.1393
+      "predict_s": 3.526,
+      "summarise_s": 85.857,
+      "ms_per_window": 0.1207
     },
     "transfer_finetune_s2": {
-      "predict_s": 3.841,
-      "summarise_s": 82.352,
-      "ms_per_window": 0.1529
+      "predict_s": 5.048,
+      "summarise_s": 92.333,
+      "ms_per_window": 0.1575
     },
     "transfer_pretrain_s0": {
-      "predict_s": 4.789,
-      "summarise_s": 76.135,
-      "ms_per_window": 0.1607
+      "predict_s": 6.308,
+      "summarise_s": 92.601,
+      "ms_per_window": 0.2116
     },
     "transfer_pretrain_s1": {
-      "predict_s": 3.411,
-      "summarise_s": 82.704,
-      "ms_per_window": 0.123
+      "predict_s": 4.143,
+      "summarise_s": 88.989,
+      "ms_per_window": 0.1523
     },
     "transfer_pretrain_s2": {
-      "predict_s": 4.358,
-      "summarise_s": 81.667,
-      "ms_per_window": 0.1434
+      "predict_s": 5.353,
+      "summarise_s": 88.634,
+      "ms_per_window": 0.1914
     }
   },
-  "bootstrap_s": 5.238,
-  "elapsed_s": 755.813,
+  "bootstrap_s": 6.057,
+  "elapsed_s": 833.382,
   "sanity_all_pass": false
 }
