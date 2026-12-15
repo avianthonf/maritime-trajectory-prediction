@@ -176,6 +176,27 @@ planar offsets from the build, so they differ slightly from the haversine errors
 Source: `meta.json`, `splits.<split>.median_sog0_kn`, `cv_error_median_m`, `cv_error_mean_m`. The error
 grows with the horizon in every split (10 < 20 < 30 min), as `CLAUDE.md` section h requires.
 
+### 6.3 June 2024 build (distribution-shift test, ADR 0041)
+
+The same box, filters and split rule as March, on 2024-06-01 to 2024-06-28, build `7de62ee2b936`
+(`configs/data_june2024.yaml`). It is evaluated as test data against the March models and March
+calibration. It is not used for training or calibration.
+
+| Split | Windows | Vessels |
+|---|---:|---:|
+| train | 851,101 | 1,879 |
+| val_es | 48,387 | 132 |
+| calib | 128,307 | 264 |
+| test | 180,067 | 423 |
+| all June splits | 1,207,862 | 2,698 |
+
+Of the 2,698 June vessels, 912 also appear in the March train split (the split is by MMSI, so a
+vessel keeps its group across months). The remaining 1,786 are unseen by the March train split
+(627,624 windows). The unseen-vessel run uses those.
+
+Source: `data/processed/7de62ee2b936/main/meta.json` and the split files, counted with
+`aistraj.eval.run.split_vessels`.
+
 ## 7. Known limitations and biases
 
 - **One month, one season.** March 2024 only. Every split covers 1 to 28 March, and the splits
