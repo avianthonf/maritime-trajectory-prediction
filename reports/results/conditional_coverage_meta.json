@@ -1,0 +1,239 @@
+{
+  "created_utc": "2026-12-15T09:39:00+00:00",
+  "git_commit": "2a44f0a88703a6f2e321315c074f4fa9c0308c21",
+  "git_dirty": true,
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
+  "data_hash": "a59929d79a62",
+  "ensemble_runs": [
+    "runs/v_gru_mdn_s0",
+    "runs/v_gru_mdn_s1",
+    "runs/v_gru_mdn_s2"
+  ],
+  "n_calib_windows": 108553,
+  "n_calib_vessels": 237,
+  "n_test_windows": 157924,
+  "n_test_vessels": 417,
+  "past_feature": {
+    "name": "past_course_change_deg",
+    "k": 10,
+    "units": "degrees"
+  },
+  "nominal": 0.9,
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "groups": [
+    "overall",
+    "manoeuvring",
+    "straight"
+  ],
+  "rule": {
+    "split": "vessel halves, seed 0, each fitted on one half and scored on the other",
+    "criterion": "worst |coverage - 0.9| over {manoeuvring, straight} x {10, 20, 30} min",
+    "marginal_constraint_tol": 0.02,
+    "tie_tol": 0.005,
+    "tie_break": "smaller median 0.9 area at +30 min over all windows",
+    "tertile_edges": "fitted on the fitting half in selection, on the full calib at test"
+  },
+  "s_grid_m_per_min": [
+    0.0,
+    10.0,
+    20.0,
+    40.0,
+    80.0,
+    160.0
+  ],
+  "fixed_edges_deg": {
+    "M2a_turn_5_20": [
+      5.0,
+      20.0
+    ],
+    "M2b_turn_2_10_30": [
+      2.0,
+      10.0,
+      30.0
+    ]
+  },
+  "mondrian_min_count": 200,
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0,
+    "unit": "vessel"
+  },
+  "selected": {
+    "name": "M2b_turn_2_10_30",
+    "family": "M2",
+    "s_m_per_min": 0.0,
+    "edges_deg": [
+      2.0,
+      10.0,
+      30.0
+    ],
+    "edges_source": "fixed",
+    "criterion_gap": 0.15670997796266928,
+    "marginal_gap": 0.005649314623519475,
+    "area30_median_km2_heldout": 26.57065711062519
+  },
+  "selection_outcome": {
+    "selected": "M2b_turn_2_10_30",
+    "criterion_gap": 0.15670997796266928,
+    "marginal_gap": 0.005649314623519475,
+    "area30_median_km2": 26.57065711062519,
+    "eligible": [
+      "M0_global",
+      "M1_turn_tertiles",
+      "M2a_turn_5_20",
+      "M2b_turn_2_10_30",
+      "M3_inflate_s0",
+      "M3_inflate_s10",
+      "M3_inflate_s160",
+      "M3_inflate_s20",
+      "M3_inflate_s40",
+      "M3_inflate_s80",
+      "M4_inflate_s0_turn_tertiles"
+    ],
+    "tie_set": [
+      "M0_global",
+      "M1_turn_tertiles",
+      "M2a_turn_5_20",
+      "M2b_turn_2_10_30",
+      "M3_inflate_s0",
+      "M3_inflate_s10",
+      "M3_inflate_s20",
+      "M4_inflate_s0_turn_tertiles"
+    ],
+    "ranking": [
+      {
+        "name": "M1_turn_tertiles",
+        "gap": 0.15344718641167798,
+        "marginal_gap": 0.0063771261971411475,
+        "area30": 26.586561998312213
+      },
+      {
+        "name": "M4_inflate_s0_turn_tertiles",
+        "gap": 0.15344718641167798,
+        "marginal_gap": 0.0063771261971411475,
+        "area30": 26.586561998312213
+      },
+      {
+        "name": "M0_global",
+        "gap": 0.15412580130911036,
+        "marginal_gap": 0.005786905594271863,
+        "area30": 26.717824513675637
+      },
+      {
+        "name": "M3_inflate_s0",
+        "gap": 0.15412580130911036,
+        "marginal_gap": 0.005786905594271863,
+        "area30": 26.717824513675637
+      },
+      {
+        "name": "M2a_turn_5_20",
+        "gap": 0.1541812942913977,
+        "marginal_gap": 0.00592542768100246,
+        "area30": 26.679434449527733
+      },
+      {
+        "name": "M3_inflate_s10",
+        "gap": 0.15550366183684283,
+        "marginal_gap": 0.006914750458327901,
+        "area30": 27.196639148327552
+      },
+      {
+        "name": "M2b_turn_2_10_30",
+        "gap": 0.15670997796266928,
+        "marginal_gap": 0.005649314623519475,
+        "area30": 26.57065711062519
+      },
+      {
+        "name": "M3_inflate_s20",
+        "gap": 0.15787739744771068,
+        "marginal_gap": 0.00770000981714658,
+        "area30": 28.909987861305115
+      },
+      {
+        "name": "M3_inflate_s40",
+        "gap": 0.15990690913879047,
+        "marginal_gap": 0.01054645733042292,
+        "area30": 34.26413739935596
+      },
+      {
+        "name": "M3_inflate_s160",
+        "gap": 0.16075293472411534,
+        "marginal_gap": 0.013964655880264742,
+        "area30": 51.055460713010966
+      },
+      {
+        "name": "M3_inflate_s80",
+        "gap": 0.16323029223466212,
+        "marginal_gap": 0.012185597224995015,
+        "area30": 42.972045598931174
+      }
+    ],
+    "m3_selected_s": 0.0,
+    "m3_selected_name": "M3_inflate_s0",
+    "family_best": {
+      "M2": "M2b_turn_2_10_30",
+      "M3": "M3_inflate_s0"
+    },
+    "m4_name": "M4_inflate_s0_turn_tertiles"
+  },
+  "test_candidates": {
+    "M0_global": {
+      "family": "M0",
+      "s_m_per_min": 0.0,
+      "edges_deg": null
+    },
+    "M1_turn_tertiles": {
+      "family": "M1",
+      "s_m_per_min": 0.0,
+      "edges_deg": [
+        1.0717806390593907,
+        5.459195646085933
+      ]
+    },
+    "M2b_turn_2_10_30": {
+      "family": "M2",
+      "s_m_per_min": 0.0,
+      "edges_deg": [
+        2.0,
+        10.0,
+        30.0
+      ]
+    },
+    "M3_inflate_s0": {
+      "family": "M3",
+      "s_m_per_min": 0.0,
+      "edges_deg": null
+    },
+    "M4_inflate_s0_turn_tertiles": {
+      "family": "M4",
+      "s_m_per_min": 0.0,
+      "edges_deg": [
+        1.0717806390593907,
+        5.459195646085933
+      ]
+    }
+  },
+  "reference_check": {
+    "reference_file": "reports/results/coverage_by_group.csv",
+    "rows_compared": 12,
+    "max_abs_coverage_diff": 0.0,
+    "max_abs_area_median_diff_km2": 0.0,
+    "n_windows_match": true,
+    "tolerance": 0.002,
+    "passed": true
+  },
+  "separation_calib": {
+    "auc": 0.6604326504527616,
+    "base_rate": 0.32834652197544056,
+    "manoeuvring_share_by_bin": {
+      "turn0": 0.21841145257572409,
+      "turn1": 0.276005969489277,
+      "turn2": 0.49061765925107087
+    }
+  },
+  "m3_s0_equals_m0_heldout": true,
+  "runtime_s": 19.3
+}
