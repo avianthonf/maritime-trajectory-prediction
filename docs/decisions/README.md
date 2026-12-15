@@ -91,3 +91,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0035 | [Past-only CV gate: a hybrid point forecast for the median gap](0035-past-only-cv-gate.md) | Accepted |
 | 0036 | [Geometric-median point forecast for the mixture ensemble](0036-geometric-median-point-forecast.md) | Accepted |
 | 0037 | [Unbounded ACI regions: keep the method, report the share, average over bounded regions](0037-aci-unbounded-regions.md) | Accepted |
+| 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |

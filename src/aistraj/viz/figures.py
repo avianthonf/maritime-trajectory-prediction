@@ -36,11 +36,21 @@ from aistraj.viz.style import (
     MODEL_LINESTYLES,
     MODEL_LINEWIDTHS,
     OKABE_ITO,
+    savefig,
 )
 
 HORIZONS_MIN: tuple[int, ...] = (10, 20, 30)
 
+# Conditional-coverage methods (VES-7): colour and label for each method in the CSV.
+CONDITIONAL_METHODS: dict[str, tuple[str, str]] = {
+    "M0_global": ("M0 global", "#000000"),
+    "M1_turn_tertiles": ("M1 past-turn bins", OKABE_ITO["orange"]),
+    "M5M1_mdn_turn_tertiles": ("M5M1 mixture + past-turn bins", OKABE_ITO["blue"]),
+    "M6_difficulty_global": ("M6 learned difficulty", OKABE_ITO["green"]),
+}
+
 __all__ = [
+    "CONDITIONAL_METHODS",
     "attention_heatmap",
     "attention_map",
     "case_panel",
@@ -50,6 +60,7 @@ __all__ = [
     "error_by_group",
     "error_cdf",
     "error_vs_horizon",
+    "plot_conditional_coverage",
     "training_curves",
     "val_ade_curves",
 ]
@@ -540,3 +551,108 @@ def val_ade_curves(metrics_csv_paths: Sequence[str | Path]) -> mpl.figure.Figure
     ax.legend(frameon=False)
     fig.tight_layout()
     return fig
+
+
+def plot_conditional_coverage(df: pd.DataFrame, path: str | Path) -> Path:
+    """Conditional coverage of the 90 % region, written to ``path`` as a PNG (VES-7).
+
+    ``df`` is ``reports/results/conditional_coverage.csv``. It needs the columns ``method``,
+    ``level``, ``horizon``, ``group``, ``group_kind``, ``coverage``, ``coverage_lo`` and
+    ``coverage_hi``. Left: coverage against horizon for manoeuvring and straight windows, for
+    the methods in ``CONDITIONAL_METHODS``. Right: coverage per past-turn bin at +30 min for M0
+    and M1. Both panels show vessel-cluster 95 % CIs and a dashed line at 0.9. Call
+    ``apply_style()`` before this function. Returns the path written.
+    """
+    need = {
+        "method",
+        "level",
+        "horizon",
+        "group",
+        "group_kind",
+        "coverage",
+        "coverage_lo",
+        "coverage_hi",
+    }
+    missing = need - set(df.columns)
+    if missing:
+        raise ValueError(f"conditional coverage table lacks columns {sorted(missing)}")
+    nominal = 0.9
+    at_level = df[np.isclose(df["level"].astype(float), nominal)]
+
+    def pct(sub: pd.DataFrame, col: str) -> np.ndarray:
+        return 100.0 * sub[col].to_numpy(dtype=float)
+
+    fig, (ax_h, ax_b) = plt.subplots(
+        1, 2, figsize=(9.2, 4.6), gridspec_kw={"width_ratios": [1.25, 1.0]}
+    )
+
+    # Left: coverage against horizon. Manoeuvring is solid with circles, straight dotted with
+    # squares. The three methods are offset along the horizon axis so their bars do not overlap.
+    manoeuvre = at_level[at_level["group_kind"] == "manoeuvre"]
+    group_style = {"manoeuvring": ("-", "o"), "straight": (":", "s")}
+    offsets = {"M0_global": -0.5, "M5M1_mdn_turn_tertiles": 0.0, "M6_difficulty_global": 0.5}
+    for method, offset in offsets.items():
+        label, colour = CONDITIONAL_METHODS[method]
+        for group, (linestyle, marker) in group_style.items():
+            sub = manoeuvre[(manoeuvre["method"] == method) & (manoeuvre["group"] == group)]
+            sub = sub.sort_values("horizon")
+            if sub.empty:
+                raise ValueError(f"no {method} rows for {group} at the 0.9 level")
+            cov = pct(sub, "coverage")
+            lo = pct(sub, "coverage_lo")
+            hi = pct(sub, "coverage_hi")
+            ax_h.errorbar(
+                sub["horizon"].to_numpy(dtype=float) + offset,
+                cov,
+                yerr=[cov - lo, hi - cov],
+                color=colour,
+                linestyle=linestyle,
+                marker=marker,
+                markersize=4,
+                linewidth=1.4,
+                capsize=2,
+                label=f"{label}, {group}",
+            )
+    ax_h.axhline(100 * nominal, color="#444444", linestyle="--", linewidth=1.0)
+    ax_h.set_xticks([10, 20, 30])
+    ax_h.set_ylim(68, 100)
+    ax_h.set_xlabel("Forecast horizon (minutes)")
+    ax_h.set_ylabel("Coverage of the 90 % region (%)")
+    ax_h.set_title("Coverage by horizon, by manoeuvre")
+    ax_h.legend(frameon=False, fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
+
+    # Right: coverage per past-turn bin at +30 min, M0 and M1 side by side.
+    bins = at_level[(at_level["group_kind"] == "past_turn") & (at_level["horizon"] == 30)]
+    names = list(dict.fromkeys(bins["group"]))
+    if not names:
+        raise ValueError("no past_turn rows at +30 min and the 0.9 level")
+    x = np.arange(len(names))
+    for i, method in enumerate(("M0_global", "M1_turn_tertiles")):
+        label, colour = CONDITIONAL_METHODS[method]
+        sub = bins[bins["method"] == method].set_index("group").loc[names]
+        cov = pct(sub, "coverage")
+        lo = pct(sub, "coverage_lo")
+        hi = pct(sub, "coverage_hi")
+        ax_b.errorbar(
+            x + (i - 0.5) * 0.22,
+            cov,
+            yerr=[cov - lo, hi - cov],
+            fmt="o",
+            color=colour,
+            markersize=5,
+            capsize=3,
+            linewidth=1.4,
+            label=label,
+        )
+    ax_b.axhline(100 * nominal, color="#444444", linestyle="--", linewidth=1.0)
+    ax_b.set_xticks(x)
+    ax_b.set_xticklabels(names)
+    ax_b.set_ylim(80, 100)
+    ax_b.set_xlabel("Past course change over 10 min (bin, degrees)")
+    ax_b.set_ylabel("Coverage at +30 minutes (%)")
+    ax_b.set_title("Coverage by past-turn bin at +30 min")
+    ax_b.legend(frameon=False, fontsize=7, loc="lower left")
+    fig.tight_layout()
+    out = savefig(fig, path)
+    plt.close(fig)
+    return out

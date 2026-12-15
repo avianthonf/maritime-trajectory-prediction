@@ -365,9 +365,45 @@ Marginal coverage hides groups. The table below gives the 90% coverage of the en
 
 On manoeuvring windows the ensemble's 90% split region covers 79.5, 77.4 and 75.2% of windows at +10, +20 and +30 minutes. On straight windows the same region covers 94.9 to 97.3%. Mondrian by ship group does not change this. It groups by ship type and not by manoeuvre, and the manoeuvring coverage at +30 minutes is 74.7% (Mondrian) and 75.7% (ACI). The HSC group falls back to the global threshold, so its coverage is the same under the split and Mondrian methods (78.1% at +30 minutes). Mondrian raises the coverage of the high-density bin from 81.6 to 83.5% at +10 minutes, and from 83.5 to 84.2% at +30 minutes. This is a partial effect.
 
+**Conditional coverage study (VES-7).** We tested whether a region that uses only information available at forecast time can close the manoeuvring gap. Fifteen candidate regions in seven families were fitted on the calibration split only. The selection rule was written and committed before the first test read. Round 1 of the study (M0 to M4) picked M2b. Round 2 then added M5, M5M1, M6 and M6b after round 1's test result had been read, and the same rule picked M5M1, by a tie-break of about half a point. The table below compares that pick with the production region (M0) and with the learned difficulty normaliser (M6), on the test windows, at 90%. No tested candidate reaches 90% on manoeuvring windows at +30 minutes, and the pick is no better than M0 there. Production keeps M0. The reasons, including the override of the rule's pick, are in ADR 0038 (`docs/decisions/0038-conditional-coverage-manoeuvres.md`).
+
+| Method | Group | +10 / +20 / +30 min (%) |
+|---|---|---|
+| M0, production | Manoeuvring | 79.5 / 77.4 / 75.2 |
+| M5M1, rule's pick | Manoeuvring | 77.7 / 76.6 / 75.2 |
+| M6, learned difficulty | Manoeuvring | 80.1 / 76.2 / 75.0 |
+| M0, production | Straight | 94.9 / 96.6 / 97.3 |
+| M5M1, rule's pick | Straight | 94.5 / 96.1 / 96.9 |
+| M6, learned difficulty | Straight | 93.5 / 95.6 / 97.1 |
+
+Source: `reports/results/conditional_coverage.csv` (`group_kind` = `manoeuvre`, level 0.9). The pick is lower than M0 on manoeuvring windows at +10 and +20 minutes, and equal at +30. M6's thresholds were fitted on one calibration vessel half (about half the calibration windows), so M6 is not like-for-like with M0.
+
+**Straight ceiling.** VES-7's acceptance test has two parts: manoeuvring coverage within a few points of 90%, and straight windows no longer above 95%. Neither part is met. At 90% on test, straight coverage at +20 and +30 minutes is above 95% for each of the seven methods evaluated: M0 covers 96.6 and 97.3%, M5M1 covers 96.1 and 96.9%, and M6 covers 95.6 and 97.1% (`reports/results/conditional_coverage.csv`). At +10 minutes straight coverage is 93.5 to 94.9%.
+
+Conditioning on the past works in part, because the past is observable at forecast time. The second table splits the test windows by the past course change over the last 10 minutes, into three bins at the calibration tertiles. The edges are 1.07 and 5.46°, shown rounded. The bins hold 22.0%, 27.9% and 50.8% manoeuvring windows. M1 fits a separate threshold per bin. At 90%, its lowest bin covers 90.2 to 90.6%, where M0 covers 90.5 to 92.1%. Its top bin covers 88.4 to 88.9%, which is 1.1 to 1.6 points short of nominal, and its +10 minute interval excludes 90%. At 50%, the top bin moves from 38.0 to 39.5% under M0 to 47.3 to 49.6% under M1, and the lowest bin moves from 57.2 to 60.3% to 49.0 to 49.5%. The middle bin is near 90% under both methods. M1 is an option for users who want calibration conditional on observable state. It is not the headline method, because its gain at 90% is small (ADR 0038).
+
+| Past-turn bin (manoeuvring share) | Level | Method | +10 min (%) [95% CI] | +20 min (%) [95% CI] | +30 min (%) [95% CI] |
+|----------------------------|------|--------|-----------------|-----------------|-----------------|
+| Under 1.1° (22.0%) | 90% | M0 | 92.1 [91.6, 92.5] | 91.4 [90.7, 92.0] | 90.5 [89.6, 91.2] |
+| Under 1.1° (22.0%) | 90% | M1 | 90.2 [89.6, 90.7] | 90.6 [89.8, 91.2] | 90.3 [89.4, 91.0] |
+| Under 1.1° (22.0%) | 50% | M0 | 60.3 [58.9, 61.6] | 58.8 [57.2, 60.2] | 57.2 [55.4, 58.7] |
+| Under 1.1° (22.0%) | 50% | M1 | 49.5 [48.1, 50.9] | 49.1 [47.5, 50.5] | 49.0 [47.4, 50.4] |
+| 1.1 to 5.5° (27.9%) | 90% | M0 | 90.6 [90.0, 91.2] | 90.4 [89.5, 91.2] | 90.0 [88.9, 90.8] |
+| 1.1 to 5.5° (27.9%) | 90% | M1 | 90.4 [89.8, 91.0] | 91.0 [90.1, 91.7] | 90.3 [89.3, 91.1] |
+| 1.1 to 5.5° (27.9%) | 50% | M0 | 51.8 [50.4, 53.2] | 51.0 [49.5, 52.6] | 50.1 [48.5, 51.8] |
+| 1.1 to 5.5° (27.9%) | 50% | M1 | 50.1 [48.7, 51.5] | 49.8 [48.3, 51.3] | 49.8 [48.2, 51.5] |
+| 5.5° and above (50.8%) | 90% | M0 | 86.5 [84.9, 87.8] | 88.5 [86.5, 90.0] | 89.0 [86.7, 90.5] |
+| 5.5° and above (50.8%) | 90% | M1 | 88.4 [87.0, 89.6] | 88.8 [86.8, 90.2] | 88.9 [86.7, 90.4] |
+| 5.5° and above (50.8%) | 50% | M0 | 38.0 [36.4, 39.4] | 38.3 [36.4, 40.0] | 39.5 [37.4, 41.4] |
+| 5.5° and above (50.8%) | 50% | M1 | 49.6 [47.7, 51.1] | 48.5 [46.5, 50.3] | 47.3 [44.9, 49.2] |
+
+Source: `reports/results/conditional_coverage.csv` (`group_kind` = `past_turn`). The intervals are 95% percentile intervals from a vessel-cluster bootstrap with 1,000 resamples (`reports/results/conditional_coverage_meta.json`, `bootstrap`). The manoeuvring shares are from the same meta file (`past_turn_bins`).
+
+![Left: 90% coverage of the ensemble on the test windows, by horizon, for manoeuvring and straight windows, for M0, M5M1 and M6, with vessel-cluster 95% intervals. Right: 90% coverage at +30 minutes by past-turn bin, for M0 and M1, with the same intervals. Made by `scripts/plot_conditional_coverage.py` from `reports/results/conditional_coverage.csv` (ADR 0038).](figures/conditional_coverage.png)
+
 The median 90% region at +30 minutes is 28.72 km² for the ensemble and 88.45 km² for CV (`reports/results/coverage.csv`). For 18 of the 60 ACI rows, some windows have an unbounded region, so the mean area was infinite before ADR 0037. The cause is a burst of misses that drives the delayed ACI level to zero or below, where the threshold is +inf (ADR 0037). The share of unbounded windows is below 1% in every row (at most 0.89%, `inf_share` in `reports/results/coverage.csv` and `reports/results/aci_diagnostics.csv`), and coverage does not change. In `area_km2`, the ACI rows are conditional means over bounded windows only, while the split, Mondrian and CV rows are unconditional means. The column mixes estimands, so compare medians (`area_km2_median`, all windows), or read an ACI mean with `inf_share`. For the ensemble at +30 minutes, the ACI conditional mean is 61.98 km² and the median is 30.09 km² (ADR 0037).
 
-The report does not claim conditional coverage. The coverage is near nominal over all windows and over most groups, but not for manoeuvring windows.
+The report does not claim conditional coverage on manoeuvring windows. No region that uses only the past reaches 90% there at +30 minutes (VES-7, above). The coverage is near nominal over all windows and over most groups. Conditional on the past-turn bin, M1 brings the lowest bin close to nominal at 90%, but not the top bin, where manoeuvres concentrate. These results are documented, and M1 is not adopted as the headline method (ADR 0038).
 
 ## 7.4 Breakdowns
 
@@ -561,11 +597,11 @@ The validation selection and the test ranking differ. The TCN has the highest va
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
 
-The per-segment coverage gap is the larger issue. Manoeuvring windows are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close the manoeuvre gap. A Mondrian partition by manoeuvre would be the next step, and it would need a calibration set with enough manoeuvring windows. We did not run that test. The regions should be read as marginally calibrated for this month and this region, and as under-covering manoeuvring windows.
+The per-segment coverage gap is the larger issue. Manoeuvring windows are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close the manoeuvre gap. A partition by the manoeuvre label itself cannot be used at forecast time, because the label is defined from the future track. Section 7.3 reports a study of regions that use only the past (ADR 0038). None of them brings manoeuvring windows to 90%; a partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and as under-covering manoeuvring windows.
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a Mondrian partition by manoeuvre; the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
 
 # 10. Limitations
 
@@ -604,6 +640,8 @@ The following items are not in the listed results files, and are left as placeho
 - The source of the 547 m validation ADE for GRU+MDN in `configs/eval_vessel_v5.yaml`, against 548.0 m in the run record (Section 5.8).
 - The transfer experiment on the vessel-only split (Section 8.3).
 - A script that writes the tables of Sections 7 and 8 from the CSVs (Section 12).
+
+One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 
 # 11. Syllabus mapping
 
