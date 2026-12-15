@@ -23,7 +23,7 @@ level 0.9:
 - 18 model-horizon rows have at least one unbounded window. The 50% level never goes infinite.
 - No unbounded window falls in the first 1% of the stream, so the cause is not a warm-up effect.
 - Each episode follows a burst of misses. The miss rate in the pre-episode windows
-  (`pre_episode_miss_rate`) is 0.107 to 0.163, against 0.100 overall.
+  (`pre_episode_miss_rate`, distinct windows) is 0.110 to 0.169, against 0.100 overall.
 - Episode lengths have a median of 2 to 65 windows, and a maximum of up to 222.
 - Capping an infinite threshold at the largest calibration score would move coverage by about
   0.0063 points (0.00633, the largest difference over all rows). This is a static recomputation
