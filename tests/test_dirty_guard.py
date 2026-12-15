@@ -249,3 +249,18 @@ def test_untracked_file_is_dirty_even_when_git_hides_untracked_by_config(
     assert run.git_commit()[1] is False
     (repo / "stray.txt").write_text("untracked\n", encoding="utf-8")
     assert run.git_commit()[1] is True
+
+
+def test_git_failure_is_reported_as_a_failure_not_as_a_moved_head(monkeypatch) -> None:
+    def git_missing(*args, **kwargs):
+        raise OSError("git is not installed")
+
+    monkeypatch.setattr(run.subprocess, "run", git_missing)
+    assert run.git_commit() == ("unknown", True)
+    with pytest.raises(run.DirtyTreeError, match="git could not report the repository state"):
+        run.require_clean_tree(False)
+    with pytest.raises(run.DirtyTreeError) as info:
+        run.require_clean_tree(False, expected_sha=SHA)
+    assert "git could not report the repository state" in str(info.value)
+    assert "HEAD changed" not in str(info.value)
+    assert run.require_clean_tree(True, expected_sha=SHA) == ("unknown", True)

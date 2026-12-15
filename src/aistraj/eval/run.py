@@ -423,6 +423,15 @@ def require_clean_tree(
     counts as dirty.
     """
     sha, dirty = git_commit(exclude)
+    if sha == "unknown":
+        # git could not answer, so there is no commit to compare with expected_sha.
+        if not allow_dirty:
+            raise DirtyTreeError(
+                "git could not report the repository state, so meta.json cannot tie the results "
+                "to a commit. Check that git works in this checkout, or pass --allow-dirty to "
+                "write meta.json with git_dirty: true."
+            )
+        return sha, True
     moved = expected_sha is not None and sha != expected_sha
     if moved:
         dirty = True
