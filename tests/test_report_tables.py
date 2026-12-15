@@ -18,7 +18,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "reports" / "results"
 # The CSVs the tables read. Copied into a temporary tree for the drift test below.
-INPUTS = ["bootstrap.csv", "coverage.csv", "summary.csv", "seeds/summary.csv"]
+INPUTS = [
+    "bootstrap.csv",
+    "coverage.csv",
+    "summary.csv",
+    "seeds/summary.csv",
+    "traisformer/bootstrap.csv",
+    "traisformer/coverage.csv",
+]
 
 
 def _load() -> ModuleType:
@@ -83,6 +90,22 @@ DRIFT_CASES = [
         1.0,
         {"reports/RESULTS.md:results_reference"},
         id="summary",
+    ),
+    pytest.param(
+        "traisformer/bootstrap.csv",
+        {"model": "traisformer", "horizon": 10},
+        "mean",
+        1.0,
+        {"reports/report.md:traisformer_report", "reports/slides.md:slides_traisformer"},
+        id="traisformer_bootstrap",
+    ),
+    pytest.param(
+        "traisformer/coverage.csv",
+        {"model": "traisformer", "horizon": 10, "level": 0.9},
+        "conformal_cov",
+        0.01,
+        {"reports/report.md:traisformer_coverage"},
+        id="traisformer_coverage",
     ),
     pytest.param(
         "seeds/summary.csv",
