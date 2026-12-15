@@ -1,0 +1,4 @@
+subset,n_windows,n_vessels,share_of_windows
+all_test_windows,157924,417,1.0000
+route_duplicated,105682,409,0.6692
+imo_twin_test_mmsis,371,2,0.0023

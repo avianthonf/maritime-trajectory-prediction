@@ -1,0 +1,22 @@
+{
+  "build_dir": "data/processed/773ce47f2150/main",
+  "errors": "runs/eval_vessel_v5/per_window_errors.npz",
+  "radius_m": 1000.0,
+  "track_rms_m": 300.0,
+  "track_steps": [
+    0,
+    6,
+    12,
+    18,
+    24,
+    29
+  ],
+  "reference_set": "train windows only",
+  "n_boot": 1000,
+  "imo_twin_test_mmsis": [
+    314843000,
+    255805937
+  ],
+  "git_commit": "54dc2a53a6ab2c7596d3dd966c8c427bcba303bc",
+  "git_dirty": false
+}
