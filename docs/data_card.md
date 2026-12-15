@@ -209,6 +209,7 @@ grows with the horizon in every split (10 < 20 < 30 min), as `CLAUDE.md` section
   UTC (`ingest.py` docstring). Neither is checked against the DMA specification or a known event
   (research note 01, section 5, item 10). Day boundaries depend on the UTC assumption.
 - **Stationary windows are dropped** (median SOG below 1 kn over the history). The number dropped is in `meta.json` (`n_dropped_stationary`, section 4), so the population of stopped vessels can be sized from the files.
+- **Voyages are cut at midnight UTC.** Each day is built on its own, so a voyage crossing midnight becomes two (ADR 0018, ADR 0043). Joining two days gives about 2 % more windows (1,468 of 70,260 on 1-2 March 2024).
 - **Windows are not independent** (section 5).
 - **Licence.** The terms are unverified (section 2).
 - **Pilot build.** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty tree
