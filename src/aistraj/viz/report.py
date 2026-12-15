@@ -66,6 +66,8 @@ SKILL_N_BOOT = 1000  # vessel-cluster draws for the interval of the median skill
 # The five converged deep runs (seed 0). A run whose name contains EXCLUDED_RUN_MARKER is a
 # separate VES-3 baseline that the published figures do not use.
 DEFAULT_RUNS_GLOB = "runs/v_*_s0"
+# Every seed of every model, for the training curves (VES-9): the forecasts use seed 0 only.
+DEFAULT_CURVES_GLOB = "runs/v_*_s*"
 EXCLUDED_RUN_MARKER = "traisformer"
 
 
@@ -552,15 +554,17 @@ def build_report(
     command: str,
     run_dirs: Sequence[Path],
     log: Log = print,
-    region_levels: Sequence[float] = (0.9,),
+    region_levels: Sequence[float] = (0.5, 0.9),
     extras: Extras | None = None,
     model_runs: Sequence[Path] | None = None,
     runs_glob: str | None = None,
+    curve_dirs: Sequence[Path] | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
-    ``run_dirs`` are the finished runs for the training curves (see ``resolve_run_dirs``).
-    ``model_runs`` gives the forecasts in the case panels and defaults to ``run_dirs``.
+    ``run_dirs`` are the finished runs for the forecasts (see ``resolve_run_dirs``), and
+    ``model_runs`` replaces them for the case panels. ``curve_dirs`` are the runs for the
+    training curves, every seed; it defaults to ``run_dirs``.
     ``runs_glob`` is the pattern they were resolved from, recorded in the README.
 
     Figures that need an input that is absent (the per-window errors, the run directories, the
@@ -640,18 +644,20 @@ def build_report(
     # changes under the script, and its curve is incomplete.
     run_dirs = list(run_dirs)
     runs_line = _runs_line(run_dirs, runs_glob)
-    if run_dirs:
-        fig = figures.val_ade_curves([d / "metrics.csv" for d in run_dirs])
+    curves = list(curve_dirs) if curve_dirs is not None else run_dirs
+    if curves:
+        fig = figures.val_ade_curves([d / "metrics.csv" for d in curves])
         _save(fig, out, "val_ade_curves.png")
         records.append(
             FigureRecord(
                 "val_ade_curves.png",
-                "Validation ADE per epoch for each finished run (dot = selected checkpoint)",
-                "runs: " + ", ".join(d.name for d in run_dirs),
+                "Validation ADE per epoch, one line per model (mean over its seeds, band = seed "
+                "range; dot = selected checkpoint)",
+                "runs: " + ", ".join(d.name for d in curves),
             )
         )
     else:
-        log(f"no finished run matches {runs_glob or 'the run glob'}: training curves skipped")
+        log("no finished run for the training curves: skipped")
 
     if data_dir is None or not (Path(data_dir) / "test.npz").is_file():
         log("test.npz not found: data coverage, case panels, GIF and map skipped")
@@ -743,7 +749,8 @@ def build_report(
             records.append(
                 FigureRecord(
                     name,
-                    f"Case panel, {choice.name}: history, truth, forecasts, 50 % and 90 % regions",
+                    f"Case panel, {choice.name}: history, truth, forecasts, "
+                    f"{figures.region_levels_text(region_levels)} regions",
                     f"window {choice.index} ({choice.rule}); value {choice.value:.1f}; "
                     f"best-model +30 min error {choice.error_30_m:.0f} m "
                     f"({choice.error_pct:.0f} percentile)",

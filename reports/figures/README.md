@@ -27,9 +27,9 @@ Inputs:
 
 The run glob selects the five converged runs; the Transformer run `v_traisformer_s0` is skipped.
 
-The legend of `val_ade_curves.png` shows the run names (`v_gru_s0` and so on), not the model
-labels. The function labels a run by its directory name, and the `main_` prefix it strips is not
-present in these run names.
+The legend of `val_ade_curves.png` has one line per model, labelled by model. Each line is the mean
+over the seeds at each epoch, the shaded band is the min-max over seeds, and a dot marks each
+seed's selected checkpoint.
 
 ## Figures
 
@@ -42,37 +42,42 @@ Runs: glob `runs/v_*_s0`, 5 finished: v_gru_s0, v_lstm_s0, v_transformer_s0, v_t
 
 | File | Size (KB) | What it shows | Flags | Notes |
 |---|---:|---|---|---|
-| `error_vs_horizon.png` | 76 | Mean displacement error at +10, +20, +30 min, all models, 95 % bootstrap bands | none | |
-| `coverage_vs_nominal.png` | 71 | Conformal coverage on the test windows against nominal level, averaged over horizons | none | |
-| `error_cdf_10min.png` | 65 | Empirical CDF of the per-window error at +10 min | none | |
-| `error_cdf_20min.png` | 67 | Empirical CDF of the per-window error at +20 min | none | |
-| `error_cdf_30min.png` | 70 | Empirical CDF of the per-window error at +30 min | none | |
-| `error_by_density.png` | 87 | Mean displacement error at +10, +20 and +30 min by traffic density bin (ADR 0030), per model, with window counts | `--no-density` | |
-| `error_by_ship_group.png` | 66 | Mean error at +30 min by ship group, per model, with window counts | none | |
-| `error_by_speed_band.png` | 55 | Mean error at +30 min by speed band (kn), per model, with window counts | none | |
-| `error_by_manoeuvre.png` | 49 | Mean error at +30 min by manoeuvre, per model, with window counts | none | |
-| `val_ade_curves.png` | 123 | Validation ADE per epoch for the five deep runs (dot = selected checkpoint) | none | Legend shows run names, not model labels |
-| `coverage_heatmap_test.png` | 91 | Density of the test-window anchor positions over the study area, with coastline | none | |
-| `skill_vs_cv.png` | 133 | Median skill against constant velocity at +10, +20 and +30 min, all test windows, 95 % vessel-cluster bands; right panel: share of windows better than CV | `--no-skill` | skill = 1 - err_model / err_cv per window; windows with CV error under 1 m dropped; 1000 vessel-cluster draws |
-| `skill_vs_cv_by_segment.png` | 389 | Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands | `--no-skill` | segments as in `skill.csv`; panel title gives the windows at +30 min |
-| `error_map_30min.png` | 73 | Median +30 min displacement error of the ensemble, per 0.05 deg cell over the coastline | `--no-spatial` | windows placed at the anchor; cells with at least 50 windows |
-| `skill_map_30min.png` | 82 | Median +30 min skill of the ensemble against constant velocity, per 0.05 deg cell | `--no-spatial` | skill = 1 - err_ensemble / err_cv per window, CV error under 1 m dropped; cells with at least 50 windows; blue is better than CV |
-| `case_straight.png` | 60 | Case panel, straight: history, truth, forecasts, conformal regions | none | window 12135 (course change < 2 deg, speed change < 5 %, closest to median error); value -0.2; best-model +30 min error 707 m (50 percentile) |
-| `case_turn.png` | 104 | Case panel, turn: history, truth, forecasts, conformal regions | none | window 3016 (largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching the track, not turning on the spot); value -120.0; best-model +30 min error 3280 m (84 percentile) |
-| `case_slowdown.png` | 94 | Case panel, slowdown: history, truth, forecasts, conformal regions | none | window 38030 (speed at least halved over the history, still moving; value: last/first speed ratio); value 0.1; best-model +30 min error 2987 m (82 percentile) |
-| `case_failure.png` | 85 | Case panel, failure: history, truth, forecasts, conformal regions | none | window 89259 (largest 30-min error of the best model); value 28334.5; best-model +30 min error 28335 m (100 percentile) |
-| `case_sog_mismatch.png` | 68 | Case panel, sog_mismatch: history, truth, forecasts, conformal regions | none | window 839 (reported SOG < 1 kn at the anchor while the last 5 min moved > 5 kn; largest speed); value 0.0; best-model +30 min error 141 m (8 percentile) |
-| `case_harbour.png` | 91 | Case panel, harbour: history, truth, forecasts, conformal regions | `--no-case-studies` | window 12306 (future ends within 2 km of a port, at least 6 kn over the first 10 history minutes, last 10 minutes of the truth at most half of that speed; nearest port Göteborg); value 0.0; best-model +30 min error 1742 m (71 percentile) |
-| `case_crossing.png` | 93 | Case panel, crossing: history, truth, forecasts, conformal regions | `--no-case-studies` | window 116822 (high-density bin, mean speed at least 8 kn, course at the anchor at least 60 deg from the dominant course of its 0.05 deg cell; value: course difference in deg); value 152.8; best-model +30 min error 205 m (15 percentile) |
-| `case_voyage.gif` | 103 | Voyage with the most test windows, one frame per anchor | none | 24 anchors of voyage 2024-03-22/219370000_0, every model in the case panels |
-| `trajectory_3d.png` | 112 | 3D space-time view: longitude, latitude and minutes from the anchor for 4 cases, history, truth and each model's forecast | `--no-space-time` | interactive version: `reports/maps/trajectory_3d.html`; cases: MMSI 304030000 (cargo), 2024-03-01T15:22 UTC, MMSI 265610950 (tug_service), 2024-03-07T19:04 UTC, MMSI 256717000 (tanker), 2024-03-03T14:39 UTC, MMSI 219000158 (tug_service), 2024-03-22T21:47 UTC |
-| `attention_map.png` | 67 | Transformer cross-attention (forecast step by history step): mean over 2000 seeded test windows, and the turn case window | none (needs the transformer run) | windows sampled with seed 0; turn window 3016 |
+| `error_vs_horizon.png` | 61 | Mean displacement error at +10, +20, +30 min, all models, 95 % bootstrap bands | none | |
+| `coverage_vs_nominal.png` | 60 | Conformal coverage on the test windows against nominal level, averaged over horizons | none | |
+| `error_cdf_10min.png` | 49 | Empirical CDF of the per-window error at +10 min | none | |
+| `error_cdf_20min.png` | 53 | Empirical CDF of the per-window error at +20 min | none | |
+| `error_cdf_30min.png` | 55 | Empirical CDF of the per-window error at +30 min | none | |
+| `error_by_density.png` | 60 | Mean displacement error at +10, +20 and +30 min by traffic density bin (ADR 0030), per model, with window counts | `--no-density` | |
+| `error_by_ship_group.png` | 48 | Mean error at +30 min by ship group, per model, with window counts | none | |
+| `error_by_speed_band.png` | 38 | Mean error at +30 min by speed band (kn), per model, with window counts | none | |
+| `error_by_manoeuvre.png` | 35 | Mean error at +30 min by manoeuvre, per model, with window counts | none | |
+| `val_ade_curves.png` | 103 | Validation ADE per epoch, one line per model (mean over seeds; dot = selected checkpoint) | none | Shaded band is the min-max over seeds |
+| `coverage_heatmap_test.png` | 76 | Density of the test-window anchor positions over the study area, with coastline | none | |
+| `skill_vs_cv.png` | 108 | Median skill against constant velocity at +10, +20 and +30 min, all test windows, 95 % vessel-cluster bands; right panel: share of windows better than CV | `--no-skill` | skill = 1 - err_model / err_cv per window; windows with CV error under 1 m dropped; 1000 vessel-cluster draws |
+| `skill_vs_cv_by_segment.png` | 341 | Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands | `--no-skill` | segments as in `skill.csv`; panel title gives the windows at +30 min. The density panel drops windows with CV error below 1 m (skill is undefined there), so its counts are below `error_by_density.png` |
+| `error_map_30min.png` | 54 | Median +30 min displacement error of the ensemble, per 0.05 deg cell over the coastline | `--no-spatial` | windows placed at the anchor; cells with at least 50 windows |
+| `skill_map_30min.png` | 62 | Median +30 min skill of the ensemble against constant velocity, per 0.05 deg cell | `--no-spatial` | skill = 1 - err_ensemble / err_cv per window, CV error under 1 m dropped; cells with at least 50 windows; blue is better than CV |
+| `case_straight.png` | 48 | Case panel, straight: history, truth, forecasts, conformal regions | none | window 12135 (course change < 2 deg, speed change < 5 %, closest to median error); value -0.2; best-model +30 min error 707 m (50 percentile) |
+| `case_turn.png` | 87 | Case panel, turn: history, truth, forecasts, conformal regions | none | window 3016 (largest course change of 45 to 120 deg at 8 kn or more, reported SOG matching the track, not turning on the spot); value -120.0; best-model +30 min error 3280 m (84 percentile) |
+| `case_slowdown.png` | 81 | Case panel, slowdown: history, truth, forecasts, conformal regions | none | window 38030 (speed at least halved over the history, still moving; value: last/first speed ratio); value 0.1; best-model +30 min error 2987 m (82 percentile) |
+| `case_failure.png` | 69 | Case panel, failure: history, truth, forecasts, conformal regions | none | window 89259 (largest 30-min error of the best model); value 28334.5; best-model +30 min error 28335 m (100 percentile) |
+| `case_sog_mismatch.png` | 59 | Case panel, sog_mismatch: history, truth, forecasts, conformal regions | none | window 839 (reported SOG < 1 kn at the anchor while the last 5 min moved > 5 kn; largest speed); value 0.0; best-model +30 min error 141 m (8 percentile) |
+| `case_harbour.png` | 76 | Case panel, harbour: history, truth, forecasts, conformal regions | `--no-case-studies` | window 12306 (future ends within 2 km of a port, at least 6 kn over the first 10 history minutes, last 10 minutes of the truth at most half of that speed; nearest port Göteborg); value 0.0; best-model +30 min error 1742 m (71 percentile) |
+| `case_crossing.png` | 79 | Case panel, crossing: history, truth, forecasts, conformal regions | `--no-case-studies` | window 116822 (high-density bin, mean speed at least 8 kn, course at the anchor at least 60 deg from the dominant course of its 0.05 deg cell; value: course difference in deg); value 152.8; best-model +30 min error 205 m (15 percentile) |
+| `case_voyage.gif` | 104 | Voyage with the most test windows, one frame per anchor | none | 24 anchors of voyage 2024-03-22/219370000_0, every model in the case panels |
+| `trajectory_3d.png` | 88 | 3D space-time view: longitude, latitude and minutes from the anchor for 4 cases, history, truth and each model's forecast | `--no-space-time` | interactive version: `reports/maps/trajectory_3d.html`; cases: MMSI 304030000 (cargo), 2024-03-01T15:22 UTC, MMSI 265610950 (tug_service), 2024-03-07T19:04 UTC, MMSI 256717000 (tanker), 2024-03-03T14:39 UTC, MMSI 219000158 (tug_service), 2024-03-22T21:47 UTC |
+| `attention_map.png` | 51 | Transformer cross-attention (forecast step by history step): mean over 2000 seeded test windows, and the turn case window | none (needs the transformer run) | windows sampled with seed 0; turn window 3016 |
+| `trips.html` | not written | Animated map of one busy test period: a sample of 250 tracks, with the forecasts of 3 highlighted windows |  | interactive HTML (folium, OpenStreetMap tiles); each dot is a vessel, one minute of data per step; the forecast starts at each highlighted window's anchor; windows: MMSI 265610950 (tug_service), 2024-03-20T19:59 UTC, MMSI 219031797 (hsc), 2024-03-20T20:10 UTC, MMSI 219010873 (tug_service), 2024-03-20T19:35 UTC |
 <!-- END AUTO -->
 
-The case panels are drawn with the default `--case-levels 0.9`, so they show the 90 % conformal
-regions only. The caption text written by the script (`report.py`) says "50 % and 90 %" and is
-hard-coded; it does not match the drawn levels. Pass `--case-levels 0.5 0.9` to draw both levels,
-or correct the caption in the script.
+The case panels are drawn with the default `--case-levels 0.5 0.9`: the 50 % and 90 % conformal
+regions of the best model and of CV at +10, +20 and +30 min. The caption text is built from the
+levels drawn (`figures.region_levels_text`), so it names the same levels as the picture.
+
+The density figures (`error_by_density.png`, and the density panel of `skill_vs_cv_by_segment.png`)
+use `density_test.parquet` built from the daily fix files (ADR 0030) and the committed run's
+`breakdown_density.csv`. `case_crossing.png` is regenerated and shows the same 50 % and 90 % regions
+as the other case panels.
 
 ## Interactive maps
 
