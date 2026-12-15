@@ -289,9 +289,10 @@ class TrAISformer(nn.Module):
                 out.append(bin_centres(future[..., k], lo, hi, n))
             xy = torch.stack(out, dim=-1)
             if jitter:
-                widths = torch.tensor(self.xy_widths)
-                noise = torch.rand(xy.shape, generator=generator) - 0.5
-                xy = xy + noise * widths
+                widths = torch.tensor(self.xy_widths, device=xy.device, dtype=xy.dtype)
+                gen_device = generator.device if generator is not None else xy.device
+                noise = torch.rand(xy.shape, generator=generator, device=gen_device) - 0.5
+                xy = xy + noise.to(xy.device, xy.dtype) * widths
             return xy.reshape(n_samples, batch, self.horizon, 2)
         finally:
             self.train(was_training)
