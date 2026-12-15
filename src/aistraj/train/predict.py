@@ -13,7 +13,7 @@ between samples, so its trace is never below the mean per-sample trace.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import numpy as np
@@ -122,3 +122,29 @@ def predict(
         cov = np.zeros((0, horizon, 2, 2))
     ms_per_window = 1000.0 * elapsed / max(n, 1)
     return Prediction(mu=mu, cov=cov), ms_per_window
+
+
+def iter_mixtures(
+    model: nn.Module,
+    data: WindowDataset | Mapping[str, Any],
+    batch_size: int = 1024,
+) -> Iterator[tuple[slice, heads.Mixture]]:
+    """Yield ``(rows, Mixture)`` per batch for a mixture-head model, in eval mode, no dropout.
+
+    ``Mixture`` holds the per-member parameters of each window and minute (logits, mu, sigma,
+    rho), on the CPU. It is the same forward pass as ``_moments``, before the moment matching,
+    so a caller can pool several members. The windows are not kept after the batch is yielded.
+    """
+    if getattr(model, "head_kind", "gaussian") != "mdn":
+        raise ValueError("iter_mixtures needs a mixture-head (mdn) model")
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+    x_seq, x_static, y_cv = _tensors(data)
+    dev = next(model.parameters()).device
+    model.eval()
+    with torch.no_grad():
+        for start in range(0, x_seq.shape[0], batch_size):
+            rows = slice(start, start + batch_size)
+            raw = model(x_seq[rows].to(dev), x_static[rows].to(dev))
+            params = heads.mdn_from_raw(raw, y_cv[rows].to(dev), model.mdn_components)
+            yield rows, heads.Mixture(*(t.cpu() for t in params))
