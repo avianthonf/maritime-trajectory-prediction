@@ -660,22 +660,31 @@ The split is vessel-disjoint at the MMSI level (Section 4.5). An audit of build 
 measures each one on the frozen build and writes `reports/results/split_sensitivity/` (ADR 0045).
 No dataset was rebuilt and no deep model was re-run.
 
-- **IMO twins.** Two test MMSIs (255805937 and 314843000) share an IMO with a train or calibration
-  MMSI. They account for 371 test windows (0.23%). Without them the median error of CV, GRU and the
-  ensemble changes by +0.1 to +0.7 m, depending on the horizon (`imo_twins.csv`).
+- **IMO twins.** Two test MMSIs (255805937 and 314843000) share an IMO with a train, validation
+  (`val_es`) or calibration MMSI. "Valid IMO" here means non-placeholder only: no check digit is
+  tested. They account for 371 test windows (0.23%). Without them the median error of CV, GRU and
+  the ensemble changes by +0.1 to +0.7 m. Stay-still changes by -10.9 m at 30 minutes
+  (`imo_twins.csv`).
 - **Shared routes.** On the brief's definition, 68.0% of test windows have a train window within
   1 km whose 30-minute future track is within 300 m RMS. That definition conditions on the realised
-  future. On the history track, which uses only the past, 67.0% of windows share a route. At
-  30 minutes the GRU/CV mean-error ratio is 0.813 with a shared future route and 0.911 without. On
-  the history track it is 0.847 with a shared route and 0.871 without, and 0.858 over all windows
-  (`shared_routes.csv`). The history-track gap is the one to quote.
+  future. The match uses six track points, not all 30. With all 30 points the share is 68.9%, so
+  the six-point approximation moves it by about 0.9 points. On the history track, which uses only the
+  past (indices 0 to 28), 66.9% of windows share a route. At 30 minutes the GRU/CV mean-error ratio
+  is 0.813 with a shared future route and 0.911 without. On the history track it is 0.848 with a
+  shared route and 0.870 without, and 0.858 over all windows (`shared_routes.csv`). The
+  history-track gap is the one to quote.
 - **Causal anchor.** The pipeline anchor uses the next raw fix. A causal anchor, the last cleaned
   fix at or before t0 dead-reckoned to t0, moves the CV median by +3.2, +6.1 and +9.1 m at 10, 20
-  and 30 minutes (157,723 windows; 201 windows whose fix has no course are excluded from both
-  anchors). Stay-still moves by under 0.3 m. The deep models were not re-scored, so their shift is
-  not measured. Absolute errors in this report are optimistic by about these amounts. The audit
-  estimated +7 to +11 m using the previous fix position without extrapolation. The sensitivity uses
-  the extrapolated anchor, so the two figures differ (`causal_anchor_baselines.csv`).
+  and 30 minutes. Almost all of that comes from the course and speed at t0, not from the position:
+  the position alone moves it by +0.05, +0.09 and +0.63 m, and the course and speed alone by +3.08,
+  +5.86 and +8.66 m (`causal_anchor_baselines.csv`). Stay-still moves by under 0.3 m. The 201
+  windows (0.13%) excluded from every causal row are not a random subset. They come from 18 MMSIs,
+  every one has a causal fix with no course, and the pipeline SOG has a median of 0 kn (55% exactly 0
+  kn, 83% under 1 kn). Their CV 30-minute median is 129.6 m, against 739.2 m for the scored windows.
+  The deep models were not re-scored, so their shift is not measured. Absolute errors in this report
+  may be optimistic by roughly the CV amounts above. The audit estimated +7 to +11 m using the
+  previous fix's position and its course and speed, without extrapolation to t0. The sensitivity
+  extrapolates, so the two figures differ.
 
 **Disclosure.** The vessel-only split (commits `cced91c` and `c44b09e`, dated 14 December) was
 adopted after the main test tables of the earlier `vessel_date` build were committed (`c34974a`,
@@ -683,8 +692,11 @@ adopted after the main test tables of the earlier `vessel_date` build were commi
 test numbers existed when it was made. The test split shares all 28 calendar days with the training
 split (checked from the window timestamps), so there is no test of later dates. The processed build
 records git commit `b9456bb`. The evaluation metadata (`runs/eval_vessel_v5/meta.json` and
-`reports/results/meta.json`) records `425e32e`, while Section 12 cites `5c69c97`. These two commits
-were not reconciled, so the exact code behind the evaluation is not confirmed.
+`reports/results/meta.json`) records `425e32e`, the commit of the rerun `c33eaa0` ("rerun the v5
+evaluation at 425e32e"). Section 12 earlier cited `5c69c97`, the commit before that rerun. Between
+the two, the predict path is unchanged: `predict()` in `src/aistraj/train/predict.py` and the
+per-window error code in `src/aistraj/eval/run.py` are not modified. The changes add an unused
+`iter_mixtures` function, the `inf_share` coverage field and the point-forecast code.
 
 # 11. Syllabus mapping
 
@@ -705,7 +717,7 @@ The module titles below follow the brief. The course syllabus text is not in the
 
 # 12. Reproducibility
 
-Run from the repository root. The data are git-ignored and are rebuilt from the scripts. The main evaluation was run at commit `5c69c97` on data hash `a59929d79a62` (`reports/results/meta.json`).
+Run from the repository root. The data are git-ignored and are rebuilt from the scripts. The main evaluation was run at commit `425e32e` (the rerun `c33eaa0`) on data hash `a59929d79a62` (`reports/results/meta.json`).
 
 ```bash
 uv sync                                    # install the locked environment
@@ -731,10 +743,11 @@ uv run python scripts/evaluate.py --config configs/eval_vessel_v5_seeds.yaml
 uv run python scripts/evaluate.py --config configs/eval_ablations_v2.yaml
 uv run python scripts/ablation_paired.py --eval-dir reports/results/ablations_v2
 
-# Split-integrity sensitivities (Section 10.4, ADR 0045; needs the daily cleaned fixes)
-uv run python scripts/split_sensitivity.py --daily-dir data/interim/daily
 uv run python scripts/hybrid_gate.py --data-dir data/processed/773ce47f2150/main \
     --runs runs/v_gru_mdn_s0 runs/v_gru_mdn_s1 runs/v_gru_mdn_s2
+
+# Split-integrity sensitivities (Section 10.4, ADR 0045; needs the daily cleaned fixes)
+uv run python scripts/split_sensitivity.py --daily-dir data/interim/daily
 
 # Results table (reads reports/results; see the check note below)
 uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md
