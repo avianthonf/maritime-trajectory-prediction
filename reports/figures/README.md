@@ -9,7 +9,7 @@ direct call (see below). The interactive maps are in `reports/maps/`.
 
 ```bash
 OMP_NUM_THREADS=1 uv run python scripts/make_figures.py \
-  --results runs/eval_vessel_v5 --runs runs \
+  --results runs/eval_vessel_v5 \
   --data-dir data/processed/773ce47f2150/main --out reports/figures \
   --map-out reports/maps/cases.html \
   --case-studies --skill --density --spatial \

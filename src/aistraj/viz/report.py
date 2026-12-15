@@ -546,7 +546,6 @@ def _model_order(models: Sequence[str]) -> list[str]:
 
 def build_report(
     results: Path,
-    runs: Path,
     data_dir: Path | None,
     out: Path,
     map_out: Path | None,
@@ -555,14 +554,14 @@ def build_report(
     region_levels: Sequence[float] = (0.9,),
     extras: Extras | None = None,
     model_runs: Sequence[Path] | None = None,
-    run_dirs: Sequence[Path] | None = None,
+    run_dirs: Sequence[Path] = (),
     runs_glob: str | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
 
-    ``run_dirs`` are the finished runs for the training curves (see ``resolve_run_dirs``); when
-    it is None the ``main_*`` runs under ``runs`` are used. ``model_runs`` gives the forecasts in
-    the case panels and defaults to ``run_dirs``.
+    ``run_dirs`` are the finished runs for the training curves (see ``resolve_run_dirs``).
+    ``model_runs`` gives the forecasts in the case panels and defaults to ``run_dirs``.
+    ``runs_glob`` is the pattern they were resolved from, recorded in the README.
 
     Figures that need an input that is absent (the per-window errors, the run directories, the
     data directory, a Transformer run) are skipped with a message, never silently.
@@ -639,7 +638,7 @@ def build_report(
 
     # Only finished runs (with summary.json) count: a run still training has a checkpoint that
     # changes under the script, and its curve is incomplete.
-    run_dirs = finished_runs(Path(runs), log) if run_dirs is None else list(run_dirs)
+    run_dirs = list(run_dirs)
     runs_line = _runs_line(run_dirs, runs_glob)
     if run_dirs:
         fig = figures.val_ade_curves([d / "metrics.csv" for d in run_dirs])
@@ -647,12 +646,12 @@ def build_report(
         records.append(
             FigureRecord(
                 "val_ade_curves.png",
-                "Validation ADE per epoch for each finished main run (dot = selected checkpoint)",
+                "Validation ADE per epoch for each finished run (dot = selected checkpoint)",
                 "runs: " + ", ".join(d.name for d in run_dirs),
             )
         )
     else:
-        log("no runs/main_*/metrics.csv found: training curves skipped")
+        log(f"no finished run matches {runs_glob or 'the run glob'}: training curves skipped")
 
     if data_dir is None or not (Path(data_dir) / "test.npz").is_file():
         log("test.npz not found: data coverage, case panels, GIF and map skipped")
@@ -720,7 +719,7 @@ def build_report(
         _spatial_figures(ev, data, out, records, best, log)
 
     # --model-runs replaces the training runs for the forecasts only; the validation curves
-    # still come from runs/main_*.
+    # still come from the run glob.
     forecaster_dirs = list(model_runs) if model_runs else run_dirs
     forecasters, calibrators = _forecasters(ev, forecaster_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
@@ -1005,11 +1004,6 @@ def _spatial_figures(
             f"cells with at least {spatial.MIN_COUNT} windows; blue is better than CV",
         )
     )
-
-
-def finished_runs(runs: Path, log: Log = print) -> list[Path]:
-    """The ``main_*`` run directories that have a metrics.csv and a summary.json."""
-    return _finished(sorted(Path(runs).glob("main_*")), log)
 
 
 def resolve_run_dirs(pattern: str, log: Log = print) -> list[Path]:

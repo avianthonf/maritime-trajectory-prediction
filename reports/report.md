@@ -706,7 +706,7 @@ uv run python scripts/make_results_md.py --results reports/results --out reports
 uv run python scripts/make_report_tables.py
 
 # Figures and interactive views
-OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_vessel_v5 --runs runs \
+OMP_NUM_THREADS=1 uv run python scripts/make_figures.py --results runs/eval_vessel_v5 \
     --data-dir data/processed/773ce47f2150/main --out runs/figs_v5 \
     --map-out runs/figs_v5/maps/cases.html --case-studies --skill --density --spatial \
     --space-time --space-time-out runs/figs_v5/maps/trajectory_3d.html \
