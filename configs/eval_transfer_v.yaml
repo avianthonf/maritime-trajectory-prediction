@@ -15,6 +15,7 @@ data_dir: data/processed/773ce47f2150/main
 out_dir: reports/results/transfer_v
 ship_groups: [passenger, hsc]
 source_ship_groups: [cargo, tanker]
+coverage_by_group: true
 
 models:
   - {name: stay_still, kind: baseline, baseline: stay_still}
