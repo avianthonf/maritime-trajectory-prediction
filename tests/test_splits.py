@@ -1,5 +1,7 @@
 """Tests for aistraj.data.splits: deterministic vessel groups, date ranges, leakage checks."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -149,6 +151,29 @@ def test_check_no_leakage_ignores_none_labels() -> None:
     labels = np.array(["none", "train", "none"])
     mm = np.array([9, 10, 9])
     s.check_no_leakage(labels, mm)
+
+
+def test_check_no_leakage_warns_when_one_imo_spans_two_mmsis_in_two_splits() -> None:
+    # Two MMSIs of one ship (IMO 9265756), one in calib and one in test: the MMSI check passes.
+    labels = np.array(["calib", "test", "train"])
+    mm = np.array([538010082, 314843000, 1])
+    imo = np.array(["9265756", "9265756", "1234567"])
+    with pytest.warns(UserWarning, match="IMO"):
+        s.check_no_leakage(labels, mm, imo=imo)
+
+
+def test_check_no_leakage_ignores_placeholder_imo_values() -> None:
+    labels = np.array(["calib", "test"])
+    mm = np.array([538010082, 314843000])
+    imo = np.array(["Unknown", "0"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        s.check_no_leakage(labels, mm, imo=imo)
+
+
+def test_check_no_leakage_imo_length_must_match_labels() -> None:
+    with pytest.raises(ValueError, match="same length"):
+        s.check_no_leakage(np.array(["train", "test"]), np.array([1, 2]), imo=np.array(["1"]))
 
 
 def test_assigned_splits_never_leak_across_vessels() -> None:
