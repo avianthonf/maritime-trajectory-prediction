@@ -997,9 +997,60 @@ and 899 m against 941 m. The ensemble is lower only at +10 min (187 m against 19
 
 Overall medians, all windows (`reports/results/summary.csv`): CV is lower than the ensemble at +10 min
 (96.0 against 104.7 m) and at +20 min (335.0 against 342.1 m). At +30 min the ensemble is lower
-(707.4 against 738.7 m).
+(707.4 against 738.7 m). These are the medians of the ensemble's mean forecast. The point forecast
+of ADR 0036 changes them; see "Point forecast of the mixture ensemble (VES-6, ADR 0036)" below.
 
 Sources: `reports/results/hybrid/` (from `scripts/hybrid_gate.py`, run on the three GRU+MDN seeds).
+
+The gate does not close the gap for the mean forecast. A different point forecast of the same mixture does, at every horizon: see the next section.
+
+## Point forecast of the mixture ensemble (VES-6, ADR 0036)
+
+The point forecast of the three-seed GRU+MDN ensemble is the geometric (spatial) median of its pooled mixture, with no gate. The mean forecast in the tables above is unchanged. The conformal intervals are unchanged; they are still built on the mean. The choice is recorded in `docs/decisions/0036-geometric-median-point-forecast.md`.
+
+Selection, on the calibration split only (`reports/results/point_forecast/grid_calib.csv`, `meta.json`): 64 candidates, that is 4 point variants (mean, top-weight mode, highest-density mode, geometric median) times 16 past-only gate settings. The selection rule is ADR 0035's: calibration mean ADE at most 1 % above the ensemble's, then the lowest calibration median. Ten candidates meet the mean limit of 633.41 m. The ensemble's calibration mean ADE is 627.13 m. The lowest calibration median among them is the geometric median with no gate: mean ADE 623.48 m, median ADE 258.91 m, against 271.97 m for the ensemble. It routes no windows to CV.
+
+Test summary, metres, all 157,924 windows from 417 vessels (`reports/results/point_forecast/summary_test.csv`):
+
+| Forecast | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
+|---|---|---|---|---|---|---|
+| `cv` | 346.5 | 96.0 | 1,047.8 | 335.0 | 1,962.6 | 738.7 |
+| Ensemble, mean forecast | 306.2 | 104.7 | 900.3 | 342.1 | 1,648.5 | 707.4 |
+| Ensemble, geometric median (chosen) | 301.7 | 92.8 | 896.3 | 319.2 | 1,651.3 | 684.5 |
+
+Over the 30-step ADE, the chosen point has mean 681.7 m and median 271.8 m. The ensemble's mean forecast has 684.5 m and 286.9 m, and CV has 799.5 m and 282.0 m.
+
+Paired differences, with 95 % vessel-cluster bootstrap intervals from 1,000 resamples (`reports/results/point_forecast/paired_test.csv`). A median row is the difference of the two medians, in metres:
+
+| Comparison | Statistic | +10 min | +20 min | +30 min | ADE |
+|---|---|---|---|---|---|
+| Chosen minus CV | median | −3.11 [−4.81, −0.59] | −15.75 [−26.23, −3.53] | −54.27 [−88.79, −23.49] | −10.22 [−17.94, +0.40] |
+| Chosen minus CV | mean | −44.86 [−67.44, −26.90] | −151.51 [−247.47, −75.92] | −311.22 [−499.30, −153.45] | −117.82 [−189.72, −60.63] |
+| Chosen minus ensemble mean forecast | mean | −4.58 [−6.81, −2.48] | −4.03 [−6.45, −1.34] | +2.86 [−0.81, +6.95] | −2.80 [−4.52, −0.80] |
+| Chosen minus ensemble mean forecast | median | −11.86 [−13.54, −10.37] | −22.83 [−26.43, −20.08] | −22.92 [−28.31, −17.84] | −15.14 [−17.49, −12.97] |
+
+The median gap to CV is closed at each fixed horizon, and the three intervals exclude zero. The ADE median difference includes zero, so the gain summed over the horizons is not significant. The chosen point's mean is lower than the ensemble mean forecast at +10 and +20 min. At +30 min it is 2.86 m higher, and that difference is not significant.
+
+Split by manoeuvre, with the future label used only for this breakdown (`reports/results/point_forecast/by_manoeuvre_test.csv`). Each cell is the difference of two medians, in metres, with its bootstrap interval:
+
+| Windows | Comparison | +10 min | +20 min | +30 min |
+|---|---|---|---|---|
+| Straight (104,548) | Chosen minus CV | −2.45 [−3.35, −1.07] | −2.66 [−5.91, +2.78] | +1.70 [−5.32, +11.86] |
+| Straight (104,548) | Chosen minus ensemble mean forecast | −10.49 [−11.60, −9.38] | −27.30 [−30.18, −24.25] | −39.93 [−44.97, −35.98] |
+| Manoeuvring (53,376) | Chosen minus CV | −30.24 [−46.28, −16.49] | −317.15 [−431.09, −214.59] | −731.14 [−970.56, −534.45] |
+| Manoeuvring (53,376) | Chosen minus ensemble mean forecast | −11.31 [−17.95, −5.41] | +23.25 [+11.60, +28.57] | +57.02 [+43.39, +63.55] |
+
+On straight windows the chosen point is no longer distinguishable from CV at +20 and +30 min. On manoeuvring windows its median is higher than the ensemble mean forecast's at +20 and +30 min.
+
+Caveats (full text in ADR 0036):
+
+- During development, smoke runs evaluated 2,000 to 3,000-window test subsamples. The solver tolerances and the float32 switch were changed after one such summary was seen. The choice itself used calibration numbers only. The full test pass used the final code (`meta.json`: `"subsampled": false`).
+- Against CV, the +20 and +30 min gains come from manoeuvring windows. On straight windows (future label, analysis only) chosen minus CV medians are −2.45 m [−3.35, −1.07], −2.66 m [−5.91, +2.78] and +1.70 m [−5.32, +11.86] at +10, +20 and +30 min.
+- The geometric median is a 256-sample approximation per window and minute. Its seed sensitivity is not recorded in a committed file.
+- The conformal intervals are still centred on the mean, so they and the point forecast have different centres.
+- The CV anchor is non-causal: a causal CV baseline is about 11 m worse at the +10 min median (`docs/eda/03-split-integrity-leakage.md`), larger than the 3.1 m +10 min gain; the models were not re-run with a causal anchor. Five vessels hold 53% of the ensemble's +30 min mean gain over CV (`docs/eda/04-error-anatomy.md`).
+
+Sources: `reports/results/point_forecast/` (`summary_test.csv`, `paired_test.csv`, `by_manoeuvre_test.csv`, `grid_calib.csv`, `meta.json`), from `scripts/point_forecast.py` and `src/aistraj/eval/point.py`.
 
 ## Seeds: mean and spread over three training seeds
 
@@ -1049,3 +1100,4 @@ code state of these runs is not a clean commit.
 - Seeds: `reports/results/seeds/summary.csv`.
 - Ablations: `reports/results/ablations_v2/summary.csv`, `paired.csv`.
 - Past-only gate: `reports/results/hybrid/*.csv` and `meta.json`; decision in `docs/decisions/0035-past-only-cv-gate.md`.
+- Point forecast (VES-6): `reports/results/point_forecast/*.csv` and `meta.json`, from `scripts/point_forecast.py`; decision in `docs/decisions/0036-geometric-median-point-forecast.md`.

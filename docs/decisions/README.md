@@ -89,3 +89,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0033 | [Quickstart on the sample: shared-window fallback and a local quickstart run](0033-quickstart-sample.md) | Accepted |
 | 0034 | [Visual views: plotly 3D with a CDN script, matplotlib 3D for the PNG, folium for the animation](0034-visual-views-3d-and-animation.md) | Accepted |
 | 0035 | [Past-only CV gate: a hybrid point forecast for the median gap](0035-past-only-cv-gate.md) | Accepted |
+| 0036 | [Geometric-median point forecast for the mixture ensemble](0036-geometric-median-point-forecast.md) | Accepted |

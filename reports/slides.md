@@ -128,7 +128,7 @@ Source: `reports/results/bootstrap.csv`, `reports/RESULTS.md`.
 | TCN, mean (best single model on test) | 307.4 | 899.6 | 1,662.1 |
 
 - The ensemble's mean error is 11.6 %, 14.1 % and 16.0 % lower than CV at 10, 20 and 30 min.
-- The median is lower for CV at 10 and 20 min. The ensemble is lower at 30 min.
+- For the ensemble's mean forecast, the median is lower for CV at 10 and 20 min, and lower for the ensemble at 30 min. The geometric-median point forecast (ADR 0036) is lower than CV at all three horizons.
 
 Source: `reports/results/summary.csv`, `reports/results/bootstrap.csv`.
 
@@ -140,8 +140,29 @@ Source: `reports/results/summary.csv`, `reports/results/bootstrap.csv`.
 - Gate (ADR 0035): use CV when the past track is straight, otherwise the ensemble. The past course change is the feature.
 - The threshold chosen on calib is 0.0 degrees. The gate sends 0.27 % of test windows to CV.
 - Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. The past-only gate does not close the gap. This is a negative result.
+- A different point forecast of the same mixture does close it (next slide).
 
 Source: `reports/RESULTS.md` (median gap section), `reports/results/hybrid/`, `docs/decisions/0035-past-only-cv-gate.md`.
+
+---
+
+## The point forecast that closes the median gap (ADR 0036)
+
+- Point forecast: the geometric median of the pooled mixture, no gate. Chosen on calib only, by the ADR 0035 rule, from 64 candidates.
+- Conformal intervals are unchanged. They are still centred on the mean.
+
+| Forecast | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| CV, median | 96.0 | 335.0 | 738.7 |
+| Ensemble mean forecast, median | 104.7 | 342.1 | 707.4 |
+| Geometric median, median | 92.8 | 319.2 | 684.5 |
+| Geometric median minus CV, median (95 % CI) | -3.1 [-4.8, -0.6] | -15.7 [-26.2, -3.5] | -54.3 [-88.8, -23.5] |
+| Geometric median minus ensemble mean, mean (95 % CI) | -4.6 [-6.8, -2.5] | -4.0 [-6.5, -1.3] | +2.9 [-0.8, +7.0] |
+
+- The ADE median difference from CV is -10.2 m [-17.9, +0.4]. That interval includes zero.
+- On manoeuvring windows the chosen point's median is higher than the ensemble's at +20 and +30 min.
+
+Source: `reports/RESULTS.md` (point-forecast section), `reports/results/point_forecast/`, `docs/decisions/0036-geometric-median-point-forecast.md`.
 
 ---
 
@@ -261,7 +282,7 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 - **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.
 - **One region, one month, Class A only.** Results may not hold for other waters, seasons or vessel classes.
-- **Median gap.** On straight segments CV has the lower median, and the past-only gate does not fix it.
+- **Median gap.** The past-only gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
 - **Overlapping windows.** Windows 60 minutes long, 5 minutes apart, so the window counts overstate the independent samples.
 - **Data licence.** The DMA conditions of use have not been read (`docs/data_card.md`, section 2).
 
