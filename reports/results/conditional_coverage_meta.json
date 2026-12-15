@@ -1,6 +1,6 @@
 {
-  "created_utc": "2026-12-15T09:56:12+00:00",
-  "git_commit": "00df8c7ce17514133c3d87db3c1ef02abd8b1e0e",
+  "created_utc": "2026-12-15T10:04:20+00:00",
+  "git_commit": "ce993c9d53243efc9bfdc2640f629cb9d763696d",
   "git_dirty": true,
   "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
   "data_hash": "a59929d79a62",
@@ -49,9 +49,11 @@
         "M1_turn_tertiles",
         "M2b_turn_2_10_30",
         "M3_inflate_s0",
-        "M4_inflate_s0_turn_tertiles"
+        "M4_inflate_s0_turn_tertiles",
+        "M5M1_mdn_turn_tertiles",
+        "M6_difficulty_global"
       ],
-      "rows_compared": 90,
+      "rows_compared": 180,
       "max_abs_coverage_diff": 0.0,
       "max_abs_area_diff_km2": 0.0
     }
@@ -360,6 +362,39 @@
       "edges_deg_full_calib": null
     }
   },
+  "past_turn_bins": {
+    "feature": "past_course_change_deg, k = 10, degrees",
+    "edges_deg": [
+      1.0717806390593907,
+      5.459195646085933
+    ],
+    "edges_source": "full calibration tertiles (the edges M1 uses at test)",
+    "names": [
+      "<1.1 deg",
+      "1.1-5.5 deg",
+      ">=5.5 deg"
+    ],
+    "methods": [
+      "M0_global",
+      "M1_turn_tertiles",
+      "M5M1_mdn_turn_tertiles"
+    ],
+    "test_bins": {
+      "<1.1 deg": {
+        "n_windows": 52449,
+        "manoeuvring_share": 0.22019485595530897
+      },
+      "1.1-5.5 deg": {
+        "n_windows": 51462,
+        "manoeuvring_share": 0.2791380047413626
+      },
+      ">=5.5 deg": {
+        "n_windows": 54013,
+        "manoeuvring_share": 0.5084331549812082
+      }
+    },
+    "note": "Rows with group_kind past_turn are test coverage per bin, added in round 3 after the round-2 test read. No selection uses them."
+  },
   "reference_check": {
     "reference_file": "reports/results/coverage_by_group.csv",
     "rows_compared": 12,
@@ -379,5 +414,5 @@
       "turn2": 0.49061765925107087
     }
   },
-  "runtime_s": 95.6
+  "runtime_s": 87.2
 }
