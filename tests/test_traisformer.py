@@ -265,6 +265,29 @@ def test_temperature_zero_is_deterministic() -> None:
     assert torch.equal(a[0], a[1])
 
 
+def test_pick_draws_on_the_generator_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No GPU here, so spy on multinomial: it must receive the probabilities on the generator's
+    # device (the one that raises on a CPU/CUDA mismatch), and the bin must come back on the
+    # logits' device.
+    seen: list[torch.device] = []
+    real = torch.multinomial
+
+    def spy(probs, num_samples, replacement=False, *, generator=None):
+        seen.append(probs.device)
+        return real(probs, num_samples, replacement, generator=generator)
+
+    monkeypatch.setattr(torch, "multinomial", spy)
+    logits = torch.zeros(4, 5)
+    gen = torch.Generator(device="cpu").manual_seed(0)
+    idx = TrAISformer._pick(logits, 1.0, None, gen)
+    assert seen == [torch.device("cpu")]
+    assert idx.shape == (4,) and idx.device == logits.device
+    # Without a generator the draw stays on the logits' device.
+    seen.clear()
+    TrAISformer._pick(logits, 1.0, None, None)
+    assert seen == [logits.device]
+
+
 def test_generator_seed_gives_repeatable_samples() -> None:
     model = _small()
     x, _ = _tracks(2)

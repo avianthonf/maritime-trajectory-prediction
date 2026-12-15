@@ -260,7 +260,12 @@ class TrAISformer(nn.Module):
             kth = torch.topk(logits, min(top_k, logits.shape[-1])).values[..., -1:]
             logits = logits.masked_fill(logits < kth, float("-inf"))
         probs = torch.softmax(logits, dim=-1)
-        return torch.multinomial(probs, 1, generator=generator).squeeze(-1)
+        # torch.multinomial needs its generator and its input on one device. The generator
+        # may be on CPU while the model is on CUDA, so sample where the generator lives and
+        # move the drawn bin back to the logits' device.
+        gen_device = generator.device if generator is not None else probs.device
+        idx = torch.multinomial(probs.to(gen_device), 1, generator=generator)
+        return idx.squeeze(-1).to(probs.device)
 
     @torch.no_grad()
     def sample(
