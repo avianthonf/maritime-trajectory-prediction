@@ -33,7 +33,6 @@ def _command(argv: Sequence[str]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--results", type=Path, default=Path("runs/eval_vessel_v5"))
-    parser.add_argument("--runs", type=Path, default=Path("runs"))
     parser.add_argument(
         "--runs-glob",
         default=DEFAULT_RUNS_GLOB,
@@ -110,7 +109,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{args.data_dir} not found: data-based figures will be skipped")
     records = build_report(
         results=args.results,
-        runs=args.runs,
         data_dir=data_dir,
         out=args.out,
         map_out=None if args.no_map else args.map_out,
