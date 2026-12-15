@@ -1,0 +1,162 @@
+{
+  "created_utc": "2026-12-15T06:25:52+00:00",
+  "git_commit": "7ef9e6695e49640ae0cccfcdefe341c66d7c959f",
+  "git_dirty_tracked_files": false,
+  "data_dir": "/home/user/maritime-trajectory-prediction/data/processed/773ce47f2150/main",
+  "data_hash": "a59929d79a62",
+  "runs": [
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s0",
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s1",
+    "/home/user/maritime-trajectory-prediction/runs/v_gru_mdn_s2"
+  ],
+  "seeds": {
+    "bootstrap": 0,
+    "geometric_median_sampling": 0,
+    "learned_gate_train_subsample": 0
+  },
+  "n_boot": 1000,
+  "n_samples_geo_median": 256,
+  "tol": 0.01,
+  "calib": {
+    "windows_full": 108553,
+    "windows_used_for_grid": 108553,
+    "subsampled_for_grid": false,
+    "calib_max_windows": null
+  },
+  "test": {
+    "windows_full": 157924,
+    "vessels": 417,
+    "subsampled": false
+  },
+  "smoke_max_windows": null,
+  "candidates": 64,
+  "grids": {
+    "speed_relative_sog_change": [
+      0.05,
+      0.1,
+      0.2,
+      0.3
+    ],
+    "course_deg_and_speed": [
+      [
+        5.0,
+        0.1
+      ],
+      [
+        5.0,
+        0.2
+      ],
+      [
+        10.0,
+        0.1
+      ],
+      [
+        10.0,
+        0.2
+      ],
+      [
+        20.0,
+        0.1
+      ],
+      [
+        20.0,
+        0.2
+      ]
+    ],
+    "learned_p_straight": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9
+    ]
+  },
+  "selection": {
+    "rule": "min calib median ADE among candidates with calib mean ADE <= (1 + tol) * ensemble calib mean ADE (ADR 0035 rule, aistraj.eval.point.select_candidate)",
+    "selected_candidate": "geo_median | none",
+    "point_variant": "geo_median",
+    "gate": "none",
+    "gate_threshold": null,
+    "calib_mean_ade_m": 623.4780955155733,
+    "calib_median_ade_m": 258.9068198035783,
+    "ensemble_calib_mean_ade_m": 627.1338006456825
+  },
+  "learned_gate": {
+    "n_train_windows": 150000,
+    "share_straight_train": 0.62674,
+    "train_accuracy": 0.7254333333333334,
+    "newton_iterations": 5,
+    "features": "course lags 2,5,10,20,29 (over 90 deg); SOG mean, std, last; relative SOG change over 10 steps; static features (group one-hot, length, width)"
+  },
+  "solver_iterations": {
+    "hd_mode_mean_iterations": 29.747663551401867,
+    "hd_mode_max_iterations": 30,
+    "hd_mode_cap": 30,
+    "hd_mode_tol_m": 0.01,
+    "hd_mode_unconverged_share_max_batch": 0.0019856770833333332,
+    "geo_median_mean_iterations": 65.6355140186916,
+    "geo_median_max_iterations": 100,
+    "geo_median_cap": 100,
+    "geo_median_tol_m": 0.05,
+    "geo_median_unconverged_share_max_batch": 0.00016276041666666666,
+    "note": "unconverged share = windows whose last step still moved by at least tol; max over batches of the calib pass"
+  },
+  "metric": "ADE = mean over the 30 steps of the haversine error; horizon = step 9/19/29",
+  "sanity": {
+    "calib_ensemble_mean_ade_matches_adr0035_run_m": true,
+    "mean_variant_reproduces_brief_medians_within_0.5m": true,
+    "mean_variant_vs_brief": {
+      "10": {
+        "mean_variant_median_m": 104.69965818098214,
+        "brief_median_m": 104.7,
+        "abs_diff_m": 0.00034181901786212165
+      },
+      "20": {
+        "mean_variant_median_m": 342.0743022563552,
+        "brief_median_m": 342.1,
+        "abs_diff_m": 0.025697743644798265
+      },
+      "30": {
+        "mean_variant_median_m": 707.387435421896,
+        "brief_median_m": 707.4,
+        "abs_diff_m": 0.012564578103933854
+      }
+    },
+    "error_grows_with_horizon_chosen": true,
+    "error_grows_with_horizon_ensemble": true,
+    "median_ensemble_m": {
+      "10": 104.69965818098214,
+      "20": 342.0743022563552,
+      "30": 707.387435421896
+    },
+    "median_cv_m": {
+      "10": 95.95484082830527,
+      "20": 334.9902635940765,
+      "30": 738.7286892670029
+    },
+    "mean_chosen_m": {
+      "10": 301.670276185485,
+      "20": 896.3016770425612,
+      "30": 1651.3435269909207
+    },
+    "mean_ensemble_m": {
+      "10": 306.24757465785723,
+      "20": 900.3328407749159,
+      "30": 1648.4825388968795
+    },
+    "mean_cv_m": {
+      "10": 346.5328073746865,
+      "20": 1047.8075720550853,
+      "30": 1962.5590957759903
+    },
+    "calib_ensemble_mean_ade_m": 627.1338006456825,
+    "calib_cv_mean_ade_m": 757.5893713594447
+  },
+  "threads": 4,
+  "timings_s": {
+    "learned_gate_fit_s": 6.8,
+    "calib_points_s": 1499.2,
+    "test_points_s": 2686.7
+  },
+  "wall_seconds": 4232.3
+}
