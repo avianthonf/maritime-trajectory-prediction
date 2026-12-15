@@ -224,7 +224,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     counts.to_csv(out / "counts.csv", index=False, float_format="%.6g")
     sens.to_csv(out / "sensitivity.csv", index=False, float_format="%.4f")
-    commit, dirty = git_commit()
+    commit, dirty = git_commit(exclude=[out])
     info = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_commit": commit,
