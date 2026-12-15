@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 import torch
 import yaml
+from torch.utils.data import TensorDataset
 
 from aistraj.config import load_data_config
 from aistraj.data.clean import clean_pipeline
@@ -184,6 +185,81 @@ def test_run_resumes_from_checkpoint_with_same_hash(tmp_path: Path, data_dir: Pa
     assert second["config_hash"] == first["config_hash"]
     assert second["epochs_completed"] == 2
     assert len(_train_losses(run)) == 2
+
+
+# Token validation and early stopping
+
+
+def _tiny_token_model() -> TrAISformer:
+    torch.manual_seed(0)
+    return TrAISformer(emb_dims=(16, 16, 8, 8), n_layer=1, n_head=2, dropout=0.0)
+
+
+def _token_loader(arrays: dict[str, np.ndarray], rows, batch_size: int):
+    """A loader with the five fields the token trainer reads: x_seq, x_static, y, y_cv, tr."""
+    fields = [torch.as_tensor(arrays[k][rows]) for k in ("X_seq", "X_static", "Y", "Y_cv")]
+    fields.append(torch.zeros(fields[2].shape))  # target residual, unused by the token model
+    return L.make_loader(TensorDataset(*fields), batch_size)
+
+
+def test_evaluate_tokens_val_nll_is_the_mean_over_every_window() -> None:
+    model = _tiny_token_model()
+    arrays = _synthetic(n=7, seed=3)
+    loader = _token_loader(arrays, slice(None), batch_size=3)  # batches of 3, 3 and 1
+    subset = _token_loader(arrays, slice(0, 2), batch_size=3)
+    metrics = L.evaluate_tokens(model, loader, subset)
+    # Weighting each batch by its size gives the mean over all windows, not the mean of the
+    # three batch means (which would weight the single last window as much as a full batch).
+    with torch.no_grad():
+        full = model.loss(torch.as_tensor(arrays["X_seq"]), torch.as_tensor(arrays["Y"])).item()
+    assert metrics["val_nll"] == pytest.approx(full, rel=1e-5)
+
+
+def test_evaluate_tokens_ade_is_greedy_on_the_subset_and_repeatable() -> None:
+    model = _tiny_token_model()
+    arrays = _synthetic(n=6, seed=4)
+    loader = _token_loader(arrays, slice(None), batch_size=4)
+    subset = _token_loader(arrays, slice(0, 2), batch_size=2)  # the first two windows only
+    first = L.evaluate_tokens(model, loader, subset)
+    second = L.evaluate_tokens(model, loader, subset)
+    assert first == second  # argmax decoding without jitter: no randomness to differ
+
+    x = torch.as_tensor(arrays["X_seq"][:2])
+    y = torch.as_tensor(arrays["Y"][:2]).double()
+    greedy = model.sample(x, n_samples=1, temperature=0.0, jitter=False)[0].double()
+    err = torch.linalg.norm(greedy - y, dim=-1)  # (2 windows, 30 steps)
+    assert first["val_ade"] == pytest.approx(float(err.mean()), rel=1e-5)
+    assert first["ade10"] == pytest.approx(float(err[:, 9].mean()), rel=1e-5)
+    assert first["ade30"] == pytest.approx(float(err[:, 29].mean()), rel=1e-5)
+
+
+def test_early_stopping_stops_after_patience_and_keeps_the_min_val_nll_epoch(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Scripted validation: the NLL improves, then worsens once. With patience 1 the run stops
+    # after the first worse epoch, and best.pt must be the epoch with the lowest NLL (epoch 1).
+    scripted = iter([3.0, 2.0, 2.5, 1.9, 1.0])
+    subsets: list[list[int]] = []
+
+    def fake_evaluate(model, loader, subset_loader):
+        subsets.append(list(subset_loader.dataset.indices))
+        nll = next(scripted)
+        flat = {"val_mse": 1.0, "ade10": 1.0, "ade20": 1.0, "ade30": 1.0}
+        return {"val_nll": nll, "val_ade": 100.0 * nll, **flat}
+
+    monkeypatch.setattr(L, "evaluate_tokens", fake_evaluate)
+    run = tmp_path / "run"
+    summary = L.train(_cfg(data_dir, epochs=10, patience=1, val_ade_windows=2), run)
+
+    assert summary["epochs_completed"] == 3
+    assert summary["stop_reason"] == "patience"
+    assert summary["best_epoch"] == 1
+    assert summary["best_metric"] == pytest.approx(2.0)
+    best = torch.load(run / "best.pt", map_location="cpu", weights_only=False)
+    assert best["epoch"] == 1
+    assert best["metrics"]["val_nll"] == pytest.approx(2.0)
+    # The ADE subset is the first val_ade_windows validation windows, in the same order each epoch.
+    assert subsets == [[0, 1]] * 3
 
 
 # Prediction
