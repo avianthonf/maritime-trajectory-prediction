@@ -1,0 +1,25 @@
+# Download and ingestion settings for June 2024, the distribution-shift test (VES-4).
+# Same box and filters as configs/download.yaml; only the dates and the output dirs differ, so
+# the March download in data/interim/daily is not touched. Read by scripts/download_ais.py.
+#
+#   uv run python scripts/download_ais.py --config configs/download_june2024.yaml
+
+# Inclusive date range: 28 days, the same length as March (2024-03-01..28).
+start_date: 2024-06-01
+end_date: 2024-06-28
+
+# Same box as configs/download.yaml (inclusive, degrees).
+bbox:
+  lat_min: 55.0
+  lat_max: 58.0
+  lon_min: 10.3
+  lon_max: 13.0
+
+keep_mobile_types: ["Class A"]
+
+raw_dir: data/raw/june2024
+interim_dir: data/interim/daily_june2024
+
+delete_zip_after_ingest: true
+
+chunk_rows: 1000000

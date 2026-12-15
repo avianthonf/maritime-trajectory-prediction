@@ -32,7 +32,7 @@ import pandas as pd
 import torch
 from scipy.stats import trim_mean
 
-from aistraj.data.splits import check_no_leakage
+from aistraj.data.splits import WINDOW_SPLITS, check_no_leakage
 from aistraj.data.windows import load_windows_npz
 from aistraj.eval.bootstrap import (
     cluster_bootstrap_ci,
@@ -105,6 +105,9 @@ DEFAULTS: dict[str, Any] = {
     "skill_vs": None,  # skill.csv: per-window skill against this model (null = off)
     "energy_samples": 100,
     "threads": 2,
+    "test_dir": None,  # build folder of the test splits; null = data_dir (ADR 0041)
+    "test_splits": ["test"],  # windows evaluated as test, concatenated in this order (ADR 0041)
+    "test_exclude_vessels_in": None,  # drop test vessels that appear in this npz (ADR 0041)
 }
 
 
@@ -170,6 +173,8 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("source_ship_groups needs ship_groups (the target subset)")
     if out["calib_ship_groups"] and not out["ship_groups"]:
         raise ValueError("calib_ship_groups needs ship_groups (the target subset)")
+    if not out["test_splits"] or not set(out["test_splits"]) <= set(WINDOW_SPLITS):
+        raise ValueError(f"test_splits must be a non-empty subset of {WINDOW_SPLITS}")
     return out
 
 
@@ -180,6 +185,33 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
 
 def load_split(path: Path) -> dict[str, np.ndarray]:
     return load_windows_npz(str(path))
+
+
+def concat_windows(parts: Sequence[Mapping[str, np.ndarray]]) -> dict[str, np.ndarray]:
+    """Stack several split dicts window by window. Every part must hold the same arrays."""
+    keys = set(parts[0])
+    for part in parts[1:]:
+        if set(part) != keys:
+            raise ValueError("split files hold different arrays and cannot be concatenated")
+    return {k: np.concatenate([np.asarray(p[k]) for p in parts]) for k in parts[0]}
+
+
+def load_test(
+    test_dir: Path, splits: Sequence[str], exclude_vessels_in: Path | None
+) -> dict[str, np.ndarray]:
+    """The test windows: the listed splits of ``test_dir``, concatenated (ADR 0041).
+
+    With ``exclude_vessels_in``, every window whose MMSI appears in that split file is dropped,
+    so the result holds only vessels that the file's split never saw.
+    """
+    test = concat_windows([load_split(test_dir / f"{s}.npz") for s in splits])
+    if exclude_vessels_in is not None:
+        seen = np.unique(split_vessels(exclude_vessels_in))
+        keep = ~np.isin(np.asarray(test["mmsi"]), seen)
+        if not keep.any():
+            raise ValueError(f"every test window belongs to a vessel in {exclude_vessels_in}")
+        test = take_windows(test, keep)
+    return test
 
 
 def restrict_to_groups(arrays: Mapping[str, np.ndarray], groups: list[str]) -> dict[str, Any]:
@@ -399,11 +431,12 @@ def flag_rates(windows: Mapping[str, np.ndarray]) -> dict[str, Any]:
     return out
 
 
-def data_hash(data_dir: Path) -> str:
+def data_hash(data_dir: Path, test_dir: Path, test_splits: Sequence[str]) -> str:
     """Short SHA-256 over the calib and test files, so the report names the exact inputs."""
     digest = hashlib.sha256()
-    for name in ("calib.npz", "test.npz"):
-        digest.update((data_dir / name).read_bytes())
+    digest.update((data_dir / "calib.npz").read_bytes())
+    for name in test_splits:
+        digest.update((test_dir / f"{name}.npz").read_bytes())
     return digest.hexdigest()[:12]
 
 
@@ -1241,15 +1274,18 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
     torch.set_num_threads(int(cfg["threads"]))
     t_start = time.perf_counter()
     data_dir = _resolve(cfg["data_dir"])
+    test_dir = _resolve(cfg["test_dir"]) if cfg["test_dir"] else data_dir
+    exclude_path = cfg["test_exclude_vessels_in"]
+    exclude_path = _resolve(exclude_path) if exclude_path else None
     out_dir = _resolve(cfg["out_dir"])
     _refuse_out_dir_around_repo(out_dir)
     (out_dir / "calibrators").mkdir(parents=True, exist_ok=True)
 
     calib = load_split(data_dir / "calib.npz")
-    test = load_split(data_dir / "test.npz")
+    test = load_test(test_dir, cfg["test_splits"], exclude_path)
     if cfg["density_breakdown"]:
         # Joined on the full test split, before any restriction or subsample changes the rows.
-        test["density_bin"] = load_density(data_dir, test)
+        test["density_bin"] = load_density(test_dir, test)
     if cfg["ship_groups"]:
         # Test is restricted to the target subset. Calibration uses ``calib_ship_groups`` when
         # set (ADR 0040 addendum), else the same subset, so the radius is fitted on the group it
@@ -1462,13 +1498,22 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
         )
         pd.DataFrame(skill).to_csv(out_dir / "skill.csv", index=False)
 
-    split_mmsi = {
-        "train": split_vessels(data_dir / "train.npz"),
-        "calib": calib_mmsi,
-        "test": test_mmsi,
-    }
-    if (data_dir / "val_es.npz").exists():
-        split_mmsi["val_es"] = split_vessels(data_dir / "val_es.npz")
+    if test_dir != data_dir:
+        # Check 4 audits the calibration build's own splits. June test vessels shared with
+        # March train are expected (the split is by MMSI, ADR 0041), so they are a note below.
+        split_mmsi = {
+            s: split_vessels(data_dir / f"{s}.npz")
+            for s in ("train", "val_es", "calib", "test")
+            if (data_dir / f"{s}.npz").exists()
+        }
+    else:
+        split_mmsi = {
+            "train": split_vessels(data_dir / "train.npz"),
+            "calib": calib_mmsi,
+            "test": test_mmsi,
+        }
+        if (data_dir / "val_es.npz").exists():
+            split_mmsi["val_es"] = split_vessels(data_dir / "val_es.npz")
     sanity = sanity_checks(
         summary_df,
         coverage_df,
@@ -1476,6 +1521,13 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
         split_mmsi=split_mmsi,
         kalman=kalman,
     )
+    if test_dir != data_dir:
+        overlap = np.intersect1d(test_mmsi, split_vessels(data_dir / "train.npz"))
+        sanity["notes"].append(
+            f"{len(overlap)} test vessels also appear in the March train split. The split is by "
+            "MMSI, so a vessel keeps its group across months (ADR 0041). The unseen-vessel run "
+            "drops them."
+        )
     (out_dir / "sanity.json").write_text(json.dumps(sanity, indent=2) + "\n", encoding="utf-8")
 
     # The run's own outputs are excluded: out_dir may be a tracked folder, and a clean rerun
@@ -1486,8 +1538,12 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
         "git_commit": commit,
         "git_dirty": dirty,
         "data_dir": str(data_dir),
-        "data_hash": data_hash(data_dir),
+        "data_hash": data_hash(data_dir, test_dir, cfg["test_splits"]),
         **_data_meta(data_dir),
+        "test_dir": str(test_dir),
+        "test_splits": list(cfg["test_splits"]),
+        "test_exclude_vessels_in": str(exclude_path) if exclude_path else None,
+        **({"test_data": _data_meta(test_dir)} if test_dir != data_dir else {}),
         "n_calib_windows": int(len(calib["Y"])),
         "n_calib_vessels": int(len(np.unique(calib_mmsi))),
         "n_test_windows": int(len(test["Y"])),

@@ -1,0 +1,47 @@
+# June 2024 build for the distribution-shift test (VES-4, ADR 0041). The same as data_vessel.yaml
+# except the day ranges, which cover June 1 to 28 with the March layout. Under split.mode
+# "vessel" the ranges only pick the days to process: every window gets its split from its vessel
+# alone, so the June vessels fall into the same four groups as in March. The June test set is
+# the union of the four June splits (see configs/eval_shift_june.yaml).
+#
+#   uv run python scripts/build_dataset.py --config configs/data_june2024.yaml --period main \
+#       --daily-dir data/interim/daily_june2024 --workers 1
+# Data pipeline configuration, read by aistraj.config.load_data_config.
+# Every value here is mirrored by a default in aistraj/config.py. config_hash() covers all
+# values, so changing one invalidates every cache keyed on it.
+
+clean:
+  keep_mobile_types: ["Class A"]
+  mmsi_first_digit_min: 2
+  mmsi_first_digit_max: 7
+  bbox: {lat_min: 55.0, lat_max: 58.0, lon_min: 10.3, lon_max: 13.0}
+  sog_max_valid_kn: 50.0
+  implied_speed_max_kn: 40.0
+  voyage_gap_min: 10
+  min_voyage_min: 60
+
+resample:
+  interval_s: 60
+
+windows:
+  history_min: 30
+  horizon_min: 30
+  eval_horizons_min: [10, 20, 30]
+  stride_min: 5
+  min_median_sog_kn: 1.0
+  speed_mismatch_kn: 10.0
+
+split:
+  # "vessel_date" (ADR 0008, default) or "vessel" (ADR 0026). Only "vessel" uses vessel_shares.
+  mode: "vessel"
+  vessel_shares: {train: 0.70, val_es: 0.05, calib: 0.10, test: 0.15}
+  vessel_frac: {train: 0.70, val: 0.15, test: 0.15}
+  days:
+    train: ["2024-06-01", "2024-06-18"]
+    val: ["2024-06-19", "2024-06-22"]
+    test: ["2024-06-23", "2024-06-28"]
+  pilot_days:
+    train: ["2024-06-01", "2024-06-04"]
+    val: ["2024-06-05", "2024-06-05"]
+    test: ["2024-06-06", "2024-06-07"]
+  hash_salt: "aistraj"

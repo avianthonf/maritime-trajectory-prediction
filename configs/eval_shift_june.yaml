@@ -1,0 +1,52 @@
+# Distribution-shift test (VES-4, ADR 0041): the March-trained models on June 2024.
+#
+#   uv run python scripts/evaluate.py --config configs/eval_shift_june.yaml
+#
+# Conformal calibration is fitted on the MARCH calib split (data_dir), so the June test really
+# is under shift. The test windows are every June split (test_dir, test_splits), so every June
+# window is evaluated. Models and checkpoints are those of eval_vessel_v5.yaml. Density and
+# ship-group breakdowns are off here: the June build has no density sidecar, and the shift
+# question does not need it.
+#
+# The unseen-vessel run is configs/eval_shift_june_unseen.yaml.
+
+data_dir: data/processed/773ce47f2150/main          # March build: train, calib (calibration)
+test_dir: data/processed/7de62ee2b936/main          # June build: evaluated as test
+test_splits: [train, val_es, calib, test]           # every June window (ADR 0041)
+out_dir: runs/eval_shift_june
+kalman_params: runs/kalman_vessel/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: kalman, kind: baseline, baseline: kalman}
+  - {name: gru, kind: run, run_dir: runs/v_gru_s0, mc_samples: 0}
+  - {name: lstm, kind: run, run_dir: runs/v_lstm_s0, mc_samples: 0}
+  - {name: transformer, kind: run, run_dir: runs/v_transformer_s0, mc_samples: 0}
+  - {name: tcn, kind: run, run_dir: runs/v_tcn_s0, mc_samples: 0}
+  - {name: gru_mdn, kind: run, run_dir: runs/v_gru_mdn_s0, mc_samples: 0}
+  - name: ensemble
+    kind: ensemble
+    run_dirs: [runs/v_gru_mdn_s0, runs/v_gru_mdn_s1, runs/v_gru_mdn_s2]
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv
+max_test_windows: null
+energy_samples: 25
+threads: 4
+
+coverage_by_group: true
+mondrian_by: ship_group
+mondrian_min_count: 200
+aci: true                                # delayed ACI next to the static interval (ADR 0029)
+aci_gamma: 0.005
+
+density_breakdown: false                 # needs density_test.parquet; not built for June
+flag_variants: true
+robust_summary: true
+skill_vs: cv
