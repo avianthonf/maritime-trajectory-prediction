@@ -405,6 +405,10 @@ def _run_script(synthetic: dict, out: Path, extra: list[str] | None = None):
         str(out),
         "--map-out",
         str(out / "maps" / "cases.html"),
+        "--space-time-out",
+        str(out / "maps" / "trajectory_3d.html"),
+        "--trips-out",
+        str(out / "maps" / "trips.html"),
     ] + (extra or [])
     return subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=ROOT, timeout=600)
 
@@ -451,7 +455,7 @@ def test_script_reports_skipped_attention_and_records_case_indices(synthetic, tm
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "no Transformer run model loaded: attention map skipped" in proc.stdout
     assert not (out / "attention_map.png").exists()
-    assert not (out / "maps").exists()
+    assert not (out / "maps" / "cases.html").exists()
     readme = (out / "README.md").read_text()
     assert "| straight |" in readme and "| failure |" in readme
 

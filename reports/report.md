@@ -246,6 +246,7 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 
 **+10 minutes**
 
+<!-- BEGIN TABLE:main_10 -->
 | Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
 |---|---|---|---:|---:|
 | Stay still | 2,899 [2,720, 3,100] | 3,138 [2,989, 3,294] | 91.1% | 64.23 |
@@ -258,9 +259,11 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | TCN | 307 [267, 356] | 105 [98, 115] | 89.7% | 0.55 |
 | GRU+MDN | 312 [271, 360] | 107 [99, 116] | 89.6% | 0.56 |
 | Ensemble (3 GRU+MDN) | 306 [266, 352] | 105 [98, 113] | 89.7% | 0.51 |
+<!-- END TABLE:main_10 -->
 
 **+20 minutes**
 
+<!-- BEGIN TABLE:main_20 -->
 | Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
 |---|---|---|---:|---:|
 | Stay still | 5,683 [5,316, 6,081] | 6,189 [5,872, 6,509] | 91.4% | 252.50 |
@@ -273,9 +276,11 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | TCN | 900 [806, 1,006] | 350 [323, 385] | 89.9% | 8.14 |
 | GRU+MDN | 918 [817, 1,029] | 344 [318, 377] | 89.8% | 8.02 |
 | Ensemble (3 GRU+MDN) | 900 [805, 1,009] | 342 [316, 377] | 90.1% | 7.40 |
+<!-- END TABLE:main_20 -->
 
 **+30 minutes**
 
+<!-- BEGIN TABLE:main_30 -->
 | Model | Mean error m [95% CI] | Median error m [95% CI] | Conformal 90% coverage | 90% region area km² (median) |
 |---|---|---|---:|---:|
 | Stay still | 8,371 [7,840, 8,974] | 9,167 [8,669, 9,658] | 91.6% | 560.04 |
@@ -288,6 +293,7 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | TCN | 1,662 [1,526, 1,821] | 733 [672, 811] | 90.3% | 33.55 |
 | GRU+MDN | 1,680 [1,533, 1,847] | 712 [652, 790] | 89.5% | 31.30 |
 | Ensemble (3 GRU+MDN) | 1,648 [1,505, 1,800] | 707 [649, 787] | 89.8% | 28.72 |
+<!-- END TABLE:main_30 -->
 
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
@@ -299,6 +305,7 @@ The ensemble is 41 m (12%) below CV on the mean at +10 minutes, 147 m (14%) belo
 
 The paired difference is the mean of (model error minus CV error) for each vessel-resampled bootstrap draw. Negative values mean the model is better than CV. The intervals are from the same bootstrap (`reports/results/bootstrap.csv`).
 
+<!-- BEGIN TABLE:paired_vs_cv -->
 | Model | +10 min | +20 min | +30 min |
 |---|---|---|---|
 | CTRV | +100 [+88, +116] | +368 [+331, +414] | +668 [+572, +770] |
@@ -309,6 +316,7 @@ The paired difference is the mean of (model error minus CV error) for each vesse
 | TCN | -39 [-64, -20] | -148 [-247, -74] | -300 [-493, -151] |
 | GRU+MDN | -34 [-58, -16] | -130 [-223, -58] | -283 [-469, -132] |
 | Ensemble (3 GRU+MDN) | -40 [-65, -21] | -147 [-245, -71] | -314 [-504, -154] |
+<!-- END TABLE:paired_vs_cv -->
 
 Each deep model is better than CV on the mean at every horizon, and each interval excludes zero. The Kalman filter and CTRV are worse than CV at every horizon, with intervals that exclude zero.
 
@@ -460,6 +468,7 @@ The robust summary (`reports/results/summary_robust.csv`) also gives the 90th, 9
 
 The five deep models were trained at three seeds each (`reports/results/seeds/summary.csv`). The table gives the mean and sample standard deviation of the mean error over the three seeds.
 
+<!-- BEGIN TABLE:seeds_report -->
 | Model (3 seeds) | +10 min mean m, mean ± SD | +20 min | +30 min |
 |---|---|---|---|
 | GRU | 316.0 ± 1.1 | 921.2 ± 2.7 | 1,684.3 ± 2.0 |
@@ -467,6 +476,7 @@ The five deep models were trained at three seeds each (`reports/results/seeds/su
 | Transformer | 319.6 ± 2.7 | 937.3 ± 4.8 | 1,713.9 ± 6.7 |
 | TCN | 306.5 ± 0.7 | 898.1 ± 1.3 | 1,660.5 ± 1.4 |
 | GRU+MDN | 313.4 ± 0.8 | 920.7 ± 2.7 | 1,682.6 ± 2.6 |
+<!-- END TABLE:seeds_report -->
 
 The seed standard deviation of the mean error ranges from 0.5 to 11.2 m over the five models and three horizons. It is smallest at +10 minutes (0.5 to 2.7 m) and largest for the LSTM at +30 minutes (11.2 m). The TCN is lower than the other four models at every horizon, by more than the seed standard deviation. The gaps between GRU, LSTM and GRU+MDN are 2 to 3 m at +10 minutes. That is close to their seed standard deviations of 0.5 to 1.1 m, so we do not rank them. The ensemble has no seed interval in this table, because it is itself a mean of three seeds.
 
@@ -692,6 +702,8 @@ uv run python scripts/hybrid_gate.py --data-dir data/processed/773ce47f2150/main
 
 # Results table (reads reports/results; see the check note below)
 uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md
+# Headline tables in report.md, slides.md and RESULTS.md, from reports/results (ADR 0044)
+uv run python scripts/make_report_tables.py
 
 # Figures and interactive views
 OMP_NUM_THREADS=1 uv run python scripts/make_figures.py
