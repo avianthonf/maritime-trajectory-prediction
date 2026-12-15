@@ -595,11 +595,11 @@ The validation selection and the test ranking differ. The TCN has the highest va
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
 
-The per-segment coverage gap is the larger issue. Manoeuvring windows are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close the manoeuvre gap. A Mondrian partition by manoeuvre would be the next step, and it would need a calibration set with enough manoeuvring windows. We did not run that test. The regions should be read as marginally calibrated for this month and this region, and as under-covering manoeuvring windows.
+The per-segment coverage gap is the larger issue. Manoeuvring windows are covered 75 to 80% at the 90% level, and high-density windows about 82 to 84%. Mondrian by ship group does not close the manoeuvre gap. A partition by the manoeuvre label itself cannot be used at forecast time, because the label is defined from the future track. Section 7.3 reports a study of regions that use only the past (ADR 0038). None of them brings manoeuvring windows to 90%; a partition by past course change brings the two lower past-turn bins to within one point of nominal, and leaves the top bin 1.1 to 1.6 points short. The regions should be read as marginally calibrated for this month and this region, and as under-covering manoeuvring windows.
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a Mondrian partition by manoeuvre; the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
 
 # 10. Limitations
 
@@ -638,7 +638,8 @@ The following items are not in the listed results files, and are left as placeho
 - The source of the 547 m validation ADE for GRU+MDN in `configs/eval_vessel_v5.yaml`, against 548.0 m in the run record (Section 5.8).
 - The transfer experiment on the vessel-only split (Section 8.3).
 - A script that writes the tables of Sections 7 and 8 from the CSVs (Section 12).
-- Manoeuvre-conditional coverage. This is a documented limitation, not a placeholder. No region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region). The top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
+
+One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 
 # 11. Syllabus mapping
 
