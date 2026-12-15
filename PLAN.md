@@ -72,10 +72,10 @@ and records the result on the pull request. The workflow stays in place.
 | Metrics per horizon (10, 20, 30 minutes) | evaluator | done (main test evaluation of 7 models in `reports/RESULTS.md`; ablation and transfer tables in `reports/results/*/RESULTS.md`) | #8, #14, #24, #28 |
 | Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | in progress (ship group, speed band and manoeuvre breakdowns committed; traffic density not produced) | #24 |
 | Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
-| Ablations: history length | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
-| Ablations: static features | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
-| Ablations: loss | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
-| Ablations: uncertainty method | evaluator | done (tooling in #22; test results in `reports/results/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: history length | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: static features | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: loss | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: uncertainty method | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
 | RESULTS.md generator (from results CSVs) | evaluator | done (final `reports/RESULTS.md` from the main evaluation; ablation and transfer `RESULTS.md` files in #28) | #14, #24, #28 |
 
 ## Phase 5: Visualisations

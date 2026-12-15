@@ -274,7 +274,7 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 - Transfer from cargo and tanker vessels to passenger and HSC vessels, on 8 passenger test vessels.
 - At +30 min: fine-tuned 2,886 m, trained from scratch 3,231 m, CV 4,515 m (mean error).
-- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/transfer/RESULTS.md`, ADR 0016.
+- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/superseded/transfer/RESULTS.md`, ADR 0016.
 
 ---
 

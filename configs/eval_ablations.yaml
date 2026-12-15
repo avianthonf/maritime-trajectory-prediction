@@ -14,7 +14,7 @@
 # read from each checkpoint), so no evaluation key is needed for them.
 
 data_dir: data/processed/main
-out_dir: reports/results/ablations
+out_dir: reports/results/superseded/ablations
 kalman_params: runs/kalman/kalman.json
 kalman_max_windows: 20000
 kalman_seed: 0

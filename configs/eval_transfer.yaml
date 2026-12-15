@@ -10,7 +10,7 @@
 # Kalman is not included: its noise terms are fitted on the whole train split, not the subset.
 
 data_dir: data/processed/main
-out_dir: reports/results/transfer
+out_dir: reports/results/superseded/transfer
 ship_groups: [passenger, hsc]
 
 models:

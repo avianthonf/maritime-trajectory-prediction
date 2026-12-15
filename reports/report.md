@@ -555,7 +555,7 @@ The table gives the seed mean of the mean error for each arm (`reports/results/a
 
 ## 8.3 Transfer
 
-The transfer experiment (pretraining on cargo and tanker vessels, then fine-tuning on 10% of the passenger and HSC data) was run on the earlier window-level build. It was not run on the vessel-only split, so this report makes no transfer claim. The old transfer results are in `reports/results/transfer/` and were produced by the earlier build. They are not used here. Re-running it on the vessel-only split is left as future work.
+The transfer experiment (pretraining on cargo and tanker vessels, then fine-tuning on 10% of the passenger and HSC data) was run on the earlier window-level build. It was not run on the vessel-only split, so this report makes no transfer claim. The old transfer results are in `reports/results/superseded/transfer/` and were produced by the earlier build. They are not used here. Re-running it on the vessel-only split is left as future work.
 
 ## 8.4 Summary
 
@@ -707,7 +707,7 @@ bash scripts/build_report_pdf.sh
 
 The tables in Sections 7 and 8 are assembled from the CSVs named in each caption. They were assembled from those CSVs and checked against them; no script writes this report. The figure command above is the one given in `reports/figures/README.md`.
 
-The ablation and seed analyses are in `reports/results/ablations_v2/` and `reports/results/seeds/`. The hybrid gate is in `reports/results/hybrid/`. The earlier window-level results in `reports/results/transfer/` and `reports/results/ablations/` are not used in this report.
+The ablation and seed analyses are in `reports/results/ablations_v2/` and `reports/results/seeds/`. The hybrid gate is in `reports/results/hybrid/`. The earlier window-level results in `reports/results/superseded/transfer/` and `reports/results/ablations/` are not used in this report.
 
 The config hash `773ce47f2150` and the data hash `a59929d79a62` are recorded in `reports/results/meta.json`. The data card's section 10 gives a read-only command for each number. Use the same commit to reproduce a result.
 
