@@ -87,6 +87,11 @@ def future_kinematics(y) -> tuple[torch.Tensor, torch.Tensor]:
     compass bearing relative to the course is atan2(east, north) = atan2(-y, x). This is the
     same sign convention as the history's cog - cog0, so a starboard turn gives positive
     course in both.
+
+    The history's speed and course come from the receiver's SOG and COG, while the future's
+    come from the displacement over one 60 s step. The two are not the same quantity in
+    principle. On the test split the measured difference is small: median 0.47 deg of course
+    and 0.11 kn of speed.
     """
     y = torch.as_tensor(y, dtype=torch.float32)
     prev = torch.cat([torch.zeros_like(y[:, :1]), y[:, :-1]], dim=1)

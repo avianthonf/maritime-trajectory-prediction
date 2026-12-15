@@ -343,9 +343,10 @@ def evaluate(model: nn.Module, loader, cfg: Mapping[str, Any]) -> dict[str, floa
 def evaluate_tokens(model: nn.Module, loader, subset_loader) -> dict[str, float]:
     """Validation metrics for the TrAISformer token model (``head_kind == "traisformer"``).
 
-    * ``val_nll``: the token loss of ``model.loss`` (cross entropy summed over the four
-      attributes, averaged over positions), averaged over **all** validation windows, weighted
-      by batch size. Its unit is nats per window, not per element as for the Gaussian heads.
+    * ``val_nll``: the token loss of ``model.loss``, in nats per step: the cross entropy summed
+      over the four attributes, averaged over the 59 predicted positions. The positions include
+      the history tokens, as in the paper's teacher-forced loss (ADR 0039). It is averaged over
+      **all** validation windows, weighted by batch size.
     * ``val_mse``: per-element mean squared error (m^2) of the greedy forecast, on the subset.
     * ``val_ade``, ``ade10``, ``ade20``, ``ade30``: ADE (m) of the greedy forecast (argmax bins,
       no jitter, one sample), on ``subset_loader``: the first ``val_ade_windows`` windows in

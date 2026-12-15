@@ -49,8 +49,9 @@ forecasts are computed on a GPU (decision 7).
    [research note 07, section 4](../research/07-traisformer.md)
 4. **Best whole trajectory among the samples** (oracle). It uses the ground truth to pick one
    sample per window. Link: [paper S.IV-A](https://arxiv.org/html/2109.03958v4)
-5. **Uncertainty from the sample covariance plus a bin-width floor** (chosen), against a Gaussian
-   head trained by NLL (ADR 0011).
+5. **Uncertainty from the sample covariance** (chosen), against a Gaussian head trained by NLL
+   (ADR 0011). With jitter on, the samples carry the bin-width variance, so only a tiny epsilon
+   is added to the diagonal.
 
 ### Loss and head
 
@@ -75,8 +76,8 @@ forecasts are computed on a GPU (decision 7).
 ### Where the forecasts are computed
 
 1. **Sample on CPU during evaluation**. Too slow for the test windows at 16 samples per window.
-2. **Sample once on a GPU and read the result on CPU** (chosen). The script is planned as
-   `scripts/modal_predict.py`.
+2. **Sample once on a GPU and read the result on CPU** (chosen). The script is
+   `scripts/modal_predict.py`, which writes one resumable file per split.
 
 ## Decision
 
@@ -97,14 +98,19 @@ forecasts are computed on a GPU (decision 7).
    rule) and the best whole trajectory.
 4. **Loss and inputs.** Next-token cross entropy, summed over the four attributes. No blur term.
    No static features, since the paper has none. No residual-over-CV head.
-5. **Model selection.** Best checkpoint on validation token cross entropy. Validation ADE is
-   still logged every epoch.
+5. **Model selection.** Best checkpoint on validation token cross entropy (`val_nll`), in nats
+   per step: the loss averaged over the 59 predicted positions, summed over the four attributes.
+   The positions include the history tokens, which the model also predicts (see Why). Validation
+   ADE is still logged every epoch.
 6. **Size.** d_model 256 (embedding sizes 96, 96, 32, 32), 4 layers, 8 heads, dropout 0.1.
    This is 3,522,090 parameters, counted with
    `sum(p.numel() for p in TrAISformer(emb_dims=(96, 96, 32, 32)).parameters())`.
-7. **Evaluation.** `scripts/modal_predict.py` runs the samples once on a GPU and writes them
-   with a checksum on Y. The CPU evaluation reads them as a `predictions` model kind, and
-   refuses them if the checksum does not match.
+7. **Evaluation.** `scripts/modal_predict.py` runs the samples once on a GPU and writes one file
+   per split, `runs/<name>/predictions_<split>.npz`, each with a checksum on Y. A split is done
+   in chunks of 16,384 windows, so a timeout loses at most one chunk and a rerun resumes. The CPU
+   evaluation reads the run directory as a `predictions` model kind. It refuses a file whose
+   checksum does not match, and a file whose config hash differs from the `config_hash` or `run`
+   the entry names.
 
 ## Why
 
@@ -121,9 +127,13 @@ forecasts are computed on a GPU (decision 7).
   number. Best-of-16 uses the ground truth, so it is an oracle and not a forecast. The
   per-step minimum is lower than any single trajectory, so it cannot be compared with the mean
   of other models. Reporting both oracle variants lets a reader match the paper's wording.
-  The bin-width floor (the variance of a uniform draw in a 100 m bin, about 29 m standard
-  deviation per axis, derived) keeps the covariance positive definite when the samples collapse.
-  The conformal step (ADR 0012) then uses the same mean and covariance as the Gaussian models.
+  With jitter on (the default), each sample is a uniform draw within its bin. The sample
+  covariance therefore already holds the bin-width variance (w^2/12, about 29 m standard
+  deviation per axis for 100 m bins, derived). An earlier version added that floor again, which
+  counted it twice and made the forecast about twice as wide when the samples collapse. The
+  covariance now adds only a 1e-6 m^2 epsilon, which keeps it positive definite. With jitter off,
+  the samples sit on bin centres, and the w^2/12 floor is added. The conformal step (ADR 0012)
+  then uses the same mean and covariance as the Gaussian models.
 - **No blur term.** The blur term in the authors' code is a smoothing prior with its own weight.
   Adding it would mix a second effect into a test of the token design. Static features are
   accepted by the class and ignored, because the paper has none. The residual head is left out
@@ -134,6 +144,12 @@ forecasts are computed on a GPU (decision 7).
   selector. Token cross entropy is one forward pass per batch. It is the training objective, so
   it is the natural selector. It can still prefer a sharper model with a worse mean. Logging the
   ADE every epoch shows that case.
+- **History positions in the selector.** The token loss covers all 59 predicted positions, so the
+  29 that predict history tokens count too, not only the 30 future steps. This is accepted for
+  two reasons. It matches the paper's teacher-forced training loss, which the model is trained
+  on. And the forecast quality is tracked separately: `val_ade` and the per-horizon ADEs are
+  logged on validation every epoch in `metrics.csv`, so a model that is sharper on history but
+  worse on the future still shows in the logs.
 - **Size.** The paper's 57 million is too large for 60-token windows on our GPU budget. The
   GRU and LSTM budget in `tests/test_deep_models.py` is 500,000 parameters. This model is about
   seven times that, and it runs on a GPU, so the CPU cap does not apply. The code default
@@ -146,9 +162,9 @@ forecasts are computed on a GPU (decision 7).
 - **Scope.** This ADR records design choices only. No TrAISformer result is reported here.
   Results go in the report, with the point rule named each time (mean, or one of the two
   oracles). Seeds run: placeholder, none yet. A single seed is the default unless more are run.
-- **No sweep.** The planned settings are: learning rate 6e-4, weight decay 0.1, batch 256,
-  up to 30 epochs, patience 4. They come from the planned config, `configs/models/traisformer.yaml`,
-  which is not yet in the repo when this ADR is written. There is no hyperparameter sweep.
+- **No sweep.** The settings are: learning rate 6e-4, weight decay 0.1, batch 256, up to 30
+  epochs, patience 4. They are in `configs/models/traisformer.yaml`. There is no hyperparameter
+  sweep.
 - **Paper comparison.** Qualitative only. The grid, history, horizon, region, period
   ([docs/data_card.md](../data_card.md)) and split differ. The paper reports 1 to 3 hours, so its
   numbers are not comparable with our 10 to 30 minutes.
@@ -159,5 +175,7 @@ forecasts are computed on a GPU (decision 7).
 - **Selection metric.** ADR 0020 names `val_nll` as a `select_metric` value. For this model the
   value is the validation token cross entropy, not the Gaussian NLL. Check which one a run used
   before comparing runs.
-- **Planned code.** The `predictions` model kind, `scripts/modal_predict.py`, the config and the
-  checksum test are not in the repo yet. The code must follow this ADR when it lands.
+- **Code.** The `predictions` model kind reads a run directory of per-split files or a single
+  file. `scripts/modal_predict.py` writes the files, and `configs/models/traisformer.yaml` and the
+  checksum tests in `tests/test_eval_predictions.py` cover them. An entry names a `config_hash` or
+  a `run` to check against. Without either the evaluation warns that the hash was not checked.
