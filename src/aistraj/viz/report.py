@@ -16,7 +16,9 @@ Case selection is deterministic and recorded. See ``select_cases`` for the four 
 
 from __future__ import annotations
 
+import glob
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -61,6 +63,10 @@ PLOT_HORIZON_MIN = 30
 
 Log = Callable[[str], None]
 SKILL_N_BOOT = 1000  # vessel-cluster draws for the interval of the median skill (ADR 0031)
+# The five converged deep runs (seed 0). A run whose name contains EXCLUDED_RUN_MARKER is a
+# separate VES-3 baseline that the published figures do not use.
+DEFAULT_RUNS_GLOB = "runs/v_*_s0"
+EXCLUDED_RUN_MARKER = "traisformer"
 
 
 @dataclass(frozen=True)
@@ -540,17 +546,22 @@ def _model_order(models: Sequence[str]) -> list[str]:
 
 def build_report(
     results: Path,
-    runs: Path,
     data_dir: Path | None,
     out: Path,
     map_out: Path | None,
     command: str,
+    run_dirs: Sequence[Path],
     log: Log = print,
     region_levels: Sequence[float] = (0.9,),
     extras: Extras | None = None,
     model_runs: Sequence[Path] | None = None,
+    runs_glob: str | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
+
+    ``run_dirs`` are the finished runs for the training curves (see ``resolve_run_dirs``).
+    ``model_runs`` gives the forecasts in the case panels and defaults to ``run_dirs``.
+    ``runs_glob`` is the pattern they were resolved from, recorded in the README.
 
     Figures that need an input that is absent (the per-window errors, the run directories, the
     data directory, a Transformer run) are skipped with a message, never silently.
@@ -627,23 +638,24 @@ def build_report(
 
     # Only finished runs (with summary.json) count: a run still training has a checkpoint that
     # changes under the script, and its curve is incomplete.
-    run_dirs = finished_runs(Path(runs), log)
+    run_dirs = list(run_dirs)
+    runs_line = _runs_line(run_dirs, runs_glob)
     if run_dirs:
         fig = figures.val_ade_curves([d / "metrics.csv" for d in run_dirs])
         _save(fig, out, "val_ade_curves.png")
         records.append(
             FigureRecord(
                 "val_ade_curves.png",
-                "Validation ADE per epoch for each finished main run (dot = selected checkpoint)",
+                "Validation ADE per epoch for each finished run (dot = selected checkpoint)",
                 "runs: " + ", ".join(d.name for d in run_dirs),
             )
         )
     else:
-        log("no runs/main_*/metrics.csv found: training curves skipped")
+        log(f"no finished run matches {runs_glob or 'the run glob'}: training curves skipped")
 
     if data_dir is None or not (Path(data_dir) / "test.npz").is_file():
         log("test.npz not found: data coverage, case panels, GIF and map skipped")
-        write_readme(out, records, [], "", None, command)
+        write_readme(out, records, [], "", None, command, runs_line=runs_line)
         return records
 
     data = {k: v for k, v in np.load(Path(data_dir) / "test.npz", allow_pickle=False).items()}
@@ -707,7 +719,7 @@ def build_report(
         _spatial_figures(ev, data, out, records, best, log)
 
     # --model-runs replaces the training runs for the forecasts only; the validation curves
-    # still come from runs/main_*.
+    # still come from the run glob.
     forecaster_dirs = list(model_runs) if model_runs else run_dirs
     forecasters, calibrators = _forecasters(ev, forecaster_dirs, log)
     plot_models = [k for k in forecasters.keys if k != "stay_still"]
@@ -795,7 +807,7 @@ def build_report(
     else:
         log("no Transformer run model loaded: attention map skipped")
 
-    write_readme(out, records, chosen, best or "", map_out, command, notes)
+    write_readme(out, records, chosen, best or "", map_out, command, notes, runs_line=runs_line)
     return records
 
 
@@ -994,10 +1006,28 @@ def _spatial_figures(
     )
 
 
-def finished_runs(runs: Path, log: Log = print) -> list[Path]:
-    """The ``main_*`` run directories that have a metrics.csv and a summary.json."""
+def resolve_run_dirs(pattern: str, log: Log = print) -> list[Path]:
+    """The finished run directories matched by ``pattern``, in figure model order.
+
+    A directory whose name contains ``EXCLUDED_RUN_MARKER`` is skipped with one line: it is a
+    separate VES-3 baseline that the published figures do not use. Within a model the order is
+    by name, so ``v_gru_s0`` comes before ``v_lstm_s0`` and so on.
+    """
+    candidates: list[Path] = []
+    for raw in glob.glob(pattern):
+        path = Path(raw)
+        if not path.is_dir():
+            continue
+        if EXCLUDED_RUN_MARKER in path.name:
+            log(f"{path} skipped: a {EXCLUDED_RUN_MARKER} run is not in the published figures")
+            continue
+        candidates.append(path)
+    return _finished(sorted(candidates, key=_model_run_key), log)
+
+
+def _finished(dirs: Sequence[Path], log: Log) -> list[Path]:
     done: list[Path] = []
-    for d in sorted(Path(runs).glob("main_*")):
+    for d in dirs:
         if not (d / "metrics.csv").is_file():
             continue
         if (d / "summary.json").is_file():
@@ -1005,6 +1035,21 @@ def finished_runs(runs: Path, log: Log = print) -> list[Path]:
         else:
             log(f"{d.name} has no summary.json (still training?): not used")
     return done
+
+
+def _model_run_key(d: Path) -> tuple[int, str]:
+    """Sort key for ``v_<model>_s<seed>`` directories: the model's place in the figure order."""
+    match = re.fullmatch(r"v_(.+)_s\d+", d.name)
+    model = match.group(1) if match else d.name
+    order = {k: i for i, k in enumerate(style.MODEL_KEYS)}
+    return (order.get(model, len(order)), d.name)
+
+
+def _runs_line(run_dirs: Sequence[Path], runs_glob: str | None) -> str:
+    """The line that records the run glob and the runs it resolved to (in the README)."""
+    glob_part = f"glob `{runs_glob}`, " if runs_glob else ""
+    names = ", ".join(d.name for d in run_dirs) or "none"
+    return f"Runs: {glob_part}{len(run_dirs)} finished: {names}."
 
 
 def _forecasters(
@@ -1096,6 +1141,143 @@ def _table(records: Sequence[FigureRecord], out: Path) -> str:
     return "\n".join(lines)
 
 
+AUTO_BEGIN = "<!-- BEGIN AUTO -->"
+AUTO_END = "<!-- END AUTO -->"
+
+
+def _size_text(path: Path) -> str:
+    return f"{path.stat().st_size / 1000:.0f}" if path.exists() else "not written"
+
+
+def _parse_table(inner: Sequence[str]) -> tuple[list[str], list[str]] | None:
+    """The header cells and the rows (header line first) of the table in an auto block.
+
+    None when the block has no table with a ``File`` and a ``Size (KB)`` column.
+    """
+    rows = [line for line in inner if line.lstrip().startswith("|")]
+    if len(rows) < 2 or "-" not in rows[1] or set(rows[1].strip()) - set("|-: "):
+        return None
+    header = [cell.strip() for cell in rows[0].strip().strip("|").split("|")]
+    if "File" not in header or "Size (KB)" not in header:
+        return None
+    return header, rows
+
+
+def _file_name(parts: Sequence[str]) -> str | None:
+    """The file name in the File cell of a table row split on ``|``, or None.
+
+    The cell may hold the name in backticks (as the generator writes it) or bare, as a hand-edited
+    README often has it. Both name the same file, so both must match the same record.
+    """
+    if len(parts) < 3:
+        return None
+    cell = parts[1].strip()
+    if len(cell) >= 2 and cell[0] == cell[-1] == "`":
+        cell = cell[1:-1]
+    return cell or None
+
+
+def _replace_cell_text(cell: str, text: str) -> str:
+    """``cell`` with its text replaced by ``text`` and its padding kept."""
+    if not cell.strip():
+        return f" {text} "
+    lead = cell[: len(cell) - len(cell.lstrip())]
+    trail = cell[len(cell.rstrip()) :]
+    return f"{lead}{text}{trail}"
+
+
+def _merge_rows(
+    header: Sequence[str], rows: Sequence[str], records: Sequence[FigureRecord], out: Path
+) -> list[str]:
+    """The table with this run's sizes written into its rows, and new rows for new files.
+
+    Each existing row keeps every cell except Size, and a row this run did not write stays as it
+    is. A file the table does not list yet gets a row at the end, filled from the record.
+    """
+    written = {rec.file: _size_text(out / rec.file) for rec in records}
+    size_at = header.index("Size (KB)") + 1
+    present: set[str] = set()
+    merged = [rows[0], rows[1]]
+    for row in rows[2:]:
+        parts = row.split("|")
+        if len(parts) - 2 != len(header):
+            raise ValueError(
+                f"README table row has {len(parts) - 2} cells, the header has {len(header)}: "
+                f"{row.strip()}"
+            )
+        name = _file_name(parts)
+        if name is not None:
+            present.add(name)
+        if name in written:
+            parts[size_at] = _replace_cell_text(parts[size_at], written[name])
+        merged.append("|".join(parts))
+    for rec in records:
+        if rec.file in present:
+            continue
+        values = {
+            "File": f"`{rec.file}`",
+            "Size (KB)": written[rec.file],
+            "What it shows": rec.title,
+            "Notes": rec.note,
+        }
+        merged.append("| " + " | ".join(values.get(h, "") for h in header) + " |")
+        present.add(rec.file)
+    return merged
+
+
+def _auto_block(
+    records: Sequence[FigureRecord],
+    out: Path,
+    runs_line: str,
+    parsed: tuple[list[str], list[str]] | None = None,
+    previous_runs: str = "",
+) -> str:
+    """The generated part of the README: the run line and the figure table, between markers.
+
+    With ``parsed`` (the table already in the README) the rows are merged; without it the
+    generator's table is written.
+    """
+    table = (
+        _table(records, out).split("\n") if parsed is None else _merge_rows(*parsed, records, out)
+    )
+    runs = runs_line or previous_runs
+    lines = [AUTO_BEGIN, ""]
+    if runs:
+        lines += [runs, ""]
+    lines += table + [AUTO_END]
+    return "\n".join(lines)
+
+
+def _with_auto_block(
+    existing: str,
+    records: Sequence[FigureRecord],
+    out: Path,
+    runs_line: str,
+) -> str:
+    """Put the auto block into an existing README and leave every other byte as it was.
+
+    With markers present, the table is merged row by row (see ``_merge_rows``) and the run line
+    is updated; nothing outside the markers changes. Without markers, the block is appended after
+    the existing text. A file with only one marker is refused, because replacing it would guess
+    where the hand text ends.
+    """
+    begins, ends = existing.count(AUTO_BEGIN), existing.count(AUTO_END)
+    if begins == 0 and ends == 0:
+        block = _auto_block(records, out, runs_line)
+        sep = "" if existing.endswith("\n") else "\n"
+        return existing + sep + "\n## Figures\n\n" + block + "\n"
+    if begins != 1 or ends != 1:
+        raise ValueError(f"README has {begins} begin and {ends} end markers; expected one each")
+    start = existing.index(AUTO_BEGIN)
+    stop = existing.index(AUTO_END) + len(AUTO_END)
+    if stop <= start:
+        raise ValueError("README end marker comes before the begin marker")
+    inner = existing[start + len(AUTO_BEGIN) : stop - len(AUTO_END)].split("\n")
+    previous_runs = next((line for line in inner if line.startswith("Runs:")), "")
+    block = _auto_block(records, out, runs_line, _parse_table(inner), previous_runs)
+    return existing[:start] + block + existing[stop:]
+
+
 def write_readme(
     out: Path,
     records: Sequence[FigureRecord],
@@ -1104,12 +1286,25 @@ def write_readme(
     map_out: Path | None,
     command: str,
     notes: Sequence[str] = (),
+    runs_line: str = "",
 ) -> Path:
-    """Write ``README.md`` in ``out``: the figure list, the case choices and the command."""
+    """Write ``README.md`` in ``out``, keeping any hand-written text outside the auto block.
+
+    The figure table (and the run line above it) sits between ``AUTO_BEGIN`` and ``AUTO_END``.
+    An existing README has only that span replaced; a README without markers gets the block
+    appended; a new one is written in full.
+    """
+    path = out / "README.md"
+    if path.exists():
+        text = _with_auto_block(path.read_bytes().decode("utf-8"), records, out, runs_line)
+        path.write_bytes(text.encode("utf-8"))
+        return path
+    block = _auto_block(records, out, runs_line)
     parts = [
         "# Report figures",
         "",
-        "Generated by `scripts/make_figures.py`. Do not edit by hand: rerun the command below.",
+        "Figures are generated by `scripts/make_figures.py`. The text between the AUTO markers is",
+        "rewritten on each run; the rest of the file is hand-written and kept.",
         "",
         "## Command",
         "",
@@ -1117,12 +1312,12 @@ def write_readme(
         command,
         "```",
         "",
-        "Inputs: `runs/eval_main_v2/` (evaluation outputs), `runs/main_*/metrics.csv` (training),",
-        "`data/processed/b8df54efb1b3/main/test.npz` (case maps only, git-ignored).",
+        "Inputs: the `--results` directory (evaluation outputs), the `--runs-glob` run directories",
+        "(training logs), and `test.npz` in `--data-dir` (case maps only, git-ignored).",
         "",
         "## Figures",
         "",
-        _table(records, out),
+        block,
         "",
     ]
     if notes:
@@ -1151,8 +1346,7 @@ def write_readme(
             "repository, it was too large and was not committed.",
             "",
         ]
-    path = out / "README.md"
-    path.write_text("\n".join(parts))
+    path.write_bytes("\n".join(parts).encode("utf-8"))
     return path
 
 

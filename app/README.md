@@ -30,7 +30,7 @@ uv run streamlit run app/streamlit_app.py --server.headless true --server.port 8
 With run models of your own (and the Kalman parameters of a run directory):
 
 ```bash
-AISTRAJ_RUNS=runs/main_gru,runs/kalman uv run streamlit run app/streamlit_app.py
+AISTRAJ_RUNS=runs/v_gru_s0,runs/kalman_vessel uv run streamlit run app/streamlit_app.py
 ```
 
 ## Inputs
