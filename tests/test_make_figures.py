@@ -322,6 +322,70 @@ def test_write_readme_refuses_a_file_with_one_marker(tmp_path):
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == f"hand\n{report.AUTO_BEGIN}\n"
 
 
+HAND_TABLE = [
+    "| File | Size (KB) | What it shows | Flags | Notes |",
+    "|---|---:|---|---|---|",
+    "| `skill_vs_cv.png` | 133 | Median skill against CV | `--skill` | hand note for skill |",
+    "| `val_ade_curves.png` | 123 | Validation ADE per epoch | direct call (see above) "
+    "| Legend shows run names, not model labels |",
+]
+
+
+def _hand_readme(out: Path) -> Path:
+    text = (
+        "# Report figures\n\nHand text.\n\n"
+        + f"{report.AUTO_BEGIN}\n\nRuns: old line.\n\n"
+        + "\n".join(HAND_TABLE)
+        + f"\n{report.AUTO_END}\n\nTail text.\n"
+    )
+    (out / "README.md").write_text(text, encoding="utf-8")
+    return out / "README.md"
+
+
+def test_default_rebuild_keeps_rows_it_did_not_write_and_hand_notes(tmp_path):
+    (tmp_path / "val_ade_curves.png").write_bytes(b"x" * 87_400)
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    readme = _hand_readme(tmp_path)
+    records = [
+        report.FigureRecord("error_vs_horizon.png", "Mean error", "none"),
+        report.FigureRecord("val_ade_curves.png", "Validation ADE", "runs: v_gru_s0"),
+    ]
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new line.")
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    assert HAND_TABLE[2] in lines  # a row this run did not write is kept byte for byte
+    assert (
+        "| `val_ade_curves.png` | 87 | Validation ADE per epoch | direct call (see above) "
+        "| Legend shows run names, not model labels |" in lines
+    )
+    assert "Runs: new line." in lines and "Runs: old line." not in lines
+    assert "Tail text." in readme.read_text(encoding="utf-8")
+    assert "| File | Size (KB) | What it shows | Flags | Notes |" in lines
+    # error_vs_horizon.png is not in the hand table yet, so it gets a row at the end of the table.
+    end = lines.index(report.AUTO_END)
+    assert lines[end - 1].startswith("| `error_vs_horizon.png` | 76 | Mean error |  | none |")
+
+
+def test_rebuild_adds_a_row_for_a_new_file(tmp_path):
+    (tmp_path / "new_figure.png").write_bytes(b"x" * 5_000)
+    readme = _hand_readme(tmp_path)
+    records = [report.FigureRecord("new_figure.png", "A new figure", "a note")]
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: 1.")
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    end = lines.index(report.AUTO_END)
+    assert lines[end - 1] == "| `new_figure.png` | 5 | A new figure |  | a note |"
+    assert HAND_TABLE[3] in lines and HAND_TABLE[2] in lines
+
+
+def test_rebuild_without_a_parseable_table_writes_the_generated_one(tmp_path):
+    (tmp_path / "README.md").write_text(
+        f"{report.AUTO_BEGIN}\n\nno table here\n{report.AUTO_END}\n", encoding="utf-8"
+    )
+    report.write_readme(tmp_path, _one_record(), [], "", None, "cmd")
+    text = (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert "no table here" not in text
+    assert "| File | Size (KB) | What it shows | Notes |" in text
+
+
 # -- the script, end to end -----------------------------------------------------------
 
 

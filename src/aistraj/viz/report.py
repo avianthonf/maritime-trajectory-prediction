@@ -1151,24 +1151,114 @@ AUTO_BEGIN = "<!-- BEGIN AUTO -->"
 AUTO_END = "<!-- END AUTO -->"
 
 
-def _auto_block(records: Sequence[FigureRecord], out: Path, runs_line: str) -> str:
-    """The generated part of the README: the run line and the figure table, between markers."""
+def _size_text(path: Path) -> str:
+    return f"{path.stat().st_size / 1000:.0f}" if path.exists() else "not written"
+
+
+def _parse_table(inner: Sequence[str]) -> tuple[list[str], list[str]] | None:
+    """The header cells and the rows (header line first) of the table in an auto block.
+
+    None when the block has no table with a ``File`` and a ``Size (KB)`` column.
+    """
+    rows = [line for line in inner if line.lstrip().startswith("|")]
+    if len(rows) < 2 or "-" not in rows[1] or set(rows[1].strip()) - set("|-: "):
+        return None
+    header = [cell.strip() for cell in rows[0].strip().strip("|").split("|")]
+    if "File" not in header or "Size (KB)" not in header:
+        return None
+    return header, rows
+
+
+def _file_name(parts: Sequence[str]) -> str | None:
+    """The file name in the File cell of a table row split on ``|``, or None."""
+    if len(parts) < 3:
+        return None
+    match = re.fullmatch(r"\s*`([^`]+)`\s*", parts[1])
+    return match.group(1) if match else None
+
+
+def _replace_cell_text(cell: str, text: str) -> str:
+    """``cell`` with its text replaced by ``text`` and its padding kept."""
+    if not cell.strip():
+        return f" {text} "
+    lead = cell[: len(cell) - len(cell.lstrip())]
+    trail = cell[len(cell.rstrip()) :]
+    return f"{lead}{text}{trail}"
+
+
+def _merge_rows(
+    header: Sequence[str], rows: Sequence[str], records: Sequence[FigureRecord], out: Path
+) -> list[str]:
+    """The table with this run's sizes written into its rows, and new rows for new files.
+
+    Each existing row keeps every cell except Size, and a row this run did not write stays as it
+    is. A file the table does not list yet gets a row at the end, filled from the record.
+    """
+    written = {rec.file: _size_text(out / rec.file) for rec in records}
+    size_at = header.index("Size (KB)") + 1
+    present: set[str] = set()
+    merged = [rows[0], rows[1]]
+    for row in rows[2:]:
+        parts = row.split("|")
+        name = _file_name(parts)
+        if name is not None:
+            present.add(name)
+        if name in written and len(parts) - 2 == len(header):
+            parts[size_at] = _replace_cell_text(parts[size_at], written[name])
+        merged.append("|".join(parts))
+    for rec in records:
+        if rec.file in present:
+            continue
+        values = {
+            "File": f"`{rec.file}`",
+            "Size (KB)": written[rec.file],
+            "What it shows": rec.title,
+            "Notes": rec.note,
+        }
+        merged.append("| " + " | ".join(values.get(h, "") for h in header) + " |")
+        present.add(rec.file)
+    return merged
+
+
+def _auto_block(
+    records: Sequence[FigureRecord],
+    out: Path,
+    runs_line: str,
+    parsed: tuple[list[str], list[str]] | None = None,
+    previous_runs: str = "",
+) -> str:
+    """The generated part of the README: the run line and the figure table, between markers.
+
+    With ``parsed`` (the table already in the README) the rows are merged; without it the
+    generator's table is written.
+    """
+    table = (
+        _table(records, out).split("\n") if parsed is None else _merge_rows(*parsed, records, out)
+    )
+    runs = runs_line or previous_runs
     lines = [AUTO_BEGIN, ""]
-    if runs_line:
-        lines += [runs_line, ""]
-    lines += [_table(records, out), AUTO_END]
+    if runs:
+        lines += [runs, ""]
+    lines += table + [AUTO_END]
     return "\n".join(lines)
 
 
-def _with_auto_block(existing: str, block: str) -> str:
-    """Put ``block`` into an existing README and leave every other byte as it was.
+def _with_auto_block(
+    existing: str,
+    records: Sequence[FigureRecord],
+    out: Path,
+    runs_line: str,
+) -> str:
+    """Put the auto block into an existing README and leave every other byte as it was.
 
-    With markers present, only the text from the begin marker to the end marker is replaced.
-    Without markers, the block is appended after the existing text. A file with only one
-    marker is refused, because replacing it would guess where the hand text ends.
+    With markers present, the table is merged row by row (see ``_merge_rows``) and the run line
+    is updated; nothing outside the markers changes. Without markers, the block is appended after
+    the existing text. A file with only one marker is refused, because replacing it would guess
+    where the hand text ends.
     """
     begins, ends = existing.count(AUTO_BEGIN), existing.count(AUTO_END)
     if begins == 0 and ends == 0:
+        block = _auto_block(records, out, runs_line)
         sep = "" if existing.endswith("\n") else "\n"
         return existing + sep + "\n## Figures\n\n" + block + "\n"
     if begins != 1 or ends != 1:
@@ -1177,6 +1267,9 @@ def _with_auto_block(existing: str, block: str) -> str:
     stop = existing.index(AUTO_END) + len(AUTO_END)
     if stop <= start:
         raise ValueError("README end marker comes before the begin marker")
+    inner = existing[start + len(AUTO_BEGIN) : stop - len(AUTO_END)].split("\n")
+    previous_runs = next((line for line in inner if line.startswith("Runs:")), "")
+    block = _auto_block(records, out, runs_line, _parse_table(inner), previous_runs)
     return existing[:start] + block + existing[stop:]
 
 
@@ -1196,12 +1289,12 @@ def write_readme(
     An existing README has only that span replaced; a README without markers gets the block
     appended; a new one is written in full.
     """
-    block = _auto_block(records, out, runs_line)
     path = out / "README.md"
     if path.exists():
-        text = _with_auto_block(path.read_bytes().decode("utf-8"), block)
+        text = _with_auto_block(path.read_bytes().decode("utf-8"), records, out, runs_line)
         path.write_bytes(text.encode("utf-8"))
         return path
+    block = _auto_block(records, out, runs_line)
     parts = [
         "# Report figures",
         "",
@@ -1248,7 +1341,6 @@ def write_readme(
             "repository, it was too large and was not committed.",
             "",
         ]
-    path = out / "README.md"
     path.write_bytes("\n".join(parts).encode("utf-8"))
     return path
 
