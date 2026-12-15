@@ -775,7 +775,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     try:
-        start_sha, _ = require_clean_tree(args.allow_dirty)
+        start_sha, _ = require_clean_tree(args.allow_dirty, watch_dir=_resolve(args.out_dir))
     except DirtyTreeError as exc:
         raise SystemExit(str(exc)) from None
 

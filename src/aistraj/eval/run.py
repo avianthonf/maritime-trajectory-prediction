@@ -369,13 +369,8 @@ def data_hash(data_dir: Path) -> str:
     return digest.hexdigest()[:12]
 
 
-def git_commit(exclude: Sequence[Path] = ()) -> tuple[str, bool]:
-    """Return ``(HEAD sha, dirty)``. ``dirty`` is True if any tracked or untracked change exists.
-
-    Paths in ``exclude`` are left out of the dirty check, so a run may write its own outputs
-    into a tracked folder without making its own tree dirty. A path outside REPO_ROOT cannot
-    dirty the tree, so it is skipped. A git failure returns ``("unknown", True)``.
-    """
+def _status_lines(exclude: Sequence[Path] = ()) -> list[str]:
+    """The ``git status --porcelain`` entries, all untracked files listed, minus ``exclude``."""
     pathspecs = ["."]
     for path in exclude:
         try:
@@ -384,20 +379,28 @@ def git_commit(exclude: Sequence[Path] = ()) -> tuple[str, bool]:
             continue
         if rel != Path("."):
             pathspecs.append(f":(exclude,literal){rel.as_posix()}")
+    out = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all", "--", *pathspecs],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def git_commit(exclude: Sequence[Path] = ()) -> tuple[str, bool]:
+    """Return ``(HEAD sha, dirty)``. ``dirty`` is True if any tracked or untracked change exists.
+
+    Paths in ``exclude`` are left out of the dirty check, so a run may write its own outputs
+    into a tracked folder without making its own tree dirty. A path outside REPO_ROOT cannot
+    dirty the tree, so it is skipped. A git failure returns ``("unknown", True)``.
+    """
     try:
         head = subprocess.run(
             ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
         ).stdout.strip()
-        dirty = bool(
-            subprocess.run(
-                ["git", "status", "--porcelain", "--untracked-files=all", "--", *pathspecs],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-        )
-        return head, dirty
+        return head, bool(_status_lines(exclude))
     except (OSError, subprocess.CalledProcessError):
         return "unknown", True
 
@@ -406,10 +409,32 @@ class DirtyTreeError(RuntimeError):
     """Results were about to be written from a tree with uncommitted changes."""
 
 
+def _dirt_under_hint(watch_dir: Path) -> str:
+    """A sentence naming the uncommitted files under ``watch_dir``, or "" if there are none."""
+    root = REPO_ROOT.resolve()
+    watched = watch_dir.resolve()
+    try:
+        rel_dir = watched.relative_to(root).as_posix()
+    except ValueError:
+        return ""
+    under = []
+    for line in _status_lines():
+        entry = line[3:].split(" -> ")[-1].strip().strip('"')
+        if (root / entry).resolve().is_relative_to(watched):
+            under.append(entry)
+    if not under:
+        return ""
+    return (
+        f"The uncommitted changes include files under {rel_dir} (perhaps left by a refused run); "
+        f"restore them with `git checkout -- {rel_dir}`. "
+    )
+
+
 def require_clean_tree(
     allow_dirty: bool,
     exclude: Sequence[Path] = (),
     expected_sha: str | None = None,
+    watch_dir: Path | None = None,
 ) -> tuple[str, bool]:
     """Return ``(sha, dirty)`` from ``git_commit``, refusing a dirty tree unless ``allow_dirty``.
 
@@ -421,6 +446,9 @@ def require_clean_tree(
     ``exclude`` is passed to ``git_commit``: the run's own outputs are not dirt. If
     ``expected_sha`` is given and HEAD differs from it, the commit moved during the run; that
     counts as dirty.
+
+    ``watch_dir`` is the run's output folder. When the refusal is about dirt inside it, the
+    message says so: an earlier refused run may have left files there.
     """
     sha, dirty = git_commit(exclude)
     if sha == "unknown":
@@ -443,8 +471,9 @@ def require_clean_tree(
                 "Do not commit or check out while a run is writing; rerun, or pass "
                 "--allow-dirty to write meta.json with git_dirty: true."
             )
+        hint = _dirt_under_hint(watch_dir) if watch_dir is not None else ""
         raise DirtyTreeError(
-            "The git tree has uncommitted changes (or git could not report its state). "
+            hint + "The git tree has uncommitted changes (or git could not report its state). "
             "Results must come from a clean commit, so meta.json cannot tie them to one. "
             "Commit or stash your changes and rerun, or pass --allow-dirty to write "
             "meta.json with git_dirty: true."
@@ -985,7 +1014,8 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
     Raises ``DirtyTreeError`` before any work if the git tree is dirty, and again before
     meta.json is written if it became dirty during the run, unless ``allow_dirty``.
     """
-    start_sha, _ = require_clean_tree(allow_dirty)
+    watch = _resolve(cfg["out_dir"]) if "out_dir" in cfg else None
+    start_sha, _ = require_clean_tree(allow_dirty, watch_dir=watch)
     cfg = resolve_config(cfg)
     torch.set_num_threads(int(cfg["threads"]))
     t_start = time.perf_counter()

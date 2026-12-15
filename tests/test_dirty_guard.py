@@ -287,3 +287,28 @@ def test_out_dir_that_contains_the_repo_is_refused_before_any_write(
     with pytest.raises(ValueError, match="repository root or contains it"):
         run.evaluate(cfg)
     assert list(repo.iterdir()) == []
+
+
+def test_refusal_names_dirt_under_the_output_folder(tmp_path, monkeypatch) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    out = repo / "out"
+    out.mkdir()
+    (out / "meta.json").write_text("{}\n", encoding="utf-8")
+    (repo / "src.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    monkeypatch.setattr(run, "REPO_ROOT", repo)
+
+    (out / "meta.json").write_text('{"left": 1}\n', encoding="utf-8")
+    with pytest.raises(run.DirtyTreeError) as info:
+        run.require_clean_tree(False, watch_dir=out)
+    message = str(info.value)
+    assert "uncommitted changes include files under out" in message
+    assert "git checkout -- out" in message
+
+    _git(repo, "checkout", "--", "out")
+    (repo / "src.txt").write_text("b\n", encoding="utf-8")  # dirt elsewhere, out/ is clean
+    with pytest.raises(run.DirtyTreeError) as info:
+        run.require_clean_tree(False, watch_dir=out)
+    assert "include files under" not in str(info.value)
