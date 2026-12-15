@@ -254,6 +254,27 @@ def test_resolve_config_rejects_bad_entries() -> None:
         run.resolve_config({"models": BASELINE_MODELS, "unknown_key": 1})
 
 
+def test_coverage_table_keeps_the_aci_caveat_and_unbounded_share() -> None:
+    make = _load_script("make_results_md")
+    coverage = pd.DataFrame(
+        {
+            "model": ["cv_aci", "cv_aci"],
+            "horizon": [10, 30],
+            "level": [0.9, 0.9],
+            "raw_cov": [np.nan, np.nan],
+            "conformal_cov": [0.9, 0.9],
+            "area_km2": [3.0, 100.0],
+            "inf_share": [0.0, 0.0089],
+        }
+    )
+    text = make.coverage_table(coverage)
+    assert "For ACI rows, the area column is the mean over windows whose region is bounded" in text
+    assert "It is at most 0.89% in every row" in text
+    assert "ADR 0037" in text
+    assert "Unbounded %" in text
+    assert "| 0.89 |" in text
+
+
 def test_results_markdown_is_generated_from_csvs(evaluated) -> None:
     make = _load_script("make_results_md")
     out_md = evaluated["root"] / "RESULTS.md"

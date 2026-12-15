@@ -127,6 +127,19 @@ def differences(boot: pd.DataFrame, reference: str) -> str:
     return "\n".join(out)
 
 
+def aci_caveat(coverage: pd.DataFrame) -> str:
+    """The ACI area caveat (ADR 0037). The largest unbounded share is read from the CSV."""
+    share = 100.0 * float(coverage["inf_share"].max())
+    return (
+        "For ACI rows, the area column is the mean over windows whose region is bounded. A "
+        "region is unbounded when its threshold is +inf, and those windows are left out of this "
+        "mean. An empty region (threshold -inf) has area 0 and is counted as bounded. The "
+        "unbounded share is in the `Unbounded %` column and in `inf_share` in "
+        "`reports/results/coverage.csv` and `reports/results/aci_diagnostics.csv`. It is at most "
+        f"{share:.2f}% in every row. See ADR 0037 (`docs/decisions/0037-aci-unbounded-regions.md`)."
+    )
+
+
 def coverage_table(coverage: pd.DataFrame) -> str:
     out = ["## Coverage: raw Gaussian vs conformal", ""]
     out.append(
@@ -134,6 +147,8 @@ def coverage_table(coverage: pd.DataFrame) -> str:
         "calibration; it is blank for models that have no covariance. Conformal coverage is "
         "from split conformal on the calib split. Area is the conformal region, in km²."
     )
+    out.append("")
+    out.append(aci_caveat(coverage))
     out.append("")
     rows = []
     for _, r in coverage.iterrows():
@@ -148,6 +163,7 @@ def coverage_table(coverage: pd.DataFrame) -> str:
                 _pct(r["conformal_cov"]),
                 f"{100 * (r['conformal_cov'] - r['level']):+.1f}",
                 _f(r["area_km2"], 3),
+                f"{100 * r['inf_share']:.2f}",
             ]
         )
     out.append(
@@ -160,6 +176,7 @@ def coverage_table(coverage: pd.DataFrame) -> str:
                 "Conformal coverage",
                 "Conformal gap (pts)",
                 "Area km² (mean)",
+                "Unbounded %",
             ],
             rows,
         )
