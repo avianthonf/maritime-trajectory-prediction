@@ -337,6 +337,7 @@ def summarize(
     calib=None,
     inference_ms: float | None = None,
     energy_samples: int | None = None,
+    inference_device: str | None = None,
 ) -> pd.DataFrame:
     """One row per horizon (10, 20, 30), plus ADE and FDE rows, for one model.
 
@@ -409,5 +410,7 @@ def summarize(
             if energy is not None:
                 row["energy_score_m"] = float(energy[:, sel].mean())
         row["inference_ms_per_sample"] = np.nan if inference_ms is None else float(inference_ms)
+        # "gpu" or "cpu": the times of GPU-precomputed predictions are not CPU times.
+        row["inference_device"] = inference_device
         rows.append(row)
     return pd.DataFrame(rows)

@@ -750,6 +750,20 @@ def bestofn_rows(
     return rows
 
 
+def inference_device(entry: Mapping[str, Any]) -> str:
+    """Where the entry's ``inference_ms_per_sample`` was measured: "gpu" or "cpu".
+
+    Precomputed predictions were sampled on a Modal GPU (scripts/modal_predict.py). Baselines
+    run in NumPy on the CPU. Run and ensemble entries use the device torch sees here, as
+    ``device="auto"`` does, so they are "gpu" only when CUDA is visible.
+    """
+    if entry["kind"] == "predictions":
+        return "gpu"
+    if entry["kind"] == "baseline":
+        return "cpu"
+    return "gpu" if torch.cuda.is_available() else "cpu"
+
+
 def predict_model(
     entry: Mapping[str, Any],
     split: Mapping[str, np.ndarray],
@@ -1260,6 +1274,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                 calib=calibrator,
                 inference_ms=ms_per_window,
                 energy_samples=energy if pred_test.cov is not None else None,
+                inference_device=inference_device(entry),
             )
         )
         if cfg["flag_variants"]:
@@ -1278,6 +1293,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                     calib=calibrator,
                     inference_ms=ms_per_window,
                     energy_samples=energy if cov_u is not None else None,
+                    inference_device=inference_device(entry),
                 )
             )
         coverage += coverage_rows(name, pred_test, test, calibrator, levels)

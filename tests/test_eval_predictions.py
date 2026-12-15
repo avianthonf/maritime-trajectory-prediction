@@ -303,6 +303,18 @@ def test_evaluate_writes_summary_bootstrap_and_bestofn(evaluated_with_prediction
     assert set(bestofn["horizon_min"]) == {10, 20, 30}
 
 
+def test_summary_labels_the_device_of_each_timing(evaluated_with_predictions) -> None:
+    summary = pd.read_csv(evaluated_with_predictions["out"] / "summary.csv")
+    by_model = summary.groupby("model")["inference_device"].agg(lambda s: set(s.dropna()))
+    assert by_model["traisformer"] == {"gpu"}  # sampled on a Modal GPU
+    assert by_model["cv"] == {"cpu"}
+
+
+def test_inference_device_follows_where_each_kind_ran() -> None:
+    assert run.inference_device({"name": "t", "kind": "predictions"}) == "gpu"
+    assert run.inference_device({"name": "c", "kind": "baseline"}) == "cpu"
+
+
 def test_predictions_ade_equals_cv_ade(evaluated_with_predictions) -> None:
     summary = pd.read_csv(evaluated_with_predictions["out"] / "summary.csv")
     ade = summary[summary["horizon"].astype(str) == "ADE"].set_index("model")["mean_err_m"]
