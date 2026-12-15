@@ -103,11 +103,13 @@ b. **The size of the median gap, against the anchors.** The chosen point closes 
    at each horizon, and the intervals above exclude zero. The gap summarised over the ADE is a
    different quantity. The ADE median difference is −10.22 m with interval [−17.94, +0.40]. That
    interval includes zero, so the ADE-level median gain is not significant.
-   [PLACEHOLDER, not verified: the brief cites (i) a non-causal anchor, Linear VES-26, whose CV
-   median optimism is about 11 m, which this change is said to be smaller than, and (ii) a VES-25
-   finding that the ensemble's gain is concentrated in a few vessels and in windows with large past
-   turns. Neither VES-25 nor VES-26 appears in this repository's docs, results or code, so neither
-   the 11 m figure nor the concentration claim is checked here. Source both before quoting them.]
+   Two audits qualify the size of the gain. The CV anchor is non-causal: a causal CV baseline is
+   worse by about 11 m at the median at +10 min (95 to 106 m; `docs/eda/03-split-integrity-leakage.md`,
+   Linear VES-26). The deep models were not re-run with a causal anchor, so the +10 min gain of
+   3.1 m over CV is smaller than a bias whose effect on the models is not measured. And the
+   ensemble's gain over CV is concentrated: five vessels hold 53% of the +30 min mean gain, and past
+   turns of 45 degrees or more (13.3% of windows) give 57% (`docs/eda/04-error-anatomy.md`, Linear
+   VES-25).
 
 c. **The intervals are centred on the mean.** The point forecast in this ADR (geometric median) and
    the centre of the conformal intervals (mean) differ. The intervals are still built around the mean
@@ -117,10 +119,8 @@ c. **The intervals are centred on the mean.** The point forecast in this ADR (ge
 d. **The geometric median is a sample approximation.** It uses 256 samples per window and minute.
    Its error is the sampling error of those samples. Recorded in `meta.json`: the mean number of
    Weiszfeld iterations is 65.6 (cap 100). The largest share of windows still moving at the last
-   step, in any batch of the calibration pass, is 0.00016 (`geo_median_unconverged_share_max_batch`). [PLACEHOLDER, not verified: during
-   development, a seed change on a 4,000-window calibration subsample moved the mean ADE by about
-   0.14 m and the median ADE by about 1.7 m. This figure is not in any committed CSV. It must be
-   recorded in `reports/results/point_forecast/` before it is quoted.]
+   step, in any batch of the calibration pass, is 0.00016 (`geo_median_unconverged_share_max_batch`). Seed sensitivity is not recorded in a committed file, so
+   no figure is quoted for it.
 
 e. **The learned gate was fitted on train and used on calibration only.** `meta.json` records a
    learned gate fitted on 150,000 train windows with train accuracy 0.725. It is in the grid, but
@@ -140,5 +140,5 @@ e. **The learned gate was fitted on train and used on calibration only.** `meta.
   mean until someone checks it and records that check.
 - The geometric median costs a sampling step at forecast time. The run took 2,687 s on test
   (`reports/results/point_forecast/meta.json`, `timings_s`).
-- Before this point is quoted as a final result, caveats (b) and (d) need their placeholders filled
-  from a source in the repository.
+- Caveat (d) leaves seed sensitivity unmeasured in the committed results; a rerun with a second
+  sampler seed would measure it.

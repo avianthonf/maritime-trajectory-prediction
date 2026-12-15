@@ -1045,9 +1045,9 @@ On straight windows the chosen point is no longer distinguishable from CV at +20
 Caveats (full text in ADR 0036):
 
 - During development, smoke runs evaluated 2,000 to 3,000-window test subsamples. The solver tolerances and the float32 switch were changed after one such summary was seen. The choice itself used calibration numbers only. The full test pass used the final code (`meta.json`: `"subsampled": false`).
-- The geometric median is a 256-sample approximation per window and minute. Its seed sensitivity is not recorded in a committed file. [PLACEHOLDER: record the seed-sensitivity check in `reports/results/point_forecast/` before quoting it.]
+- The geometric median is a 256-sample approximation per window and minute. Its seed sensitivity is not recorded in a committed file.
 - The conformal intervals are still centred on the mean, so they and the point forecast have different centres.
-- A comparison with a non-causal anchor (Linear VES-26, on CV medians) and a VES-25 finding on vessel concentration are cited in development notes. Neither appears in this repository. [PLACEHOLDER: source both before quoting them.]
+- The CV anchor is non-causal: a causal CV baseline is about 11 m worse at the +10 min median (`docs/eda/03-split-integrity-leakage.md`), larger than the 3.1 m +10 min gain; the models were not re-run with a causal anchor. Five vessels hold 53% of the ensemble's +30 min mean gain over CV (`docs/eda/04-error-anatomy.md`).
 
 Sources: `reports/results/point_forecast/` (`summary_test.csv`, `paired_test.csv`, `by_manoeuvre_test.csv`, `grid_calib.csv`, `meta.json`), from `scripts/point_forecast.py` and `src/aistraj/eval/point.py`.
 
