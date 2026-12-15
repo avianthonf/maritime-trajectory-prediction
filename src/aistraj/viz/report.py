@@ -550,11 +550,11 @@ def build_report(
     out: Path,
     map_out: Path | None,
     command: str,
+    run_dirs: Sequence[Path],
     log: Log = print,
     region_levels: Sequence[float] = (0.9,),
     extras: Extras | None = None,
     model_runs: Sequence[Path] | None = None,
-    run_dirs: Sequence[Path] = (),
     runs_glob: str | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
@@ -1164,11 +1164,17 @@ def _parse_table(inner: Sequence[str]) -> tuple[list[str], list[str]] | None:
 
 
 def _file_name(parts: Sequence[str]) -> str | None:
-    """The file name in the File cell of a table row split on ``|``, or None."""
+    """The file name in the File cell of a table row split on ``|``, or None.
+
+    The cell may hold the name in backticks (as the generator writes it) or bare, as a hand-edited
+    README often has it. Both name the same file, so both must match the same record.
+    """
     if len(parts) < 3:
         return None
-    match = re.fullmatch(r"\s*`([^`]+)`\s*", parts[1])
-    return match.group(1) if match else None
+    cell = parts[1].strip()
+    if len(cell) >= 2 and cell[0] == cell[-1] == "`":
+        cell = cell[1:-1]
+    return cell or None
 
 
 def _replace_cell_text(cell: str, text: str) -> str:
@@ -1194,10 +1200,15 @@ def _merge_rows(
     merged = [rows[0], rows[1]]
     for row in rows[2:]:
         parts = row.split("|")
+        if len(parts) - 2 != len(header):
+            raise ValueError(
+                f"README table row has {len(parts) - 2} cells, the header has {len(header)}: "
+                f"{row.strip()}"
+            )
         name = _file_name(parts)
         if name is not None:
             present.add(name)
-        if name in written and len(parts) - 2 == len(header):
+        if name in written:
             parts[size_at] = _replace_cell_text(parts[size_at], written[name])
         merged.append("|".join(parts))
     for rec in records:

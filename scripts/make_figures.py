@@ -3,15 +3,14 @@
 Reads ``summary.csv``, ``coverage_curve.csv``, the breakdowns, ``bootstrap.csv``,
 ``per_window_errors.npz``, ``meta.json`` and ``calibrators/`` from ``--results``, the training logs
 of the run directories matched by ``--runs-glob`` (default ``runs/v_*_s0``), and ``test.npz``
-from ``--data-dir`` (for the coverage map, the case panels,
-the GIF and the interactive map). Writes the PNGs, the GIF and ``README.md`` to ``--out``, and the
-folium map to ``--map-out`` if it is under 1 MB. Nothing is trained.
+from ``--data-dir`` (for the coverage map, the case panels, the GIF and the interactive views).
+Writes the PNGs, the GIF and ``README.md`` to ``--out``, and the HTML views to their paths.
+Nothing is trained.
 
-Usage::
+Every optional figure is on by default; ``--no-<name>`` skips one. With no arguments the run
+reproduces the committed v5 figure set (see ``reports/figures/README.md``)::
 
-    OMP_NUM_THREADS=1 uv run python scripts/make_figures.py \
-        --results runs/eval_vessel_v5 --data-dir data/processed/773ce47f2150/main \
-        --out reports/figures
+    OMP_NUM_THREADS=1 uv run python scripts/make_figures.py
 """
 
 from __future__ import annotations
@@ -52,23 +51,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--skill",
-        action="store_true",
-        help="skill against CV: skill_vs_cv.png and skill_vs_cv_by_segment.png (needs skill.csv)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="skill against CV: skill_vs_cv.png and skill_vs_cv_by_segment.png (needs skill.csv; "
+        "--no-skill to skip)",
     )
     parser.add_argument(
         "--density",
-        action="store_true",
-        help="error by traffic density: error_by_density.png (needs breakdown_density.csv)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="error by traffic density: error_by_density.png (needs breakdown_density.csv; "
+        "--no-density to skip)",
     )
     parser.add_argument(
         "--spatial",
-        action="store_true",
-        help="grid maps over the coastline: error_map_30min.png and skill_map_30min.png",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="grid maps over the coastline: error_map_30min.png and skill_map_30min.png "
+        "(--no-spatial to skip)",
     )
     parser.add_argument(
         "--case-studies",
-        action="store_true",
-        help="harbour-approach and crossing-traffic case panels (needs the density sidecar)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="harbour-approach and crossing-traffic case panels (needs the density sidecar; "
+        "--no-case-studies to skip)",
     )
     parser.add_argument(
         "--model-runs",
@@ -79,8 +86,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--space-time",
-        action="store_true",
-        help="3D space-time view of up to four cases: trajectory_3d.png and the HTML below",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="3D space-time view of up to four cases: trajectory_3d.png and the HTML below "
+        "(--no-space-time to skip)",
     )
     parser.add_argument(
         "--space-time-out",
@@ -90,8 +99,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--trips",
-        action="store_true",
-        help="animated map of one busy test period, with three highlighted forecasts (HTML below)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="animated map of one busy test period, with three highlighted forecasts (HTML below; "
+        "--no-trips to skip)",
     )
     parser.add_argument(
         "--trips-out",
@@ -113,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         out=args.out,
         map_out=None if args.no_map else args.map_out,
         command=_command(raw),
+        run_dirs=run_dirs,
         region_levels=tuple(args.case_levels),
         extras=Extras(
             skill=args.skill,
@@ -125,7 +137,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             trips_html=args.trips_out,
         ),
         model_runs=args.model_runs,
-        run_dirs=run_dirs,
         runs_glob=args.runs_glob,
     )
     for rec in records:

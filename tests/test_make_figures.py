@@ -7,6 +7,7 @@ and a small test.npz with straight, turning, slowing and random tracks.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -546,3 +547,98 @@ def test_sog_mismatch_picks_fastest_window_with_stopped_report():
     assert list(mask) == [True, True, False, False]
     choice = report.select_mismatch(kin, np.array([1.0, 2.0, 3.0, 4.0]))
     assert choice is not None and choice.index == 1 and choice.name == "sog_mismatch"
+
+
+# -- defaults and the README table ----------------------------------------------------
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("make_figures", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _finished_run(run: Path) -> None:
+    run.mkdir(parents=True)
+    (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+    (run / "summary.json").write_text("{}")
+
+
+def test_no_arguments_selects_the_v5_runs_and_every_optional_figure(tmp_path, monkeypatch):
+    for model in ("gru", "lstm", "transformer", "tcn", "gru_mdn"):
+        _finished_run(tmp_path / "runs" / f"v_{model}_s0")
+    _finished_run(tmp_path / "runs" / "v_traisformer_s0")
+    monkeypatch.chdir(tmp_path)
+    calls: list[dict] = []
+    script = _load_script()
+    monkeypatch.setattr(script, "build_report", lambda **kwargs: calls.append(kwargs) or [])
+
+    assert script.main([]) == 0
+
+    (kwargs,) = calls
+    assert report.DEFAULT_RUNS_GLOB == "runs/v_*_s0" == kwargs["runs_glob"]
+    assert [d.name for d in kwargs["run_dirs"]] == [
+        "v_gru_s0",
+        "v_lstm_s0",
+        "v_transformer_s0",
+        "v_tcn_s0",
+        "v_gru_mdn_s0",
+    ]
+    assert kwargs["model_runs"] is None
+    assert kwargs["extras"] == report.Extras(
+        skill=True, density=True, spatial=True, case_studies=True, space_time=True, trips=True
+    )
+
+
+def test_no_flags_skip_their_figures(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    calls: list[dict] = []
+    script = _load_script()
+    monkeypatch.setattr(script, "build_report", lambda **kwargs: calls.append(kwargs) or [])
+
+    script.main(["--no-skill", "--no-trips", "--no-case-studies"])
+
+    (kwargs,) = calls
+    assert kwargs["run_dirs"] == []
+    assert kwargs["extras"].skill is False
+    assert kwargs["extras"].trips is False
+    assert kwargs["extras"].case_studies is False
+    assert kwargs["extras"].density is True
+
+
+def test_rebuild_matches_a_bare_file_cell_without_duplicating_the_row(tmp_path):
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{report.AUTO_BEGIN}\n\nRuns: old.\n\n"
+        "| File | Size (KB) | What it shows | Notes |\n"
+        "|---|---:|---|---|\n"
+        "| error_vs_horizon.png | 1 | Hand title | keep me |\n"
+        f"{report.AUTO_END}\n",
+        encoding="utf-8",
+    )
+    records = [report.FigureRecord("error_vs_horizon.png", "Mean error", "none")]
+
+    report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new.")
+
+    lines = readme.read_text(encoding="utf-8").split("\n")
+    rows = [line for line in lines if "error_vs_horizon.png" in line]
+    assert rows == ["| error_vs_horizon.png | 76 | Hand title | keep me |"]
+
+
+def test_rebuild_refuses_a_row_with_the_wrong_cell_count(tmp_path):
+    (tmp_path / "error_vs_horizon.png").write_bytes(b"x" * 75_900)
+    (tmp_path / "README.md").write_text(
+        f"{report.AUTO_BEGIN}\n\n"
+        "| File | Size (KB) | What it shows | Notes |\n"
+        "|---|---:|---|---|\n"
+        "| `error_vs_horizon.png` | 1 | Hand title |\n"
+        f"{report.AUTO_END}\n",
+        encoding="utf-8",
+    )
+    records = [report.FigureRecord("error_vs_horizon.png", "Mean error", "none")]
+
+    with pytest.raises(ValueError, match="has 3 cells, the header has 4"):
+        report.write_readme(tmp_path, records, [], "", None, "cmd", runs_line="Runs: new.")
