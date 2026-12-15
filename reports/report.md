@@ -639,7 +639,7 @@ The per-segment coverage gap is the larger issue. Manoeuvring windows are covere
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
 
 # 10. Limitations
 
@@ -693,7 +693,7 @@ The module titles below follow the brief. The course syllabus text is not in the
 | Module 2 | Adam | AdamW, learning rate 1e-3 (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 2 | Initialisation | Xavier; orthogonal recurrent weights for the GRU (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 3 | Transformers | Non-autoregressive Transformer with horizon queries (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
-| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Not re-run on the vessel-only split (Section 8.3) |
+| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Re-run on the vessel-only build (Section 8.3) |
 | Module 4 | RNNs | GRU and LSTM encoders (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
 | Module 4 | Seq2seq | GRU and LSTM encoder-decoder with a 30-step decoder | Run; results in Section 7 |
 | Module 4 | LSTM and GRU comparison | Both trained to convergence at seeds 0 to 2 | Run; results in Sections 7.1 and 7.6 |
