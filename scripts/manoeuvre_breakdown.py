@@ -306,7 +306,7 @@ def main() -> None:
         out / "coverage_by_label.csv", index=False, float_format="%.4f"
     )
 
-    commit, dirty = git_commit(exclude=[out])
+    commit, dirty = git_commit(exclude=[out.parent])
     info = {
         "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_commit": commit,
