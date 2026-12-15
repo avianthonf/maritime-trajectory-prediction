@@ -312,3 +312,24 @@ def test_refusal_names_dirt_under_the_output_folder(tmp_path, monkeypatch) -> No
     with pytest.raises(run.DirtyTreeError) as info:
         run.require_clean_tree(False, watch_dir=out)
     assert "include files under" not in str(info.value)
+
+
+def test_hybrid_gate_script_refuses_dirty_tree_before_loading_data(tmp_path, monkeypatch) -> None:
+    script = _load_script("hybrid_gate")
+    _stub_git(monkeypatch, (SHA, True))
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as info:
+        script.main(
+            [
+                "--data-dir",
+                str(tmp_path / "missing"),
+                "--runs",
+                "a",
+                "b",
+                "c",
+                "--out",
+                str(out),
+            ]
+        )
+    assert "--allow-dirty" in str(info.value.code)
+    assert not out.exists()
