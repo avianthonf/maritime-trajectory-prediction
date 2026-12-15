@@ -156,7 +156,7 @@ def _write_results(results: Path, data: dict[str, np.ndarray]) -> None:
 
 
 def _write_run(runs: Path) -> None:
-    run = runs / "main_gru"
+    run = runs / "v_gru_s0"
     run.mkdir(parents=True)
     rows = []
     for epoch in range(5):
@@ -171,8 +171,13 @@ def _write_run(runs: Path) -> None:
         )
     pd.DataFrame(rows).to_csv(run / "metrics.csv", index=False)
     (run / "summary.json").write_text("{}")
+    # The VES-3 traisformer baseline is finished too, but the default glob must skip it.
+    baseline = runs / "v_traisformer_s0"
+    baseline.mkdir()
+    pd.DataFrame(rows).to_csv(baseline / "metrics.csv", index=False)
+    (baseline / "summary.json").write_text("{}")
     # A run that is still training has a metrics.csv but no summary.json: it must be skipped.
-    still = runs / "main_transformer"
+    still = runs / "v_transformer_s0"
     still.mkdir()
     pd.DataFrame(rows).to_csv(still / "metrics.csv", index=False)
 
@@ -293,6 +298,8 @@ def _run_script(synthetic: dict, out: Path, extra: list[str] | None = None):
         str(synthetic["results"]),
         "--runs",
         str(synthetic["runs"]),
+        "--runs-glob",
+        str(synthetic["runs"] / "v_*_s0"),
         "--data-dir",
         str(synthetic["data_dir"]),
         "--out",
@@ -360,6 +367,8 @@ def test_script_runs_without_data_dir(synthetic, tmp_path):
         str(synthetic["results"]),
         "--runs",
         str(synthetic["runs"]),
+        "--runs-glob",
+        str(synthetic["runs"] / "v_*_s0"),
         "--data-dir",
         str(tmp_path / "missing"),
         "--out",
@@ -377,8 +386,32 @@ def test_unfinished_run_is_reported_and_not_plotted(synthetic, tmp_path):
     out = tmp_path / "figures4"
     proc = _run_script(synthetic, out, extra=["--no-map"])
     assert proc.returncode == 0, proc.stderr[-2000:]
-    assert "main_transformer has no summary.json" in proc.stdout
+    assert "v_transformer_s0 has no summary.json" in proc.stdout
+    assert "v_traisformer_s0 skipped" in proc.stdout
+    assert "runs (" in proc.stdout and "v_gru_s0" in proc.stdout
     assert "no Transformer run model loaded" in proc.stdout
+
+
+def test_run_glob_picks_only_the_finished_v_runs(tmp_path):
+    for name in ("v_gru_s0", "v_traisformer_s0", "main_gru"):
+        run = tmp_path / name
+        run.mkdir()
+        (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+        (run / "summary.json").write_text("{}")
+    lines: list[str] = []
+    picked = report.resolve_run_dirs(str(tmp_path / "v_*_s0"), log=lines.append)
+    assert picked == [tmp_path / "v_gru_s0"]
+    assert any("v_traisformer_s0 skipped" in line for line in lines)
+
+
+def test_run_glob_orders_runs_by_figure_model_order(tmp_path):
+    for model in ("gru_mdn", "tcn", "transformer", "lstm", "gru"):
+        run = tmp_path / f"v_{model}_s0"
+        run.mkdir()
+        (run / "metrics.csv").write_text("epoch,val_ade\n0,1.0\n")
+        (run / "summary.json").write_text("{}")
+    names = [d.name for d in report.resolve_run_dirs(str(tmp_path / "v_*_s0"), log=lambda _: None)]
+    assert names == ["v_gru_s0", "v_lstm_s0", "v_transformer_s0", "v_tcn_s0", "v_gru_mdn_s0"]
 
 
 def test_turn_rule_skips_a_vessel_turning_on_the_spot():

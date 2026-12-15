@@ -16,7 +16,9 @@ Case selection is deterministic and recorded. See ``select_cases`` for the four 
 
 from __future__ import annotations
 
+import glob
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -61,6 +63,10 @@ PLOT_HORIZON_MIN = 30
 
 Log = Callable[[str], None]
 SKILL_N_BOOT = 1000  # vessel-cluster draws for the interval of the median skill (ADR 0031)
+# The five converged deep runs (seed 0). A run whose name contains EXCLUDED_RUN_MARKER is a
+# separate VES-3 baseline that the published figures do not use.
+DEFAULT_RUNS_GLOB = "runs/v_*_s0"
+EXCLUDED_RUN_MARKER = "traisformer"
 
 
 @dataclass(frozen=True)
@@ -549,8 +555,14 @@ def build_report(
     region_levels: Sequence[float] = (0.9,),
     extras: Extras | None = None,
     model_runs: Sequence[Path] | None = None,
+    run_dirs: Sequence[Path] | None = None,
+    runs_glob: str | None = None,
 ) -> list[FigureRecord]:
     """Write every report figure to ``out`` and return one record per output.
+
+    ``run_dirs`` are the finished runs for the training curves (see ``resolve_run_dirs``); when
+    it is None the ``main_*`` runs under ``runs`` are used. ``model_runs`` gives the forecasts in
+    the case panels and defaults to ``run_dirs``.
 
     Figures that need an input that is absent (the per-window errors, the run directories, the
     data directory, a Transformer run) are skipped with a message, never silently.
@@ -627,7 +639,8 @@ def build_report(
 
     # Only finished runs (with summary.json) count: a run still training has a checkpoint that
     # changes under the script, and its curve is incomplete.
-    run_dirs = finished_runs(Path(runs), log)
+    run_dirs = finished_runs(Path(runs), log) if run_dirs is None else list(run_dirs)
+    runs_line = _runs_line(run_dirs, runs_glob)
     if run_dirs:
         fig = figures.val_ade_curves([d / "metrics.csv" for d in run_dirs])
         _save(fig, out, "val_ade_curves.png")
@@ -643,7 +656,7 @@ def build_report(
 
     if data_dir is None or not (Path(data_dir) / "test.npz").is_file():
         log("test.npz not found: data coverage, case panels, GIF and map skipped")
-        write_readme(out, records, [], "", None, command)
+        write_readme(out, records, [], "", None, command, runs_line=runs_line)
         return records
 
     data = {k: v for k, v in np.load(Path(data_dir) / "test.npz", allow_pickle=False).items()}
@@ -795,7 +808,7 @@ def build_report(
     else:
         log("no Transformer run model loaded: attention map skipped")
 
-    write_readme(out, records, chosen, best or "", map_out, command, notes)
+    write_readme(out, records, chosen, best or "", map_out, command, notes, runs_line=runs_line)
     return records
 
 
@@ -996,8 +1009,31 @@ def _spatial_figures(
 
 def finished_runs(runs: Path, log: Log = print) -> list[Path]:
     """The ``main_*`` run directories that have a metrics.csv and a summary.json."""
+    return _finished(sorted(Path(runs).glob("main_*")), log)
+
+
+def resolve_run_dirs(pattern: str, log: Log = print) -> list[Path]:
+    """The finished run directories matched by ``pattern``, in figure model order.
+
+    A directory whose name contains ``EXCLUDED_RUN_MARKER`` is skipped with one line: it is a
+    separate VES-3 baseline that the published figures do not use. Within a model the order is
+    by name, so ``v_gru_s0`` comes before ``v_lstm_s0`` and so on.
+    """
+    candidates: list[Path] = []
+    for raw in glob.glob(pattern):
+        path = Path(raw)
+        if not path.is_dir():
+            continue
+        if EXCLUDED_RUN_MARKER in path.name:
+            log(f"{path} skipped: a {EXCLUDED_RUN_MARKER} run is not in the published figures")
+            continue
+        candidates.append(path)
+    return _finished(sorted(candidates, key=_model_run_key), log)
+
+
+def _finished(dirs: Sequence[Path], log: Log) -> list[Path]:
     done: list[Path] = []
-    for d in sorted(Path(runs).glob("main_*")):
+    for d in dirs:
         if not (d / "metrics.csv").is_file():
             continue
         if (d / "summary.json").is_file():
@@ -1005,6 +1041,21 @@ def finished_runs(runs: Path, log: Log = print) -> list[Path]:
         else:
             log(f"{d.name} has no summary.json (still training?): not used")
     return done
+
+
+def _model_run_key(d: Path) -> tuple[int, str]:
+    """Sort key for ``v_<model>_s<seed>`` directories: the model's place in the figure order."""
+    match = re.fullmatch(r"v_(.+)_s\d+", d.name)
+    model = match.group(1) if match else d.name
+    order = {k: i for i, k in enumerate(style.MODEL_KEYS)}
+    return (order.get(model, len(order)), d.name)
+
+
+def _runs_line(run_dirs: Sequence[Path], runs_glob: str | None) -> str:
+    """The line that records the run glob and the runs it resolved to (in the README)."""
+    glob_part = f"glob `{runs_glob}`, " if runs_glob else ""
+    names = ", ".join(d.name for d in run_dirs) or "none"
+    return f"Runs: {glob_part}{len(run_dirs)} finished: {names}."
 
 
 def _forecasters(
@@ -1104,6 +1155,7 @@ def write_readme(
     map_out: Path | None,
     command: str,
     notes: Sequence[str] = (),
+    runs_line: str = "",
 ) -> Path:
     """Write ``README.md`` in ``out``: the figure list, the case choices and the command."""
     parts = [
@@ -1117,11 +1169,12 @@ def write_readme(
         command,
         "```",
         "",
-        "Inputs: `runs/eval_main_v2/` (evaluation outputs), `runs/main_*/metrics.csv` (training),",
-        "`data/processed/b8df54efb1b3/main/test.npz` (case maps only, git-ignored).",
+        "Inputs: the `--results` directory (evaluation outputs), the `--runs-glob` run directories",
+        "(training logs), and `test.npz` in `--data-dir` (case maps only, git-ignored).",
         "",
         "## Figures",
         "",
+        *([runs_line, ""] if runs_line else []),
         _table(records, out),
         "",
     ]
