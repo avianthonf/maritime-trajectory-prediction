@@ -45,7 +45,7 @@ This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the 
 
 **Short horizons are not well covered.** The research summary finds few sources that report 10 to 30 minute errors in metres (`docs/research/SUMMARY.md`, section 1, item 5). EnvShip, on DMA data, reports 10 minute ADE values for constant velocity, dead reckoning and a temporal convolutional network (TCN) ([arXiv 2606.15240](https://arxiv.org/abs/2606.15240)). A physics-informed neural network paper reports average displacement error reductions of up to 32% across models and datasets, and its abstract gives no forecast horizon ([arXiv 2506.12029](https://arxiv.org/abs/2506.12029)).
 
-**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons we report single-sample scores only. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
+**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons our TrAISformer baseline (Section 7.1) uses the mean of its 16 samples as the headline, and reports best-of-16 only as a labelled oracle. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
 
 **Grid heads are coarse here.** TrAISformer's cells are about 1.1 km in latitude. That is larger than the 10 to 30 minute errors, so we use a Gaussian or mixture regression head on a constant-velocity residual (`docs/research/SUMMARY.md`, section 1, item 7; `docs/decisions/0007-coordinate-frame-and-features.md`).
 
@@ -294,6 +294,33 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 The deep models have lower means than CV. Their medians are close to CV's, and at +10 and +20 minutes they are slightly higher. At +10 minutes CV has a median of 96 m, and the deep models are at 102 to 109 m. At +20 minutes CV is at 335 m, and the deep models at 342 to 350 m. At +30 minutes CV is at 739 m, and the deep models at 707 to 733 m. Section 9.1 discusses this. These medians are for the ensemble's mean forecast. The geometric-median point forecast of ADR 0036 has a lower median than CV at each horizon (Section 9.2).
 
 The ensemble is 41 m (12%) below CV on the mean at +10 minutes, 147 m (14%) below at +20 and 314 m (16%) below at +30.
+
+### TrAISformer baseline (token model, seed 0)
+
+The TrAISformer of ADR 0039 is a causal Transformer over four-hot tokens (x, y, speed, course) in our heading frame, trained with cross entropy. Its headline is the mean of 16 sampled forecasts per window. The best-of-16 rows are oracles: they use the ground truth to pick a sample, so they are lower bounds for a forecast and are not comparable with any mean. Source: `reports/results/traisformer/` (`summary.csv`, `bootstrap.csv`, `bestofn.csv`).
+
+| Model | +10 min mean [95% CI] | +20 min mean [95% CI] | +30 min mean [95% CI] |
+|---|---|---|---|
+| TrAISformer, mean of 16 | 330 [290, 381] | 978 [881, 1,091] | 1,807 [1,660, 1,979] |
+| Ensemble (3 GRU+MDN) | 306 [266, 352] | 900 [805, 1,009] | 1,648 [1,505, 1,800] |
+| CV | 347 [292, 410] | 1,048 [897, 1,221] | 1,963 [1,705, 2,248] |
+| TrAISformer minus CV | -17 [-46, 4] | -70 [-173, 6] | -155 [-353, -5] |
+| TrAISformer minus ensemble (derived from the rows above) | +24 | +78 | +159 |
+
+| TrAISformer | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| Median error m [95% CI] | 131 [123, 142] | 450 [420, 491] | 946 [876, 1,037] |
+| CV median m | 96 | 335 | 739 |
+| Conformal 50% coverage | 49.2% | 49.1% | 49.3% |
+| Conformal 90% coverage | 89.5% | 89.9% | 89.9% |
+| 90% region area km² (median) | 0.61 | 9.36 | 40.11 |
+| Oracle best-of-16, per step: mean / median m | 155 / 43 | 448 / 133 | 808 / 277 |
+| Oracle best-of-16, whole trajectory: mean / median m | 242 / 102 | 493 / 173 | 933 / 356 |
+
+The mean is below CV at every horizon, and the 30 minute gain is the only one whose interval excludes zero. The median is above CV at every horizon, so the gap to CV in the median is the same problem as for the other models (Section 9.1), and it is larger here. TrAISformer is behind the GRU+MDN ensemble on the mean at every horizon. The conformal regions are well calibrated (Section 7.3 defines the method); the raw 50% regions from the samples are too wide (raw 50% coverage 59 to 62%).
+
+Why these numbers are not the published TrAISformer numbers. The paper reports 1 h, 2 h and 3 h errors on a 2019 DMA region with a 10-minute grid, a 3-hour history, a 250 by 270 cell grid of 0.01 degree and a model of about 57 million parameters, and its headline is a best-of-16 oracle (`docs/research/07-traisformer.md`, Table I). Our model has 3.5 million parameters, a 1-minute grid, a 30-minute history and horizon, 100 m token bins in a heading frame, a vessel-only split and a 2024 build. Our longest horizon, 30 minutes, is half the paper's shortest (1 h), so the 30 minute oracle (808 m mean) cannot be compared with the paper's 1 h value (0.89 km). We do not know how much of the gap each difference causes, and we did not run the paper's grid to test that.
+
 
 ## 7.2 Paired differences from CV
 

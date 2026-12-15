@@ -287,6 +287,22 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 - **Data licence.** The DMA conditions of use have not been read (`docs/data_card.md`, section 2).
 
 ---
+## TrAISformer baseline (token model, seed 0)
+
+Mean error m, 16-sample mean, 95% vessel-cluster CI (`reports/results/traisformer/`).
+
+| Model | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| `traisformer` (mean of 16) | 330 [290, 381] | 978 [881, 1,091] | 1,807 [1,660, 1,979] |
+| `ensemble` (3 seeds) | 306 [266, 352] | 900 [805, 1,009] | 1,648 [1,505, 1,800] |
+| `cv` | 346.5 [292.4, 410.3] | 1,047.8 [896.8, 1,220.5] | 1,962.6 [1,704.8, 2,248.4] |
+
+- Behind the GRU+MDN ensemble at every horizon; the 30 minute gain over CV is the only one whose CI excludes zero.
+- Oracle best-of-16 (uses the truth, not a forecast): 808 m at 30 min per step. Not comparable with the mean.
+- The paper's 1 to 3 h TrAISformer numbers are on a different grid, horizon and region, so they are not comparable.
+
+---
+
 
 ## Cost and next steps
 

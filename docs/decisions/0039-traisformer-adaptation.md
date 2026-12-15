@@ -159,9 +159,11 @@ forecasts are computed on a GPU (decision 7).
 
 ## Consequences
 
-- **Scope.** This ADR records design choices only. No TrAISformer result is reported here.
-  Results go in the report, with the point rule named each time (mean, or one of the two
-  oracles). Seeds run: placeholder, none yet. A single seed is the default unless more are run.
+- **Scope.** This ADR records design choices. Results are in report Section 7.1 (TrAISformer
+  baseline) and `reports/results/traisformer/`. Headline: the mean of 16 samples, which is 330,
+  978 and 1,807 m at 10, 20 and 30 minutes, against 306, 900 and 1,648 m for the GRU+MDN
+  ensemble and 347, 1,048 and 1,963 m for CV. Best-of-16 is reported only as a labelled oracle.
+  Seeds run: one (seed 0). A single seed is the default unless more are run.
 - **No sweep.** The settings are: learning rate 6e-4, weight decay 0.1, batch 256, up to 30
   epochs, patience 4. They are in `configs/models/traisformer.yaml`. There is no hyperparameter
   sweep.
