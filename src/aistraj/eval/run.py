@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import time
+import warnings
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -662,10 +663,47 @@ def _matching_split(store: Mapping[str, np.ndarray], split: Mapping[str, np.ndar
     )
 
 
+def _check_predictions_config(entry: Mapping[str, Any], store: Mapping[str, np.ndarray]) -> None:
+    """Refuse predictions whose ``config_hash`` is not the one the entry names.
+
+    The entry may name the model with ``config_hash`` (the hash itself) or ``run`` (a run
+    directory, whose summary.json holds its hash). The stored hash is the checkpoint's
+    (scripts/modal_predict.py). With neither key the predictions are used and a warning says
+    the hash was not checked.
+    """
+    expected: dict[str, str] = {}
+    if entry.get("config_hash"):
+        expected["config_hash"] = str(entry["config_hash"])
+    if entry.get("run"):
+        summary_path = _resolve(entry["run"]) / "summary.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        expected["run"] = str(summary["config_hash"])
+    if not expected:
+        warnings.warn(
+            f"{entry['name']}: no run or config_hash given, so the predictions' config hash "
+            "is not checked",
+            stacklevel=3,
+        )
+        return
+    stored = str(store["config_hash"]) if "config_hash" in store else None
+    for source, value in expected.items():
+        if stored is None:
+            raise ValueError(
+                f"{entry['name']}: the predictions files hold no config_hash, so {source} "
+                "cannot be checked; regenerate them with scripts/modal_predict.py"
+            )
+        if stored != value:
+            raise ValueError(
+                f"{entry['name']}: the predictions were made from config {stored}, "
+                f"not {source} {value}"
+            )
+
+
 def _predict_precomputed(
     entry: Mapping[str, Any], split: Mapping[str, np.ndarray]
 ) -> tuple[Prediction, float]:
     store = _load_store(_resolve(entry["path"]))
+    _check_predictions_config(entry, store)
     name = _matching_split(store, split)
     mu = np.asarray(store[f"{name}_mu"], dtype=np.float64)
     if mu.shape[0] != len(split["Y"]):
@@ -689,6 +727,7 @@ def bestofn_rows(
     no rows when the file has no best-of-N arrays.
     """
     store = _load_store(_resolve(entry["path"]))
+    _check_predictions_config(entry, store)
     split = _matching_split(store, test)
     keys = {v: f"{split}_{v}_err" for v in BESTOFN_VARIANTS}
     if not all(k in store for k in keys.values()):

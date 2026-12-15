@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,7 @@ def _write_predictions(
 
     ``best_step`` and ``best_traj`` optionally replace the best-of-N errors, per split.
     """
-    out: dict[str, Any] = {"n_samples": np.int64(16)}
+    out: dict[str, Any] = {"n_samples": np.int64(16), "config_hash": np.asarray("abc")}
     for split in ("calib", "test"):
         arrays = run.load_split(data / f"{split}.npz")
         pred, _ = run.predict_model(CV, arrays)
@@ -158,6 +159,46 @@ def test_split_files_from_different_models_are_refused(splits, tmp_path) -> None
     test = run.load_split(splits / "test.npz")
     with pytest.raises(ValueError, match="different models"):
         run.predict_model(_entry(directory), test)
+
+
+def test_matching_config_hash_is_accepted(splits, stored) -> None:
+    test = run.load_split(splits / "test.npz")
+    pred, _ = run.predict_model({**_entry(stored), "config_hash": "abc"}, test)
+    assert pred.mu.shape[0] == len(test["Y"])
+
+
+def test_mismatched_config_hash_is_refused(splits, stored) -> None:
+    test = run.load_split(splits / "test.npz")
+    with pytest.raises(ValueError, match="made from config abc, not config_hash other"):
+        run.predict_model({**_entry(stored), "config_hash": "other"}, test)
+
+
+def test_run_summary_hash_is_checked(splits, stored, tmp_path) -> None:
+    test = run.load_split(splits / "test.npz")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "summary.json").write_text(json.dumps({"config_hash": "abc"}), encoding="utf-8")
+    run.predict_model({**_entry(stored), "run": str(run_dir)}, test)
+    (run_dir / "summary.json").write_text(json.dumps({"config_hash": "xyz"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="not run xyz"):
+        run.predict_model({**_entry(stored), "run": str(run_dir)}, test)
+
+
+def test_entry_without_a_hash_warns_and_still_predicts(splits, stored) -> None:
+    test = run.load_split(splits / "test.npz")
+    with pytest.warns(UserWarning, match="config hash is not checked"):
+        pred, _ = run.predict_model(_entry(stored), test)
+    assert pred.mu.shape[0] == len(test["Y"])
+
+
+def test_hash_cannot_be_checked_when_the_files_store_none(splits, stored, tmp_path) -> None:
+    test = run.load_split(splits / "test.npz")
+    with np.load(stored) as npz:
+        no_hash = {k: npz[k] for k in npz.files if k != "config_hash"}
+    path = tmp_path / "no_hash.npz"
+    np.savez_compressed(path, **no_hash)
+    with pytest.raises(ValueError, match="hold no config_hash"):
+        run.predict_model({**_entry(path), "config_hash": "abc"}, test)
 
 
 def test_y_sha1_is_sha1_of_float32_bytes(splits) -> None:
