@@ -73,9 +73,7 @@ def test_vessel_split_is_used_when_every_split_has_a_window(sample_arrays) -> No
     assert all(set(np.unique(splits[s]["mmsi"])) == {chosen[s]} for s in qs.SPLITS)
 
 
-def test_quickstart_runs_end_to_end_in_a_temporary_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_quickstart_runs_end_to_end_in_a_temporary_directory(tmp_path: Path) -> None:
     # The quickstart passes allow_dirty itself, so this runs on a clean or a dirty tree alike.
     processed = tmp_path / "processed"
     runs = tmp_path / "runs"
