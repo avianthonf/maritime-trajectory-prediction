@@ -1,6 +1,6 @@
 {
-  "created_utc": "2026-12-15T22:44:29+00:00",
-  "git_commit": "cb8d6222c78727caab576d315146b7b9f5018369",
+  "created_utc": "2026-12-15T23:04:15+00:00",
+  "git_commit": "b03b51dc566592b3e62385a2f0afa5bbb1c3a16b",
   "git_dirty": false,
   "data_dir": "/Users/avinash/Projects/mtp-wt/ves-3/data/processed/773ce47f2150/main",
   "data_hash": "a59929d79a62",
@@ -86,41 +86,41 @@
   "timings": {
     "stay_still": {
       "predict_s": 0.0,
-      "summarise_s": 19.69,
+      "summarise_s": 16.208,
       "ms_per_window": 0.0
     },
     "cv": {
-      "predict_s": 0.023,
-      "summarise_s": 20.84,
-      "ms_per_window": 0.0001
+      "predict_s": 0.01,
+      "summarise_s": 15.496,
+      "ms_per_window": 0.0
     },
     "ctrv": {
-      "predict_s": 0.839,
-      "summarise_s": 20.439,
-      "ms_per_window": 0.0037
+      "predict_s": 0.598,
+      "summarise_s": 18.245,
+      "ms_per_window": 0.0026
     },
     "kalman": {
-      "predict_s": 7.663,
-      "summarise_s": 163.899,
-      "ms_per_window": 0.0274
+      "predict_s": 7.636,
+      "summarise_s": 165.125,
+      "ms_per_window": 0.0291
     },
     "gru_mdn": {
-      "predict_s": 45.047,
-      "summarise_s": 208.663,
-      "ms_per_window": 0.1746
+      "predict_s": 43.11,
+      "summarise_s": 169.337,
+      "ms_per_window": 0.159
     },
     "ensemble": {
-      "predict_s": 225.448,
-      "summarise_s": 195.54,
-      "ms_per_window": 0.6792
+      "predict_s": 111.146,
+      "summarise_s": 149.994,
+      "ms_per_window": 0.4015
     },
     "traisformer": {
-      "predict_s": 2.24,
-      "summarise_s": 218.141,
+      "predict_s": 0.976,
+      "summarise_s": 155.906,
       "ms_per_window": 23.7676
     }
   },
-  "bootstrap_s": 33.854,
-  "elapsed_s": 1242.734,
+  "bootstrap_s": 32.482,
+  "elapsed_s": 969.573,
   "sanity_all_pass": true
 }
