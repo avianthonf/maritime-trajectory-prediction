@@ -435,7 +435,7 @@ def attention_map(
 def case_panel(
     case: Mapping,
     models: Sequence[str],
-    levels: Sequence[float] = (0.9,),
+    levels: Sequence[float] = (0.5, 0.9),
     region_models: Sequence[str] | None = None,
     title: str | None = None,
 ) -> mpl.figure.Figure:
@@ -443,8 +443,9 @@ def case_panel(
 
     ``case`` uses the format documented in ``aistraj.viz.maps``. Every model in ``models`` gets
     its predicted track. Conformal regions are drawn only for the models in ``region_models``
-    (all models if None), at each level in ``levels``. The default is the 90 % level alone, at
-    +10, +20 and +30 min, because regions for every model at every horizon hide the tracks. The
+    (all models if None), at each level in ``levels``. The default is the 50 % and 90 % levels,
+    at +10, +20 and +30 min: the 50 % region shrinks on straight tracks and the 90 % one shows
+    the wider spread. Regions for every model at every horizon would hide the tracks. The
     view follows the tracks (history, truth and predictions) plus a margin, never the regions.
     """
     fig, ax = plt.subplots(figsize=(5.4, 4.6))
@@ -521,36 +522,82 @@ def case_panel(
     return fig
 
 
+def parse_run_label(name: str) -> tuple[str, int | None]:
+    """Model key and seed of a run directory name (VES-9).
+
+    ``v_gru_s0`` gives ("gru", 0) and ``v_gru_mdn_s2`` gives ("gru_mdn", 2). The older
+    ``main_gru`` gives ("gru", None). A name of another form is returned as its own key.
+    """
+    match = _RUN_NAME.match(name)
+    if match is None:
+        return name, None
+    seed = match.group("seed")
+    return match.group("model"), None if seed is None else int(seed)
+
+
+_RUN_NAME = re.compile(r"^(?:v_|main_)?(?P<model>.+?)(?:_s(?P<seed>\d+))?$")
+
+
 def val_ade_curves(metrics_csv_paths: Sequence[str | Path]) -> mpl.figure.Figure:
-    """Validation ADE (m, mean over the forecast steps) against epoch, one line per run.
+    """Validation ADE (m, mean over the forecast steps) against epoch, one line per model.
 
     Each CSV is a ``metrics.csv`` from ``aistraj.train.loop`` with ``epoch`` and ``val_ade``
-    columns. A run is labelled by its model (``main_gru`` gives "GRU seq2seq") and keeps that
-    model's colour. The best epoch, from the ``best`` column, is marked with a dot.
+    columns. Runs are grouped by model with ``parse_run_label``: the line is the mean over the
+    seeds at each epoch, the shaded band the seed minimum and maximum, and the legend says how
+    many seeds. Each seed's selected checkpoint (the ``best`` column) is marked with a dot.
     """
     fig, ax = plt.subplots(figsize=(4.8, 3.4))
     fallback = [OKABE_ITO[k] for k in ("orange", "sky", "green", "blue", "vermilion", "purple")]
-    for i, path in enumerate(metrics_csv_paths):
+    groups: dict[str, list[pd.DataFrame]] = {}
+    for path in metrics_csv_paths:
         p = Path(path)
         df = pd.read_csv(p)
-        df = df[pd.to_numeric(df["val_ade"], errors="coerce").notna()]
-        key = (p.parent.name or p.stem).removeprefix("main_")
-        label = _label(key)
+        df = df[pd.to_numeric(df["val_ade"], errors="coerce").notna()].copy()
+        df["epoch"] = pd.to_numeric(df["epoch"])
+        df["val_ade"] = pd.to_numeric(df["val_ade"])
+        key, _ = parse_run_label(p.parent.name or p.stem)
+        groups.setdefault(key, []).append(df)
+    for i, (key, runs) in enumerate(groups.items()):
         color = MODEL_COLORS.get(key, fallback[i % len(fallback)])
-        epochs = pd.to_numeric(df["epoch"])
-        ade = pd.to_numeric(df["val_ade"])
-        ax.plot(epochs, ade, color=color, marker="o", markersize=3, label=label)
-        if "best" in df.columns and (pd.to_numeric(df["best"]) == 1).any():
-            best = df[pd.to_numeric(df["best"]) == 1].iloc[-1]
-            ax.scatter(
-                [float(best["epoch"])], [float(best["val_ade"])], color=color, s=40, zorder=5
+        label = _label(key)
+        if len(runs) > 1:
+            label = f"{label} ({len(runs)} seeds)"
+        stacked = pd.concat([r[["epoch", "val_ade"]] for r in runs])
+        grouped = stacked.groupby("epoch")["val_ade"].agg(["mean", "min", "max"])
+        ax.plot(
+            grouped.index,
+            grouped["mean"],
+            color=color,
+            marker="o",
+            markersize=3,
+            label=label,
+        )
+        if len(runs) > 1:
+            ax.fill_between(
+                grouped.index, grouped["min"], grouped["max"], color=color, alpha=0.2, linewidth=0
             )
+        for df in runs:
+            if "best" in df.columns and (pd.to_numeric(df["best"]) == 1).any():
+                best = df[pd.to_numeric(df["best"]) == 1].iloc[-1]
+                ax.scatter(
+                    [float(best["epoch"])], [float(best["val_ade"])], color=color, s=40, zorder=5
+                )
     ax.set_xlabel("Epoch")
     ax.set_ylabel("Validation ADE (m, mean over the 30 forecast steps)")
     ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(integer=True))
     ax.legend(frameon=False)
     fig.tight_layout()
     return fig
+
+
+def region_levels_text(levels: Sequence[float]) -> str:
+    """Conformal levels as caption text, ascending: (0.5, 0.9) gives "50 % and 90 %" (VES-9)."""
+    if not levels:
+        raise ValueError("no region levels to describe")
+    pct = [f"{round(level * 100)} %" for level in sorted(levels)]
+    if len(pct) == 1:
+        return pct[0]
+    return ", ".join(pct[:-1]) + " and " + pct[-1]
 
 
 def plot_conditional_coverage(df: pd.DataFrame, path: str | Path) -> Path:
