@@ -220,24 +220,110 @@ def slides_median_table(results: Path) -> str:
     return _table("| Model | +10 min | +20 min | +30 min |", "|---|---|---|---|", rows)
 
 
+# TrAISformer (ADR 0039) is one seed, scored by evaluate.py into its own folder. Its rows sit
+# beside CV and GRU+MDN, read from the main results and from this folder.
+TRAISFORMER_DIR = "traisformer"
+TRAISFORMER_MODEL = "traisformer"
+COMPARED_WITH_TRAISFORMER = [
+    ("cv", "CV", False),
+    ("gru_mdn", "GRU+MDN (seed 0)", False),
+    (TRAISFORMER_MODEL, "TrAISformer (seed 0)", True),
+]
+
+
+def _folder(results: Path, in_traisformer_dir: bool) -> Path:
+    return results / TRAISFORMER_DIR if in_traisformer_dir else results
+
+
+def _coverage_90(folder: Path, model: str, horizon: int) -> pd.Series:
+    cov = pd.read_csv(folder / "coverage.csv")
+    sel = cov[(cov["model"] == model) & (cov["horizon"] == horizon) & (cov["level"] == 0.9)]
+    if len(sel) != 1:
+        raise ValueError(
+            f"{folder.name}/coverage.csv: expected one 90% row for {model} at +{horizon}"
+        )
+    return sel.iloc[0]
+
+
+def traisformer_report_table(results: Path) -> str:
+    """Report 7.1: TrAISformer (seed 0) beside CV and GRU+MDN, mean and median with vessel CIs."""
+    rows = []
+    for key, label, in_dir in COMPARED_WITH_TRAISFORMER:
+        folder = _folder(results, in_dir)
+        means = []
+        medians = []
+        for h in HORIZONS:
+            b = _boot(folder, key, h)
+            means.append(f"{b['mean']:,.0f} [{b['lo']:,.0f}, {b['hi']:,.0f}]")
+            medians.append(f"{b['median']:,.0f} [{b['median_lo']:,.0f}, {b['median_hi']:,.0f}]")
+        rows.append(f"| {label} | " + " | ".join([*means, *medians]) + " |")
+    return _table(
+        "| Model | Mean +10 min m [95% CI] | Mean +20 min m | Mean +30 min m "
+        "| Median +10 min m [95% CI] | Median +20 min m | Median +30 min m |",
+        "|---|---|---|---|---|---|---|",
+        rows,
+    )
+
+
+def traisformer_coverage_table(results: Path) -> str:
+    """Report 7.1: conformal 90% coverage and its gap to nominal, in percentage points."""
+    rows = []
+    for key, label, in_dir in COMPARED_WITH_TRAISFORMER:
+        folder = _folder(results, in_dir)
+        cells = []
+        for h in HORIZONS:
+            cov = 100 * float(_coverage_90(folder, key, h)["conformal_cov"])
+            cells.append(f"{cov:.1f}% ({cov - 90:+.1f} pp)")
+        rows.append(f"| {label} | " + " | ".join(cells) + " |")
+    return _table(
+        "| Model | Coverage +10 min (gap) | Coverage +20 min (gap) | Coverage +30 min (gap) |",
+        "|---|---|---|---|",
+        rows,
+    )
+
+
+def traisformer_slides_table(results: Path) -> str:
+    """Slides: mean error with the vessel-cluster 95% CI, for the three compared models."""
+    rows = []
+    for key, label, in_dir in COMPARED_WITH_TRAISFORMER:
+        folder = _folder(results, in_dir)
+        cells = []
+        for h in HORIZONS:
+            b = _boot(folder, key, h)
+            cells.append(f"{b['mean']:,.1f} [{b['lo']:,.1f}, {b['hi']:,.1f}]")
+        rows.append(f"| {label} | " + " | ".join(cells) + " |")
+    return _table("| Model | +10 min | +20 min | +30 min |", "|---|---|---|---|", rows)
+
+
 # Table name -> renderer. Every name must appear in TARGETS.
 RENDERERS: dict[str, Callable[[Path], str]] = {
     "main_10": lambda r: main_table(r, 10),
     "main_20": lambda r: main_table(r, 20),
     "main_30": lambda r: main_table(r, 30),
     "paired_vs_cv": paired_table,
+    "traisformer_report": traisformer_report_table,
+    "traisformer_coverage": traisformer_coverage_table,
     "seeds_report": seeds_report_table,
     "slides_mean": slides_mean_table,
     "slides_median": slides_median_table,
     "slides_seeds": seeds_slides_table,
+    "slides_traisformer": traisformer_slides_table,
     "results_seeds": seeds_results_table,
     "results_reference": reference_table,
 }
 
 # Document (relative to the repo root) -> table names that it holds, in document order.
 TARGETS: dict[str, list[str]] = {
-    "reports/report.md": ["main_10", "main_20", "main_30", "paired_vs_cv", "seeds_report"],
-    "reports/slides.md": ["slides_mean", "slides_median", "slides_seeds"],
+    "reports/report.md": [
+        "main_10",
+        "main_20",
+        "main_30",
+        "traisformer_report",
+        "traisformer_coverage",
+        "paired_vs_cv",
+        "seeds_report",
+    ],
+    "reports/slides.md": ["slides_mean", "slides_median", "slides_seeds", "slides_traisformer"],
     "reports/RESULTS.md": ["results_reference", "results_seeds"],
 }
 

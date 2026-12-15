@@ -295,6 +295,22 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | Ensemble (3 GRU+MDN) | 1,648 [1,505, 1,800] | 707 [649, 787] | 89.8% | 28.72 |
 <!-- END TABLE:main_30 -->
 
+<!-- BEGIN TABLE:traisformer_report -->
+| Model | Mean +10 min m [95% CI] | Mean +20 min m | Mean +30 min m | Median +10 min m [95% CI] | Median +20 min m | Median +30 min m |
+|---|---|---|---|---|---|---|
+| CV | 347 [292, 410] | 1,048 [897, 1,221] | 1,963 [1,705, 2,248] | 96 [90, 104] | 335 [307, 371] | 739 [669, 838] |
+| GRU+MDN (seed 0) | 312 [271, 360] | 918 [817, 1,029] | 1,680 [1,533, 1,847] | 107 [99, 116] | 344 [318, 377] | 712 [652, 790] |
+| TrAISformer (seed 0) | 330 [290, 381] | 978 [881, 1,091] | 1,807 [1,660, 1,979] | 131 [123, 142] | 450 [420, 491] | 946 [876, 1,037] |
+<!-- END TABLE:traisformer_report -->
+
+<!-- BEGIN TABLE:traisformer_coverage -->
+| Model | Coverage +10 min (gap) | Coverage +20 min (gap) | Coverage +30 min (gap) |
+|---|---|---|---|
+| CV | 90.0% (-0.0 pp) | 89.4% (-0.6 pp) | 89.7% (-0.3 pp) |
+| GRU+MDN (seed 0) | 89.6% (-0.4 pp) | 89.8% (-0.2 pp) | 89.5% (-0.5 pp) |
+| TrAISformer (seed 0) | 89.5% (-0.5 pp) | 89.9% (-0.1 pp) | 89.9% (-0.1 pp) |
+<!-- END TABLE:traisformer_coverage -->
+
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
 The deep models have lower means than CV. Their medians are close to CV's, and at +10 and +20 minutes they are slightly higher. At +10 minutes CV has a median of 96 m, and the deep models are at 102 to 109 m. At +20 minutes CV is at 335 m, and the deep models at 342 to 350 m. At +30 minutes CV is at 739 m, and the deep models at 707 to 733 m. Section 9.1 discusses this. These medians are for the ensemble's mean forecast. The geometric-median point forecast of ADR 0036 has a lower median than CV at each horizon (Section 9.2).
