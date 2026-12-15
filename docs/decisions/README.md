@@ -93,3 +93,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0037 | [Unbounded ACI regions: keep the method, report the share, average over bounded regions](0037-aci-unbounded-regions.md) | Accepted |
 | 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |
 | 0039 | [TrAISformer adaptation: tokens, sampling and selection](0039-traisformer-adaptation.md) | Accepted |
+| 0044 | [Generated result tables in the report, slides and RESULTS](0044-generated-report-tables.md) | Accepted |
