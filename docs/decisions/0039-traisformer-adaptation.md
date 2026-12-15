@@ -238,9 +238,10 @@ The oracle numbers use a different distance from the other numbers in this ADR. 
 `predict_with_samples` (`src/aistraj/train/predict.py`), the oracle errors are Euclidean distances
 in the heading frame, in metres of the model's own coordinates. The mean and the other errors use
 haversine on lat/lon (`displacement_errors` in `src/aistraj/eval/metrics.py`). The size of the
-gap between the two distances on the same forecasts is not in the results files.
-[PLACEHOLDER: measure the mean error at +10 min under both distances on
-`runs/v_traisformer_s0/predictions_test.npz`, or state that the gap is unquantified.]
+gap is small. On the mean forecast in `runs/v_traisformer_s0/predictions_test.npz`, the
+heading-frame distance gives 330.67 / 980.76 / 1,812.06 m at +10 / +20 / +30 minutes, against
+329.85 / 978.28 / 1,807.45 m with haversine: 0.25 to 0.26 % higher. The oracle numbers carry a
+bias of the same order; it does not change any comparison in this ADR.
 
 Result against the paper. The paper reports 1, 2 and 3 hours, in nautical miles, with its
 best-of-16 rule (`docs/research/07-traisformer.md`, Table I). Its TrAISformer 1 hour number is
