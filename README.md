@@ -195,7 +195,7 @@ Notes on the pipeline:
 | `tests/` | pytest tests. Slow tests carry the `slow` marker. |
 | `data/sample/` | Tiny committed sample used by the tests. All other data is git-ignored. |
 | `app/` | Streamlit demo |
-| `reports/` | `report.md` and `report.pdf` (the written report), `slides.md` (Marp deck), `RESULTS.md`, `results/` (CSVs, including `seeds/`, `ablations/`, `ablations_v2/`, `hybrid/` and `transfer/`), `figures/` and `maps/` (interactive HTML) |
+| `reports/` | `report.md` and `report.pdf` (the written report), `slides.md` (Marp deck), `RESULTS.md`, `results/` (CSVs, including `seeds/`, `ablations/`, `ablations_v2/`, `hybrid/`, `transfer_v/` and `transfer_v_fullcalib/`), `figures/` and `maps/` (interactive HTML) |
 | `docs/` | `data_card.md`, `environment.md`, `gpu.md`, `escalations.md`, `research/`, `decisions/` (ADRs) |
 
 ## Limitations
@@ -232,7 +232,7 @@ Notes on the pipeline:
 - [`reports/results/ablations_v2/`](reports/results/ablations_v2/): the final ablations, three seeds per arm (history length, static features, loss). Summary in `reports/RESULTS.md`.
 - [`reports/results/superseded/ablations/RESULTS.md`](reports/results/superseded/ablations/RESULTS.md): the earlier ablations at reduced scale (history length, static features, loss, uncertainty method).
 - [`reports/results/hybrid/`](reports/results/hybrid/) and [ADR 0035](docs/decisions/0035-past-only-cv-gate.md): the past-only CV gate, a negative result.
-- [`reports/results/superseded/transfer/RESULTS.md`](reports/results/superseded/transfer/RESULTS.md): transfer learning results.
+- [`reports/results/transfer_v/RESULTS.md`](reports/results/transfer_v/RESULTS.md): transfer learning on the vessel-only build (ADR 0040); the superseded window-split results are in [`reports/results/superseded/transfer/`](reports/results/superseded/transfer/).
 - [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0035).
 - [`docs/data_card.md`](docs/data_card.md): data source, processing, splits and counts.
 - [`docs/environment.md`](docs/environment.md): measured compute environment and sizing budgets.

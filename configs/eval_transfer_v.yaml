@@ -1,0 +1,40 @@
+# Transfer experiment on the vessel-only build (ADR 0040, Linear VES-5). Read by scripts/evaluate.py:
+#
+#   uv run python scripts/evaluate.py --config configs/eval_transfer_v.yaml
+#
+# Trains first (commands in configs/ablations/transfer_v/*.yaml): for seed s in 0, 1, 2 the
+# runs runs/ves5_transfer_pretrain_s<s>, runs/ves5_transfer_finetune_s<s> and
+# runs/ves5_transfer_scratch_s<s>. Models: stay_still, cv, ctrv and the 9 transfer runs.
+#
+# Source train windows (cargo and tanker) and target windows (passenger and HSC) come from the
+# same build, data/processed/773ce47f2150/main. Before any restriction, evaluate asserts that no
+# vessel has train windows and target-test windows (source_ship_groups; ADR 0040). Calibration
+# and test are restricted to passenger and HSC. Kalman is not included (see eval_transfer.yaml).
+
+data_dir: data/processed/773ce47f2150/main
+out_dir: reports/results/transfer_v
+ship_groups: [passenger, hsc]
+source_ship_groups: [cargo, tanker]
+coverage_by_group: true
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: transfer_scratch_s0, kind: run, run_dir: runs/ves5_transfer_scratch_s0}
+  - {name: transfer_scratch_s1, kind: run, run_dir: runs/ves5_transfer_scratch_s1}
+  - {name: transfer_scratch_s2, kind: run, run_dir: runs/ves5_transfer_scratch_s2}
+  - {name: transfer_finetune_s0, kind: run, run_dir: runs/ves5_transfer_finetune_s0}
+  - {name: transfer_finetune_s1, kind: run, run_dir: runs/ves5_transfer_finetune_s1}
+  - {name: transfer_finetune_s2, kind: run, run_dir: runs/ves5_transfer_finetune_s2}
+  - {name: transfer_pretrain_s0, kind: run, run_dir: runs/ves5_transfer_pretrain_s0}
+  - {name: transfer_pretrain_s1, kind: run, run_dir: runs/ves5_transfer_pretrain_s1}
+  - {name: transfer_pretrain_s2, kind: run, run_dir: runs/ves5_transfer_pretrain_s2}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv
+max_test_windows: null
+energy_samples: 100
+threads: 3

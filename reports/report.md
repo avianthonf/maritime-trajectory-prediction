@@ -591,7 +591,35 @@ The table gives the seed mean of the mean error for each arm (`reports/results/a
 
 ## 8.3 Transfer
 
-The transfer experiment (pretraining on cargo and tanker vessels, then fine-tuning on 10% of the passenger and HSC data) was run on the earlier window-level build. It was not run on the vessel-only split, so this report makes no transfer claim. The old transfer results are in `reports/results/superseded/transfer/` and were produced by the earlier build. They are not used here. Re-running it on the vessel-only split is left as future work.
+The transfer experiment pretrains a Transformer on cargo and tanker training windows, then fine-tunes it on 10% of the passenger and HSC training windows. A model trained from scratch on the same 10% is the control (ADR 0016). It is rerun on the vessel-only build `773ce47f2150` at the reduced scale of ADR 0025, with three seeds per arm, trained locally on CPU (ADR 0040). Before evaluation, the pipeline asserts that no vessel has source or target training windows and target test windows; the assertion passed with 0 shared vessels. The primary calibration uses the 11 passenger and HSC calibration vessels; the test set is 24 vessels. A sensitivity run calibrates on all 237 calibration vessels (`reports/results/transfer_v_fullcalib/`). The primary numbers are in `reports/results/transfer_v/`.
+
+Errors are in metres on the test subset. Transfer arms show mean ± sd over seeds 0, 1, 2; baselines are single runs.
+
+| Arm | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
+|---|---|---|---|---|---|---|
+| Stay still | 3,418 | 3,894 | 6,605 | 7,053 | 9,555 | 10,106 |
+| CV | 661 | 200 | 1,831 | 853 | 3,264 | 1,929 |
+| CTRV | 835 | 309 | 2,366 | 1,270 | 3,928 | 2,430 |
+| Transfer, from scratch | 594 ± 16 | 278 ± 5 | 1,452 ± 29 | 828 ± 50 | 2,576 ± 30 | 1,645 ± 63 |
+| Transfer, fine-tuned | 589 ± 8 | 294 ± 7 | 1,460 ± 36 | 854 ± 46 | 2,570 ± 72 | 1,675 ± 119 |
+| Transfer, pretrain only | 649 ± 2 | 228 ± 1 | 1,775 ± 1 | 842 ± 5 | 3,174 ± 1 | 1,852 ± 3 |
+
+90% conformal coverage on the same subset (target 90%):
+
+| Arm | +10 | +20 | +30 |
+|---|---|---|---|
+| Stay still | 98.3 | 98.3 | 98.4 |
+| CV | 90.5 | 94.5 | 91.1 |
+| CTRV | 87.1 | 87.5 | 87.4 |
+| Transfer, from scratch | 88.0 ± 1.8 | 90.0 ± 1.6 | 89.0 ± 3.2 |
+| Transfer, fine-tuned | 87.4 ± 0.3 | 88.9 ± 0.7 | 87.2 ± 1.6 |
+| Transfer, pretrain only | 92.3 ± 1.1 | 94.1 ± 0.6 | 90.8 ± 0.3 |
+
+- Fine-tuning does not beat training from scratch. At +30 min the two means differ by 6 m, less than the seed spread (72 m and 30 m), and the same holds at every horizon.
+- The pretrained model without fine-tuning has the lowest median error at +10 min (228 m, against 278 to 294 m for the other learned arms). Its mean error is higher than both other transfer arms at every horizon.
+- Every learned arm has a lower mean error than CV at every horizon. At +10 min, CV's median (200 m) is below every learned arm's median.
+- The coverage check fails in both runs (`sanity.json`, check 3: 5-point tolerance, largest deviation over both levels and all horizons). With the primary calibration, stay still over-covers the 90% level (98.3%), CV, CTRV, the pretrain arm and some fine-tune and scratch seeds are 5 to 11 points off, and stay still under-covers the 50% level at +30 min by 14.4 points. For the 90% level, the nominal lies inside the 95% vessel-bootstrap CI for 22 of 27 transfer rows, so most misses are within sampling noise for 24 test vessels. Recalibrating on all 237 vessels makes it worse: the transfer arms cover 78 to 88% at 90%, and the nominal lies inside the CI for 6 of 27 transfer rows. Radii fitted on other ship groups do not transfer to passenger and HSC. No coverage claim is made for this subset. The superseded build fails the same check (maximum 26.9 points). The tolerance was not changed.
+- The result supports no transfer benefit at this scale beyond the three-seed spread. It is one region, one month, 24 test vessels.
 
 ## 8.4 Summary
 
@@ -637,7 +665,7 @@ The per-segment coverage gap is the larger issue under the future-track label. M
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
 
 # 10. Limitations
 
@@ -736,7 +764,7 @@ The module titles below follow the brief. The course syllabus text is not in the
 | Module 2 | Adam | AdamW, learning rate 1e-3 (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 2 | Initialisation | Xavier; orthogonal recurrent weights for the GRU (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 3 | Transformers | Non-autoregressive Transformer with horizon queries (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
-| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Not re-run on the vessel-only split (Section 8.3) |
+| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Re-run on the vessel-only build (Section 8.3) |
 | Module 4 | RNNs | GRU and LSTM encoders (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
 | Module 4 | Seq2seq | GRU and LSTM encoder-decoder with a 30-step decoder | Run; results in Section 7 |
 | Module 4 | LSTM and GRU comparison | Both trained to convergence at seeds 0 to 2 | Run; results in Sections 7.1 and 7.6 |
