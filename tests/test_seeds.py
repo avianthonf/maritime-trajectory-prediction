@@ -15,9 +15,7 @@ def _row(model: str, horizon: str, mean: float, median: float) -> dict[str, obje
 
 
 def _summary() -> pd.DataFrame:
-    rows = [
-        _row("stay_still", h, 3000.0 + k, 3100.0 + k) for k, h in enumerate(["10", "20", "30"])
-    ]
+    rows = [_row("stay_still", h, 3000.0 + k, 3100.0 + k) for k, h in enumerate(["10", "20", "30"])]
     rows += [_row("cv", h, 340.0, 96.0) for h in ["10", "20", "30"]]
     for seed, (mean, median) in enumerate([(300.0, 100.0), (302.0, 101.0), (304.0, 103.0)]):
         rows += [_row(f"tcn_s{seed}", h, mean, median) for h in ["10", "20", "30"]]
