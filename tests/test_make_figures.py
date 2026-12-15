@@ -328,7 +328,7 @@ HAND_TABLE = [
     "|---|---:|---|---|---|",
     "| `skill_vs_cv.png` | 133 | Median skill against CV | `--skill` | hand note for skill |",
     "| `val_ade_curves.png` | 123 | Validation ADE per epoch | direct call (see above) "
-    "| Legend shows run names, not model labels |",
+    "| Shaded band is the min-max over seeds |",
 ]
 
 
@@ -356,7 +356,7 @@ def test_default_rebuild_keeps_rows_it_did_not_write_and_hand_notes(tmp_path):
     assert HAND_TABLE[2] in lines  # a row this run did not write is kept byte for byte
     assert (
         "| `val_ade_curves.png` | 87 | Validation ADE per epoch | direct call (see above) "
-        "| Legend shows run names, not model labels |" in lines
+        "| Shaded band is the min-max over seeds |" in lines
     )
     assert "Runs: new line." in lines and "Runs: old line." not in lines
     assert "Tail text." in readme.read_text(encoding="utf-8")

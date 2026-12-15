@@ -27,9 +27,9 @@ Inputs:
 
 The run glob selects the five converged runs; the Transformer run `v_traisformer_s0` is skipped.
 
-The legend of `val_ade_curves.png` shows the run names (`v_gru_s0` and so on), not the model
-labels. The function labels a run by its directory name, and the `main_` prefix it strips is not
-present in these run names.
+The legend of `val_ade_curves.png` has one line per model, labelled by model. Each line is the mean
+over the seeds at each epoch, the shaded band is the min-max over seeds, and a dot marks each
+seed's selected checkpoint.
 
 ## Figures
 
@@ -51,10 +51,10 @@ Runs: glob `runs/v_*_s0`, 5 finished: v_gru_s0, v_lstm_s0, v_transformer_s0, v_t
 | `error_by_ship_group.png` | 48 | Mean error at +30 min by ship group, per model, with window counts | none | |
 | `error_by_speed_band.png` | 38 | Mean error at +30 min by speed band (kn), per model, with window counts | none | |
 | `error_by_manoeuvre.png` | 35 | Mean error at +30 min by manoeuvre, per model, with window counts | none | |
-| `val_ade_curves.png` | 103 | Validation ADE per epoch for the five deep runs (dot = selected checkpoint) | none | Legend shows run names, not model labels |
+| `val_ade_curves.png` | 103 | Validation ADE per epoch, one line per model (mean over seeds; dot = selected checkpoint) | none | Shaded band is the min-max over seeds |
 | `coverage_heatmap_test.png` | 76 | Density of the test-window anchor positions over the study area, with coastline | none | |
 | `skill_vs_cv.png` | 108 | Median skill against constant velocity at +10, +20 and +30 min, all test windows, 95 % vessel-cluster bands; right panel: share of windows better than CV | `--no-skill` | skill = 1 - err_model / err_cv per window; windows with CV error under 1 m dropped; 1000 vessel-cluster draws |
-| `skill_vs_cv_by_segment.png` | 341 | Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands | `--no-skill` | segments as in `skill.csv`; panel title gives the windows at +30 min |
+| `skill_vs_cv_by_segment.png` | 341 | Median skill against CV by density bin, ship group and manoeuvre, with 95 % bands | `--no-skill` | segments as in `skill.csv`; panel title gives the windows at +30 min. The density panel drops windows with CV error below 1 m (skill is undefined there), so its counts are below `error_by_density.png` |
 | `error_map_30min.png` | 54 | Median +30 min displacement error of the ensemble, per 0.05 deg cell over the coastline | `--no-spatial` | windows placed at the anchor; cells with at least 50 windows |
 | `skill_map_30min.png` | 62 | Median +30 min skill of the ensemble against constant velocity, per 0.05 deg cell | `--no-spatial` | skill = 1 - err_ensemble / err_cv per window, CV error under 1 m dropped; cells with at least 50 windows; blue is better than CV |
 | `case_straight.png` | 48 | Case panel, straight: history, truth, forecasts, conformal regions | none | window 12135 (course change < 2 deg, speed change < 5 %, closest to median error); value -0.2; best-model +30 min error 707 m (50 percentile) |
