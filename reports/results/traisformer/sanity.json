@@ -1,0 +1,120 @@
+{
+  "checks": [
+    {
+      "id": 1,
+      "name": "baselines beat stay_still",
+      "status": "PASS",
+      "detail": "all 3 baselines beat stay_still at 10/20/30",
+      "numbers": {
+        "stay_still": {
+          "10": 2899.2267264174648,
+          "20": 5683.091209192598,
+          "30": 8370.741411204688
+        },
+        "cv": {
+          "10": 346.53280778478137,
+          "20": 1047.8075721242976,
+          "30": 1962.5590958746404
+        },
+        "ctrv": {
+          "10": 446.4650799457283,
+          "20": 1415.7696274518455,
+          "30": 2630.664834201775
+        },
+        "kalman": {
+          "10": 369.27794379373955,
+          "20": 1084.1403952924206,
+          "30": 2009.2411645777736
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "error grows with horizon (10 < 20 < 30)",
+      "status": "PASS",
+      "detail": "holds for all 7 models",
+      "numbers": {
+        "ctrv": [
+          446.4650799457283,
+          1415.7696274518455,
+          2630.664834201775
+        ],
+        "cv": [
+          346.53280778478137,
+          1047.8075721242976,
+          1962.5590958746404
+        ],
+        "ensemble": [
+          306.2475749647511,
+          900.3328414809373,
+          1648.4825388265767
+        ],
+        "gru_mdn": [
+          312.4275684199787,
+          917.6854119364888,
+          1679.8116162763426
+        ],
+        "kalman": [
+          369.27794379373955,
+          1084.1403952924206,
+          2009.2411645777736
+        ],
+        "stay_still": [
+          2899.2267264174648,
+          5683.091209192598,
+          8370.741411204688
+        ],
+        "traisformer": [
+          329.85406525896815,
+          978.283128808096,
+          1807.4492215191567
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "conformal coverage within 5 points of nominal",
+      "status": "PASS",
+      "detail": "max deviation 1.79 points (stay_still_mondrian); per model ctrv 1.28, ctrv_aci 0.01, ctrv_mondrian 1.37, cv 0.65, cv_aci 0.01, cv_mondrian 0.76, ensemble 1.17, ensemble_aci 0.01, ensemble_mondrian 1.44, gru_mdn 1.15, gru_mdn_aci 0.01, gru_mdn_mondrian 1.51, kalman 0.70, kalman_aci 0.01, kalman_mondrian 0.76, stay_still 1.59, stay_still_aci 0.02, stay_still_mondrian 1.79, traisformer 0.95, traisformer_aci 0.00, traisformer_mondrian 0.84",
+      "numbers": {
+        "ctrv": 1.2801094197208762,
+        "ctrv_aci": 0.006965375750356273,
+        "ctrv_mondrian": 1.3696461589118802,
+        "cv": 0.6462602264380335,
+        "cv_aci": 0.007598591727664417,
+        "cv_mondrian": 0.7646716141941678,
+        "ensemble": 1.1708163420379447,
+        "ensemble_aci": 0.008865023682280704,
+        "ensemble_mondrian": 1.4355006205516552,
+        "gru_mdn": 1.15118664674147,
+        "gru_mdn_aci": 0.010131455636885889,
+        "gru_mdn_mondrian": 1.514019401737543,
+        "kalman": 0.6981839365770903,
+        "kalman_aci": 0.01203110356881032,
+        "kalman_mondrian": 0.7558065905118982,
+        "stay_still": 1.5889921734505208,
+        "stay_still_aci": 0.015197183455328833,
+        "stay_still_mondrian": 1.7897216382563697,
+        "traisformer": 0.9542564777994478,
+        "traisformer_aci": 0.0037992958638377594,
+        "traisformer_mondrian": 0.8402776018844482
+      }
+    },
+    {
+      "id": 4,
+      "name": "no vessel shared between splits",
+      "status": "PASS",
+      "detail": "0 shared MMSI across train, calib, test, val_es",
+      "numbers": {
+        "train&calib": 0,
+        "train&test": 0,
+        "train&val_es": 0,
+        "calib&test": 0,
+        "calib&val_es": 0,
+        "test&val_es": 0
+      }
+    }
+  ],
+  "all_pass": true,
+  "notes": []
+}
