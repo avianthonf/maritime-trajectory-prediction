@@ -15,9 +15,12 @@ and horizon:
 - the infinite windows in stream order: runs of consecutive windows (episodes), their
   median and maximum length, and the quantiles of their position in the stream;
 - the share of infinite windows in the first 1 % of the stream (warm-up);
-- the miss rate in the 200 stream windows before each episode, pooled, against the overall
-  miss rate;
-- coverage with every infinite threshold capped at the largest calibration score.
+- the miss rate in the 200 stream windows before each episode, pooled over the distinct
+  windows (the union of the lookbacks, so a window that lies in two lookbacks counts once),
+  against the overall miss rate;
+- coverage with every infinite threshold capped at the largest calibration score. This is a
+  static recomputation: each capped window is counted as a hit if its score is at most the cap.
+  The alpha update is not rerun, so the later thresholds are not changed by the cap.
 
 The stream order is the one ``AdaptiveConformal.run`` uses: windows sorted by anchor time.
 Raw predictions stay in memory. The output is ``reports/results/aci_diagnostics.csv``.
@@ -52,6 +55,9 @@ LEVEL = 0.9
 PRE_WINDOWS = 200
 WARMUP_FRACTION = 0.01
 
+# Column meanings: pre_episode_windows counts distinct stream windows in the 200-window
+# lookbacks; capped_cov is a static recomputation with infinite thresholds set to cap_score
+# (the alpha update is not rerun).
 COLUMNS = [
     "model",
     "horizon",
@@ -98,7 +104,11 @@ def diagnose_step(
     t_order: np.ndarray,
 ) -> dict[str, Any]:
     """Diagnostics of one model, horizon and level. All arrays are in array order except
-    ``t_order``, which sorts them into stream order."""
+    ``t_order``, which sorts them into stream order.
+
+    ``capped_cov`` is a static recomputation: infinite thresholds are replaced by ``cap`` and the
+    hits are recomputed. It is not a rerun of the alpha update.
+    """
     n = thr.shape[0]
     pos_inf = np.isposinf(thr)
     hit_s = hit[t_order]
@@ -106,12 +116,12 @@ def diagnose_step(
     eps = episodes(mask_s)
     lengths = np.array([e - s for s, e in eps], dtype=np.float64)
     inf_pos = np.flatnonzero(mask_s) / n
-    pre_windows = 0
-    pre_misses = 0
+    # Union of the lookbacks: a stream position counts once even when two episodes share it.
+    in_pre = np.zeros(n, dtype=bool)
     for s, _ in eps:
-        lo = max(0, s - PRE_WINDOWS)
-        pre_windows += s - lo
-        pre_misses += int((~hit_s[lo:s]).sum())
+        in_pre[max(0, s - PRE_WINDOWS) : s] = True
+    pre_windows = int(in_pre.sum())
+    pre_misses = int((~hit_s[in_pre]).sum())
     capped_thr = np.where(pos_inf, cap, thr)
     capped_hit = values <= capped_thr
     nan = float("nan")
