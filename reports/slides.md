@@ -280,6 +280,7 @@ Mean error in metres with 95% vessel-cluster bootstrap CI (1000 resamples). Sing
 <!-- END TABLE:slides_traisformer -->
 
 - One seed. Its mean is below CV by 17 to 155 m, and above GRU+MDN by 17 to 128 m.
+- The first invocation completed 17 epochs, and the run was resumed from that checkpoint. The best checkpoint is the last epoch (29 of 30) of the schedule, so a longer run was not tested (ADR 0039).
 - The paper's numbers are for 1 to 3 hours, with another grid and split, so they are not comparable (ADR 0039).
 
 Source: `reports/results/traisformer/bootstrap.csv`.
@@ -296,11 +297,12 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 ---
 
-## Transfer learning (older build)
+## Transfer learning (vessel-only build)
 
-- Transfer from cargo and tanker vessels to passenger and HSC vessels, on 8 passenger test vessels.
-- At +30 min: fine-tuned 2,886 m, trained from scratch 3,231 m, CV 4,515 m (mean error).
-- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/superseded/transfer/RESULTS.md`, ADR 0016.
+- Cargo and tanker pretraining, then fine-tuning on 10% of passenger and HSC windows, against a model trained from scratch on the same 10%. Build `773ce47f2150`, three seeds, 24 test vessels.
+- At +30 min, mean error (mean ± sd over seeds): fine-tuned 2,570 ± 72 m, from scratch 2,576 ± 30 m, pretrain only 3,174 m, CV 3,264 m.
+- Fine-tuning and scratch differ by less than the seed spread: no transfer benefit at this scale.
+- Coverage check fails in both calibrations (`sanity.json`, check 3). With 11 calibration vessels, 90% coverage is within the vessel-bootstrap CI for 22 of 27 transfer rows; with all 237 vessels the transfer arms cover 78 to 88%. No coverage claim for this subset. Source: `reports/results/transfer_v/` and `transfer_v_fullcalib/`, ADR 0040.
 
 ---
 

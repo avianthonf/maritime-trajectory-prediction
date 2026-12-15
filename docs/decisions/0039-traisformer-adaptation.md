@@ -180,12 +180,26 @@ forecasts are computed on a GPU (decision 7).
   file. `scripts/modal_predict.py` writes the files, and `configs/models/traisformer.yaml` and the
   checksum tests in `tests/test_eval_predictions.py` cover them. An entry names a `config_hash` or
   a `run` to check against. Without either the evaluation warns that the hash was not checked.
+- **Numerical precision.** The TrAISformer forecasts were sampled on a T4 GPU under
+  `torch.autocast` with fp16. `predict_with_samples` in `src/aistraj/train/predict.py` enables
+  autocast on CUDA only, and forms the covariance in float64 outside it. The CPU models ran in
+  fp32. The difference between fp16 and fp32 sampling was not measured.
 
 ## Results
 
-Seed 0, one run. Best epoch 29 of 30, selected on validation token cross entropy (`val_nll`,
-1.6446), as the Decision says. The run was resumed from epoch 17 (`resumed_from_epoch` in its
-`summary.json`). Test split: 157,924 windows from 417 vessels. Calibration split for the
+Seed 0, one run. The selected checkpoint is epoch 29 (zero-based) of a 30-epoch cosine schedule,
+chosen on validation token cross entropy (`val_nll`, 1.6446), as the Decision says. The run did
+not stop early. It reached the epoch cap (`stop_reason` completed) with the learning rate decayed
+to about 0. Validation NLL was still falling slowly at the end: 1.6511 at epoch 23 and 1.6446 at
+epoch 29 (`runs/v_traisformer_s0/metrics.csv`). A longer schedule was not tested, so the ranking
+below carries that caveat.
+
+The first invocation completed 17 epochs (zero-based epochs 0 to 16) and then ended. The cause is
+not recorded in the run outputs. `summary.json` keeps only the resumed invocation:
+`resumed_from_epoch` is 17, and `wall_seconds_this_invocation` is 6,519 (about 13 epochs). The
+resume restored the model, optimiser and RNG state from `last.pt` and continued at epoch 17.
+
+Test split: 157,924 windows from 417 vessels. Calibration split for the
 conformal regions: 108,553 windows from 237 vessels. Scored by `scripts/evaluate.py` with
 `configs/eval_traisformer.yaml` at commit 7cb9744. The CSVs are in
 `reports/results/traisformer/`. The report (Section 7.1) and the slides show the same numbers,
@@ -210,8 +224,9 @@ Headline is the mean of the 16 samples, in metres:
   intervals overlap at every horizon. This pair was not tested with its own paired bootstrap.
 - **Conformal coverage.** Nominal 90%. Coverage is 89.5%, 89.9% and 89.9% at +10, +20 and +30
   min, a gap of -0.5, -0.1 and -0.1 percentage points (`reports/results/traisformer/coverage.csv`).
-  Check 3 passes: the largest deviation over all models is 1.79 points (`stay_still_mondrian`),
-  and TrAISformer's is 0.95.
+  Check 3 passes: the largest deviation over all models is 1.79 points (`stay_still_mondrian`).
+  TrAISformer's is 0.95 pp at the 50% level (horizon 20, 49.05%) and 0.46 pp at the 90% level
+  (horizon 10, 89.54%).
 - **Split.** No vessel appears in more than one split (check 4 passes, zero shared MMSI).
 
 The best-of-16 rows are oracles that use the ground truth. They are not forecasts, and they are
@@ -219,11 +234,20 @@ not comparable with the mean. The per-step minimum (the authors' rule) gives 155
 at +10, +20 and +30 min. The best whole trajectory gives 242, 493 and 933 m. Both are in
 `reports/results/traisformer/bestofn.csv`.
 
+The oracle numbers use a different distance from the other numbers in this ADR. In
+`predict_with_samples` (`src/aistraj/train/predict.py`), the oracle errors are Euclidean distances
+in the heading frame, in metres of the model's own coordinates. The mean and the other errors use
+haversine on lat/lon (`displacement_errors` in `src/aistraj/eval/metrics.py`). The size of the
+gap is small. On the mean forecast in `runs/v_traisformer_s0/predictions_test.npz`, the
+heading-frame distance gives 330.67 / 980.76 / 1,812.06 m at +10 / +20 / +30 minutes, against
+329.85 / 978.28 / 1,807.45 m with haversine: 0.25 to 0.26 % higher. The oracle numbers carry a
+bias of the same order; it does not change any comparison in this ADR.
+
 Result against the paper. The paper reports 1, 2 and 3 hours, in nautical miles, with its
 best-of-16 rule (`docs/research/07-traisformer.md`, Table I). Its TrAISformer 1 hour number is
 0.48 nmi, which is 0.889 km (derived). Our numbers are for 10 to 30 minutes, so the two are not
-directly comparable. The 30 minute oracle is 808 m, below the paper's 1 hour figure, but the
-horizons differ and the oracle is not a forecast. The gap that the research note records:
+directly comparable. The paper's Table I horizon convention is unverified
+(`docs/research/07-traisformer.md`, section 10). The gap that the research note records:
 
 - Grid and horizon: 1-minute steps, not 10-minute steps (research note D1), and the horizon is
   defined as steps after the last observed frame (X4).
@@ -242,7 +266,11 @@ We ran one configuration and no ablation, so we cannot split this gap among thes
 
 - One seed (seed 0). The seed spread is not known, so the difference to GRU+MDN (17 to 128 m) is
   a single-run comparison.
-- The run was resumed from epoch 17. The resume is recorded in `summary.json`. Its effect on the
-  final weights was not checked.
+- The run stopped once and was resumed from `last.pt` at zero-based epoch 17 (see Results). The
+  cause of the stop is not recorded, and the effect of the resume on the final weights was not
+  checked.
+- The selected checkpoint is the last epoch of a 30-epoch cosine schedule, with the learning rate
+  near zero, and validation NLL was still falling slowly. A longer schedule could select a
+  different model. It was not tested.
 - The GPU predictions are git-ignored. The CPU evaluation checks them against the targets (SHA-1)
   and the config hash `f9826027ed02`. The evaluation ran with no config hash warning.

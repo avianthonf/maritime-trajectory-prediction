@@ -43,4 +43,4 @@ loss: nll               # not used by the token model (it trains on model.loss)
 select_metric: val_nll  # val_ade is refused for this model (see src/aistraj/train/loop.py)
 standardize_inputs: false  # the tokens are discrete; the model has no input statistics
 val_ade_windows: 4096   # greedy val ADE on the first N validation windows
-max_minutes: 60
+max_minutes: 60         # Modal runs override this to timeout - 5 min, unless --sets sets it (scripts/modal_train.py)

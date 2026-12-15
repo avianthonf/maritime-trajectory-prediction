@@ -351,20 +351,20 @@ Table II, ablation (paper S.IV-C, nmi):
 Our setting, from the repo:
 - Windows on a 1-minute grid, 30 min history (30 steps), 30 min future (30 steps), stride
   5 min, drop windows with median SOG below 1 kn
-  ([configs/data_vessel.yaml, `resample`, `windows`](/home/user/maritime-trajectory-prediction/configs/data_vessel.yaml);
-  [ADR 0006](/home/user/maritime-trajectory-prediction/docs/decisions/0006-windowing-and-history.md)).
+  ([configs/data_vessel.yaml, `resample`, `windows`](../../configs/data_vessel.yaml);
+  [ADR 0006](../decisions/0006-windowing-and-history.md)).
 - Reported horizons +10, +20, +30 min.
 - Box lat 55.0 to 58.0 N, lon 10.3 to 13.0 E
-  ([configs/data_vessel.yaml, `clean.bbox`](/home/user/maritime-trajectory-prediction/configs/data_vessel.yaml);
-  [docs/data_card.md section 3](/home/user/maritime-trajectory-prediction/docs/data_card.md)).
+  ([configs/data_vessel.yaml, `clean.bbox`](../../configs/data_vessel.yaml);
+  [docs/data_card.md section 3](../data_card.md)).
 - Period 1 to 28 March 2024, not the paper's 2019 period
-  ([docs/data_card.md:16, 42, 46-48](/home/user/maritime-trajectory-prediction/docs/data_card.md)).
+  ([docs/data_card.md:16, 42, 46-48](../data_card.md)).
 - Class A vessels only, all types
-  ([configs/data_vessel.yaml, `keep_mobile_types`](/home/user/maritime-trajectory-prediction/configs/data_vessel.yaml)).
+  ([configs/data_vessel.yaml, `keep_mobile_types`](../../configs/data_vessel.yaml)).
 - Vessel-only split (`split.mode: "vessel"`, ADR 0026)
-  ([configs/data_vessel.yaml, `split`](/home/user/maritime-trajectory-prediction/configs/data_vessel.yaml)).
+  ([configs/data_vessel.yaml, `split`](../../configs/data_vessel.yaml)).
 - Input arrays are heading-frame metres, not absolute lat/lon
-  ([docs/data_card.md section 4, step 4](/home/user/maritime-trajectory-prediction/docs/data_card.md)).
+  ([docs/data_card.md section 4, step 4](../data_card.md)).
 
 Departures we will be forced to make. Effects on error are my reasoning, not measured.
 
@@ -378,8 +378,8 @@ Departures we will be forced to make. Effects on error are my reasoning, not mea
 | D6 | Filters: SOG >= 30 kn removed, 2 h voyage gap, voyages >= 4 h, implied speed > 40 kn, moored removed ([S.IV-A](https://arxiv.org/html/2109.03958v4)) | `sog_max_valid_kn 50`, `implied_speed_max_kn 40`, `voyage_gap_min 10`, `min_voyage_min 60`, median SOG < 1 kn dropped | `configs/data_vessel.yaml` | Shorter voyages and more windows; the stationary filter is stricter than the paper's moored filter. SOG range 0 to 50 kn means our SOG head needs more bins or clipping at 30 kn (decision needed; see D10). |
 | D7 | Time split, vessels may overlap ([S.IV-A](https://arxiv.org/html/2109.03958v4)) | Vessel-only split | ADR 0026 | A held-out vessel is harder than a held-out day. Expect higher test error than the paper's numbers, even before the model change. |
 | D8 | Best-of-16 per step in code; best-of-16 per trajectory in the text | Must choose one rule and report it | Evaluation honesty | Per-step minimum is an oracle and lower than any single chosen sample. Report mean-of-samples and the best-of-16 per trajectory, both labelled. See `docs/research/SUMMARY.md` item 6. |
-| D9 | About 57.4 M parameters (derived, section 2) | At most about 1 M parameters per model | [docs/environment.md:68](/home/user/maritime-trajectory-prediction/docs/environment.md) | Roughly 57 times smaller. Our model will be far smaller than the paper's, so expect higher error than Table I; the size of the gap is not known. |
-| D10 | Absolute lat/lon bins, 1 kn SOG, 5 deg COG ([S.III-A, S.IV-A](https://arxiv.org/html/2109.03958v4)) | Heading-frame metres, SOG/10, sin and cos of COG relative to the anchor ([docs/data_card.md section 4](/home/user/maritime-trajectory-prediction/docs/data_card.md)) | Our representation | The four-hot grid is fixed in absolute lat/lon. Heading-frame inputs can still be used, but the output must be binned in absolute lat/lon (or the grid must be rotated per window). This needs an ADR. |
+| D9 | About 57.4 M parameters (derived, section 2) | At most about 1 M parameters per model | [docs/environment.md:68](../environment.md) | Roughly 57 times smaller. Our model will be far smaller than the paper's, so expect higher error than Table I; the size of the gap is not known. |
+| D10 | Absolute lat/lon bins, 1 kn SOG, 5 deg COG ([S.III-A, S.IV-A](https://arxiv.org/html/2109.03958v4)) | Heading-frame metres, SOG/10, sin and cos of COG relative to the anchor ([docs/data_card.md section 4](../data_card.md)) | Our representation | The four-hot grid is fixed in absolute lat/lon. Heading-frame inputs can still be used, but the output must be binned in absolute lat/lon (or the grid must be rotated per window). This needs an ADR. |
 | D11 | Midpoint feedback, bin 0.01 deg | Same | Paper method ([S.III-A](https://arxiv.org/html/2109.03958v4)) | Quantisation: the paper quotes "around 0.15 nmi" (0.28 km) for a 0.01 deg bin, which is a quarter of the bin width (derived; the paper also says the error is "half of the resolution", which would be 0.3 nmi, 0.56 km). Relative to 10 to 30 min errors this is a material floor. |
 | D12 | Coarse multi-resolution loss, N/3 bins, beta ([S.III-C, Alg. 3](https://arxiv.org/html/2109.03958v4)) | Code's blur on probabilities, weight 1.0 ([models.py:338-372](https://raw.githubusercontent.com/CIA-Oceanix/TrAISformer/main/models.py)) | Choice | Two different things. Choose one and record it in an ADR. Effect not known. |
 | D13 | No top-k, no vicinity, temperature not stated | Code defaults: top-k 10, vicinity 20 bins each side, temperature 1.0 ([config:65-67](https://raw.githubusercontent.com/CIA-Oceanix/TrAISformer/main/config_trAISformer.py)) | Code default | At 1-minute steps the vicinity (about 22 km of latitude) rarely binds for ship speeds (derived). Top-k may matter for diversity. Test both or drop. |

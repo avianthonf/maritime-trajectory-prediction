@@ -45,9 +45,9 @@ This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the 
 
 **Short horizons are not well covered.** The research summary finds few sources that report 10 to 30 minute errors in metres (`docs/research/SUMMARY.md`, section 1, item 5). EnvShip, on DMA data, reports 10 minute ADE values for constant velocity, dead reckoning and a temporal convolutional network (TCN) ([arXiv 2606.15240](https://arxiv.org/abs/2606.15240)). A physics-informed neural network paper reports average displacement error reductions of up to 32% across models and datasets, and its abstract gives no forecast horizon ([arXiv 2506.12029](https://arxiv.org/abs/2506.12029)).
 
-**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons our TrAISformer baseline (Section 7.1) uses the mean of its 16 samples as the headline, and reports best-of-16 only as a labelled oracle. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
+**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons we report no best-of-N scores as headline metrics. The TrAISformer headline is the mean of its 16 samples, a point forecast (Sections 5.3 and 7.1). Oracle best-of-N numbers appear only in ADR 0039, as a diagnostic. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
 
-**Grid heads are coarse here.** TrAISformer's cells are about 1.1 km in latitude. That is larger than the 10 to 30 minute errors, so we use a Gaussian or mixture regression head on a constant-velocity residual (`docs/research/SUMMARY.md`, section 1, item 7; `docs/decisions/0007-coordinate-frame-and-features.md`).
+**Grid heads are coarse here.** TrAISformer's cells are about 1.1 km in latitude. That is larger than the 10 to 30 minute errors, so the main models use a Gaussian or mixture regression head on a constant-velocity residual (`docs/research/SUMMARY.md`, section 1, item 7; `docs/decisions/0007-coordinate-frame-and-features.md`). The token model (Section 5.3) is a separate test.
 
 **Recurrent encoder-decoders.** Recurrent encoder-decoders are a standard choice for AIS prediction ([Capobianco et al., arXiv 2101.02486](https://arxiv.org/abs/2101.02486)). EnvShip reports that a non-autoregressive Transformer did not beat LSTM and TCN at 60 minutes (`docs/decisions/0010-deep-models.md`).
 
@@ -94,6 +94,7 @@ The duplicate rate here (41.3 %) differs from the 27.3 % that ADR 0004 measured 
 
 ## 4.4 Resampling and windows
 
+- Each day is processed on its own, so a voyage that crosses midnight UTC is cut into two voyages (`docs/decisions/0043-no-voyage-stitching-across-days.md`). Joining 1 and 2 March gives about 2 % more windows.
 - Each voyage is resampled to a 1-minute grid. Positions are interpolated linearly in a local frame. COG is interpolated through sine and cosine (`docs/decisions/0005-resampling-interval.md`).
 - A window has 30 minutes of history and 30 future minutes. Anchors are taken every 5 minutes. A window is dropped when its median history SOG is below 1 kn (`docs/decisions/0006-windowing-and-history.md`).
 - Each window is centred on its anchor and rotated so that +x follows the anchor's course over ground (`docs/decisions/0007-coordinate-frame-and-features.md`).
@@ -318,7 +319,7 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | TrAISformer (seed 0) | 89.5% (-0.5 pp) | 89.9% (-0.1 pp) | 89.9% (-0.1 pp) |
 <!-- END TABLE:traisformer_coverage -->
 
-TrAISformer (seed 0) is the one model here that predicts tokens, not a Gaussian or a mixture. Its mean error is below CV at all three horizons, by 17, 70 and 155 m. The interval excludes zero only at +30 minutes, and the median is above CV's at every horizon. Its mean is above GRU+MDN's by 17, 61 and 128 m. Its 90% conformal coverage is within 0.5 points of nominal. These are single-run numbers, so the seed spread is not known. Section 9.5 discusses the ranking. The paper's TrAISformer numbers are for 1 to 3 hours, with a different grid, history and split, so they are not comparable (ADR 0039, Results).
+TrAISformer (seed 0) is the one model here that predicts tokens, not a Gaussian or a mixture. Its mean error is below CV at all three horizons, by 17, 70 and 155 m. The interval excludes zero only at +30 minutes, and the median is above CV's at every horizon. Its mean is above GRU+MDN's by 17, 61 and 128 m. Its 90% conformal coverage is within 0.5 points of nominal. These are single-run numbers, so the seed spread is not known. The first invocation completed 17 epochs, and the run was resumed from that checkpoint. The selected checkpoint is the last epoch (29 of 30) of a cosine schedule, with the learning rate near zero, and a longer schedule was not tested. Section 9.5 discusses the ranking. The paper's TrAISformer numbers are for 1 to 3 hours, with a different grid, history and split, so they are not comparable (ADR 0039, Results).
 
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
@@ -624,7 +625,35 @@ The table gives the seed mean of the mean error for each arm (`reports/results/a
 
 ## 8.3 Transfer
 
-The transfer experiment (pretraining on cargo and tanker vessels, then fine-tuning on 10% of the passenger and HSC data) was run on the earlier window-level build. It was not run on the vessel-only split, so this report makes no transfer claim. The old transfer results are in `reports/results/superseded/transfer/` and were produced by the earlier build. They are not used here. Re-running it on the vessel-only split is left as future work.
+The transfer experiment pretrains a Transformer on cargo and tanker training windows, then fine-tunes it on 10% of the passenger and HSC training windows. A model trained from scratch on the same 10% is the control (ADR 0016). It is rerun on the vessel-only build `773ce47f2150` at the reduced scale of ADR 0025, with three seeds per arm, trained locally on CPU (ADR 0040). Before evaluation, the pipeline asserts that no vessel has source or target training windows and target test windows; the assertion passed with 0 shared vessels. The primary calibration uses the 11 passenger and HSC calibration vessels; the test set is 24 vessels. A sensitivity run calibrates on all 237 calibration vessels (`reports/results/transfer_v_fullcalib/`). The primary numbers are in `reports/results/transfer_v/`.
+
+Errors are in metres on the test subset. Transfer arms show mean ± sd over seeds 0, 1, 2; baselines are single runs.
+
+| Arm | +10 mean | +10 median | +20 mean | +20 median | +30 mean | +30 median |
+|---|---|---|---|---|---|---|
+| Stay still | 3,418 | 3,894 | 6,605 | 7,053 | 9,555 | 10,106 |
+| CV | 661 | 200 | 1,831 | 853 | 3,264 | 1,929 |
+| CTRV | 835 | 309 | 2,366 | 1,270 | 3,928 | 2,430 |
+| Transfer, from scratch | 594 ± 16 | 278 ± 5 | 1,452 ± 29 | 828 ± 50 | 2,576 ± 30 | 1,645 ± 63 |
+| Transfer, fine-tuned | 589 ± 8 | 294 ± 7 | 1,460 ± 36 | 854 ± 46 | 2,570 ± 72 | 1,675 ± 119 |
+| Transfer, pretrain only | 649 ± 2 | 228 ± 1 | 1,775 ± 1 | 842 ± 5 | 3,174 ± 1 | 1,852 ± 3 |
+
+90% conformal coverage on the same subset (target 90%):
+
+| Arm | +10 | +20 | +30 |
+|---|---|---|---|
+| Stay still | 98.3 | 98.3 | 98.4 |
+| CV | 90.5 | 94.5 | 91.1 |
+| CTRV | 87.1 | 87.5 | 87.4 |
+| Transfer, from scratch | 88.0 ± 1.8 | 90.0 ± 1.6 | 89.0 ± 3.2 |
+| Transfer, fine-tuned | 87.4 ± 0.3 | 88.9 ± 0.7 | 87.2 ± 1.6 |
+| Transfer, pretrain only | 92.3 ± 1.1 | 94.1 ± 0.6 | 90.8 ± 0.3 |
+
+- Fine-tuning does not beat training from scratch. At +30 min the two means differ by 6 m, less than the seed spread (72 m and 30 m), and the same holds at every horizon.
+- The pretrained model without fine-tuning has the lowest median error at +10 min (228 m, against 278 to 294 m for the other learned arms). Its mean error is higher than both other transfer arms at every horizon.
+- Every learned arm has a lower mean error than CV at every horizon. At +10 min, CV's median (200 m) is below every learned arm's median.
+- The coverage check fails in both runs (`sanity.json`, check 3: 5-point tolerance, largest deviation over both levels and all horizons). With the primary calibration, stay still over-covers the 90% level (98.3%), CV, CTRV, the pretrain arm and some fine-tune and scratch seeds are 5 to 11 points off, and stay still under-covers the 50% level at +30 min by 14.4 points. For the 90% level, the nominal lies inside the 95% vessel-bootstrap CI for 22 of 27 transfer rows, so most misses are within sampling noise for 24 test vessels. Recalibrating on all 237 vessels makes it worse: the transfer arms cover 78 to 88% at 90%, and the nominal lies inside the CI for 6 of 27 transfer rows. Radii fitted on other ship groups do not transfer to passenger and HSC. No coverage claim is made for this subset. The superseded build fails the same check (maximum 26.9 points). The tolerance was not changed.
+- The result supports no transfer benefit at this scale beyond the three-seed spread. It is one region, one month, 24 test vessels.
 
 ## 8.4 Summary
 
@@ -672,7 +701,7 @@ The per-segment coverage gap is the larger issue under the future-track label. M
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
 
 # 10. Limitations
 
@@ -772,7 +801,7 @@ The module titles below follow the brief. The course syllabus text is not in the
 | Module 2 | Adam | AdamW, learning rate 1e-3 (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 2 | Initialisation | Xavier; orthogonal recurrent weights for the GRU (`docs/decisions/0010-deep-models.md`) | Run |
 | Module 3 | Transformers | Non-autoregressive Transformer with horizon queries (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
-| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Not re-run on the vessel-only split (Section 8.3) |
+| Module 3 | Transfer learning | Pretrain on cargo and tanker; fine-tune on 10 % of passenger and HSC (`docs/decisions/0016-transfer-learning-experiment.md`) | Re-run on the vessel-only build (Section 8.3) |
 | Module 4 | RNNs | GRU and LSTM encoders (`docs/decisions/0010-deep-models.md`) | Run; results in Section 7 |
 | Module 4 | Seq2seq | GRU and LSTM encoder-decoder with a 30-step decoder | Run; results in Section 7 |
 | Module 4 | LSTM and GRU comparison | Both trained to convergence at seeds 0 to 2 | Run; results in Sections 7.1 and 7.6 |
