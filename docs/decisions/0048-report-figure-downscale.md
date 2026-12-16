@@ -21,14 +21,21 @@ change):
   objects, about 380 KB, and the rest of the text and fonts about 0.2 MB.
 - Chromium passes JPEG data through unchanged (`DCTDecode`).
 
-Figures stay legible at 100 % zoom (96 dpi) at a width of 1,000 px or more; the page body is
-17 cm, which is about 640 CSS px on screen.
+Legibility at 100 % zoom (96 dpi) was checked by rendering report pages 8 (training curves),
+13 (error against horizon), 15 (coverage against nominal) and 25 (harbour case) and reading them:
+axis labels, tick labels and legends are readable. The skill-against-CV figure on page 14 was
+not readable at first; its fix is in the Consequences section. The 1,000 px cap is the largest
+setting tested that keeps the PDF under the limit with these figures; the figures are saved at
+150 dpi, so 1,000 px is about 6.7 in of print width. The page body is 17 cm, about 643 CSS px
+at 96 dpi.
 
 ## Options considered
 
-1. **Downscale and palette-reduce the PNG figures, keep the CLI print.** Simple. Does not work:
+1. **Downscale and palette-reduce the PNG figures, keep the CLI print.** Simple. ImageMagick
+   `-resize` and `-colors` (<https://imagemagick.org/>). Does not work:
    Chromium writes the figures as RGB, so the PDF stays above 1.9 MB.
-2. **Downscale the figures to JPEG, keep the tagged CLI print.** Tested at 800 px and quality 70:
+2. **Downscale the figures to JPEG, keep the tagged CLI print.** ImageMagick `-resize` and
+   `-quality` (<https://imagemagick.org/>). Tested at 800 px and quality 70:
    1,510,719 bytes. The tag tree and the text overhead leave too little room for the images.
 3. **JPEG figures, and print with the DevTools `Page.printToPDF` call with
    `generateTaggedPDF: false`.** Tested: 922,904 bytes at 800 px and quality 70, and 942,300 bytes
@@ -68,5 +75,7 @@ Node, which the slide build already needs through `npx`).
 - The size depends on the figures and on the Chromium build. The script checks the limit on every
   run. If a figure grows, or the limit is still exceeded, lower `REPORT_FIG_MAX_PX` or
   `REPORT_FIG_JPEG_QUALITY` and record the new values here.
-- The `skill_vs_cv.png` figure has small tick labels at 100 % zoom in both the old and new
-  builds. The fix belongs in `scripts/make_figures.py`, not here.
+- `skill_vs_cv.png` had tick labels about 5 px tall at 100 % zoom: the figure was 9.6 in wide and
+  printed at about 0.45 of its pixel width. It is now 7.0 in wide with 9 pt text (commit
+  8684299, `src/aistraj/viz/skill.py`), regenerated with the same inputs as `make_figures.py`.
+  The rebuilt report page 14 is checked at 96 dpi in the report commit.
