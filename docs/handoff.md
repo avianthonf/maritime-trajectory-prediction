@@ -52,7 +52,7 @@ training on Modal.
 
 ## State (update as PRs merge)
 
-Current state (16 Dec 2026): every audit item in the table below is done except the later-month test (VES-4), which is in progress. The Modal ledger is at $20.45 of the $25 cap (`docs/modal_costs.md`).
+Current state (16 Dec 2026): every audit item in the table below is done, and every Linear issue under VES-2 is closed. The Modal ledger is at $20.45 of the $25 cap (`docs/modal_costs.md`).
 
 | Item | State | Where |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ Current state (16 Dec 2026): every audit item in the table below is done except 
 | Reuse and literature | Done: crepes and filterpy cross-checks, phase-2 note | #45, #47 |
 | TrAISformer adaptation, one seed, ADR 0039 (`reports/results/traisformer/`) | Done: mean below CV at every horizon, median above CV at every horizon | #71 |
 | Transfer rerun on the vessel-only split, three seeds, ADR 0040 (`reports/results/transfer_v/`) | Done: no benefit over scratch at +30 min (2,570 against 2,576 m); coverage sanity check fails | #65 |
-| Later-month test (VES-4) | In progress | |
+| Later-month test (VES-4): March-trained models on June 2024, March calibration, unseen-vessel subset (ADR 0041, `reports/results/shift/`) | Done: no June-minus-March change CI excludes zero; ensemble 90 % coverage within 1 point of nominal | #78 |
 | Report, PDF, slides, README and RESULTS with the new numbers | Done | #52, #53, #54 |
 
 ## Order of work
