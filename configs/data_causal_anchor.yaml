@@ -1,4 +1,4 @@
-# Causal-anchor variant of the vessel-only build (ADR 0046): same as data_vessel.yaml except
+# Causal-anchor variant of the vessel-only build (ADR 0045): same as data_vessel.yaml except
 # resample.causal_anchor. Read by aistraj.config.load_data_config. Its hash is the cache key.
 # Data pipeline configuration, read by aistraj.config.load_data_config.
 # Every value here is mirrored by a default in aistraj/config.py. config_hash() covers all

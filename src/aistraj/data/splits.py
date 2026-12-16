@@ -13,7 +13,7 @@ In both modes a vessel never contributes to two splits.
 
 "Vessel" here means an MMSI. One physical ship can carry two MMSIs, and the hash cannot see that.
 March 2024 has two such pairs, IMO 9265756 (calib and test) and IMO 9376024 (train and test), with
-371 test windows between them (`docs/eda/03-split-integrity-leakage.md`, ADR 0046). The build does
+371 test windows between them (`docs/eda/03-split-integrity-leakage.md`, ADR 0045). The build does
 not group by IMO. `check_no_leakage` takes an optional IMO array and warns about such pairs.
 """
 
@@ -177,7 +177,7 @@ def check_no_leakage(split_labels, mmsi, imo=None) -> None:
 
     Only "train", "val_es", "calib" and "test" are checked; "none" is ignored. If ``imo`` (one
     value per window) is given, a physical ship whose IMO spans two splits under different MMSIs
-    gets a ``UserWarning``. The MMSI check cannot see such pairs (ADR 0046).
+    gets a ``UserWarning``. The MMSI check cannot see such pairs (ADR 0045).
     """
     labels = np.asarray(split_labels).reshape(-1)
     vessels = np.asarray(mmsi).reshape(-1)

@@ -1,4 +1,4 @@
-"""Route novelty on the full test set and headline results on its subsets (ADR 0046).
+"""Route novelty on the full test set and headline results on its subsets (ADR 0045).
 
 For every test window, is there a training window on the same route (anchor within 1 km and
 30-minute track within 300 m RMS)? The flags go to a scratch file under ``runs/`` (per-window
@@ -6,7 +6,7 @@ files are not committed). The summaries go to ``reports/results/route_novelty``:
 
 * ``subset_summary.csv``: mean and median error per model and horizon with vessel-cluster 95%
   intervals, for four subsets: all test windows, route-duplicated, not route-duplicated, and all
-  windows with the two IMO-twin test MMSIs dropped (ADR 0046).
+  windows with the two IMO-twin test MMSIs dropped (ADR 0045).
 * ``mean_diff_vs_cv.csv``: mean error minus CV's, paired per window, with vessel-cluster CIs.
 * ``route_share.csv``: windows and vessels that are route-duplicated.
 * ``meta.json``: inputs, thresholds, git commit and whether the tree was dirty.
@@ -43,7 +43,7 @@ MODELS = (
     "ensemble",
 )
 HORIZONS = (10, 20, 30)
-# The two physical vessels that carry two MMSIs each, one in test (ADR 0046).
+# The two physical vessels that carry two MMSIs each, one in test (ADR 0045).
 IMO_TWIN_TEST_MMSIS = (314843000, 255805937)
 _KEYS = ("mmsi", "lat0", "lon0", "hist_lat", "hist_lon")
 

@@ -1,4 +1,4 @@
-"""Route novelty: flag test windows whose route is already covered by training windows (ADR 0046).
+"""Route novelty: flag test windows whose route is already covered by training windows (ADR 0045).
 
 A test window is ``route_duplicated`` when some training window has its anchor within
 ``radius_m`` metres and its 30-minute track within ``track_rms_m`` RMS of this window's track.

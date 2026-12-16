@@ -7,7 +7,7 @@ fix. Positions are interpolated linearly in a local equirectangular frame centre
 voyage's mean position. SOG and COG are interpolated over their valid values; a voyage with no
 valid values gets them derived from consecutive positions. Static columns are carried forward.
 
-With ``causal_anchor`` (ADR 0046) the frame also gets ``CAUSAL_COLUMNS``: at each grid time, the
+With ``causal_anchor`` (ADR 0045) the frame also gets ``CAUSAL_COLUMNS``: at each grid time, the
 position of the last fix at or before it, dead-reckoned to that time with its SOG and COG (held
 when they are missing), and the last valid SOG and COG at or before it. The interpolated
 columns are kept as the targets. Interpolation at a grid time uses the next raw fix, which a

@@ -150,7 +150,7 @@ def _voyage_windows(
     lat = seg["lat"].to_numpy(np.float64)
     lon = seg["lon"].to_numpy(np.float64)
     if causal:
-        # History and anchor: fixes at or before each time (ADR 0046). Targets stay interpolated.
+        # History and anchor: fixes at or before each time (ADR 0045). Targets stay interpolated.
         pos_lat = seg["lat_c"].to_numpy(np.float64)
         pos_lon = seg["lon_c"].to_numpy(np.float64)
         sog = seg["sog_c"].to_numpy(np.float64)

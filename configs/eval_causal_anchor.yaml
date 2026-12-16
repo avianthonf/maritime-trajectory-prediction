@@ -1,4 +1,4 @@
-# Causal-anchor rescoring (ADR 0046): the checkpoints and baselines of eval_vessel_v5, on the causal
+# Causal-anchor rescoring (ADR 0045): the checkpoints and baselines of eval_vessel_v5, on the causal
 # build 7d76105076dd (history and anchor from fixes at or before t0). The models were trained on
 # non-causal anchors and are NOT retrained, so this measures the input change only. Calibration is
 # fitted on the causal calib split. Read by scripts/evaluate.py.

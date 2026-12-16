@@ -1,4 +1,4 @@
-"""Tests for the causal anchor (ADR 0046): history and anchor never see a later fix."""
+"""Tests for the causal anchor (ADR 0045): history and anchor never see a later fix."""
 
 from __future__ import annotations
 

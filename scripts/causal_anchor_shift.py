@@ -1,4 +1,4 @@
-"""Shift in test errors when the anchor is causal, with the same checkpoints (ADR 0046).
+"""Shift in test errors when the anchor is causal, with the same checkpoints (ADR 0045).
 
 Both evaluations score the same vessels at the same anchor times, so windows are paired on
 (mmsi, t0). The non-causal evaluation is ``runs/eval_vessel_v5``; the causal one is
