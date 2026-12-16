@@ -74,10 +74,10 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0018 | [Per-day pipeline and output layout](0018-per-day-pipeline-and-output-layout.md) | Accepted |
 | 0019 | [GPU path](0019-gpu-path.md) | Accepted (narrowed by 0032) |
 | 0020 | [Select the best checkpoint on validation ADE](0020-select-metric-val-ade.md) | Accepted |
-| 0021 | [Robust mean loss for the residual models](0021-robust-mean-loss.md) | Accepted |
+| 0021 | [Robust mean loss for the residual models (Huber, ADE)](0021-robust-mean-loss.md) | Accepted |
 | 0022 | [Trainer device key](0022-trainer-device.md) | Accepted |
 | 0023 | [Demo app: calibration, model keys and inputs](0023-demo-app-choices.md) | Accepted |
-| 0024 | [Transformer training: standardisation, query start and learning rate](0024-transformer-training.md) | Accepted |
+| 0024 | [Transformer training: input standardisation, decoder query start and learning rate](0024-transformer-training.md) | Accepted |
 | 0025 | [Ablation study: configs, runner and evaluation](0025-ablation-study.md) | Accepted |
 | 0026 | [Vessel-only split mode](0026-vessel-only-split.md) | Accepted |
 | 0027 | [Per-window quality flags](0027-quality-flags.md) | Accepted |
@@ -93,12 +93,14 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0037 | [Unbounded ACI regions: keep the method, report the share, average over bounded regions](0037-aci-unbounded-regions.md) | Accepted |
 | 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |
 | 0039 | [TrAISformer adaptation: tokens, sampling and selection](0039-traisformer-adaptation.md) | Accepted |
-| 0040 | [Transfer experiment on the vessel-only split: local CPU, three seeds, vessel-overlap assertion](0040-transfer-on-vessel-only-split.md) | Accepted |
+| 0040 | [Transfer experiment rerun on the vessel-only split, locally on CPU with three seeds](0040-transfer-on-vessel-only-split.md) | Accepted |
 | 0041 | [Distribution-shift test: March-trained models on June 2024](0041-distribution-shift-june.md) | Accepted |
+| 0043 | [No voyage stitching across day boundaries](0043-no-voyage-stitching-across-days.md) | Accepted |
 | 0044 | [Generated result tables in the report, slides and RESULTS](0044-generated-report-tables.md) | Accepted |
-| 0043 | [No voyage stitching across day boundaries: keep the per-day cut and quantify it](0043-no-voyage-stitching-across-days.md) | Accepted |
 | 0045 | [Split-integrity sensitivity: report three sensitivities, do not rebuild now](0045-split-integrity-sensitivity.md) | Accepted |
 | 0046 | [Past-only manoeuvre label for the breakdowns and conditional coverage](0046-past-only-manoeuvre-label.md) | Accepted |
 | 0047 | [Raw-fix gap flag as a post-hoc sensitivity; disclose the skew of val_es](0047-gap-flag-and-val-es-skew.md) | Accepted |
 | 0048 | [Report PDF under 1 MB: JPEG figures and an untagged Chromium print](0048-report-figure-downscale.md) | Accepted |
 | 0049 | [GitHub Actions CI restored](0049-github-actions-ci-restored.md) | Accepted |
+
+Number 0042 is unused. No ADR file was ever committed under that number (`git log --all -- 'docs/decisions/0042*'` is empty), and numbers are never reused.
