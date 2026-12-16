@@ -45,9 +45,9 @@ This section summarises `docs/research/SUMMARY.md`. The numbers quoted from the 
 
 **Short horizons are not well covered.** The research summary finds few sources that report 10 to 30 minute errors in metres (`docs/research/SUMMARY.md`, section 1, item 5). EnvShip, on DMA data, reports 10 minute ADE values for constant velocity, dead reckoning and a temporal convolutional network (TCN) ([arXiv 2606.15240](https://arxiv.org/abs/2606.15240)). A physics-informed neural network paper reports average displacement error reductions of up to 32% across models and datasets, and its abstract gives no forecast horizon ([arXiv 2506.12029](https://arxiv.org/abs/2506.12029)).
 
-**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons we report single-sample scores only. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
+**TrAISformer and best-of-N headlines.** TrAISformer uses a discretised grid head on DMA data from 2019 ([arXiv 2109.03958](https://arxiv.org/html/2109.03958v4)). Its headline numbers are the best of 16 samples. A 2026 study finds that a best-of-16 oracle lowers its error by 2.1 to 3.2 times, and that a noise-perturbed constant-velocity predictor gets about three fifths of that gain. The same study finds that sharing vessels between training and test lowers the one-hour error by 23 to 30 % ([arXiv 2609.25827](https://arxiv.org/abs/2609.25827)) (`docs/research/SUMMARY.md`, section 1, item 6). For these reasons we report no best-of-N scores as headline metrics. The TrAISformer headline is the mean of its 16 samples, a point forecast (Sections 5.3 and 7.1). Oracle best-of-N numbers appear only in ADR 0039, as a diagnostic. The energy score in Section 6.1 is a separate probabilistic score, and it is not a best-of-N result.
 
-**Grid heads are coarse here.** TrAISformer's cells are about 1.1 km in latitude. That is larger than the 10 to 30 minute errors, so we use a Gaussian or mixture regression head on a constant-velocity residual (`docs/research/SUMMARY.md`, section 1, item 7; `docs/decisions/0007-coordinate-frame-and-features.md`).
+**Grid heads are coarse here.** TrAISformer's cells are about 1.1 km in latitude. That is larger than the 10 to 30 minute errors, so the main models use a Gaussian or mixture regression head on a constant-velocity residual (`docs/research/SUMMARY.md`, section 1, item 7; `docs/decisions/0007-coordinate-frame-and-features.md`). The token model (Section 5.3) is a separate test.
 
 **Recurrent encoder-decoders.** Recurrent encoder-decoders are a standard choice for AIS prediction ([Capobianco et al., arXiv 2101.02486](https://arxiv.org/abs/2101.02486)). EnvShip reports that a non-autoregressive Transformer did not beat LSTM and TCN at 60 minutes (`docs/decisions/0010-deep-models.md`).
 
@@ -142,9 +142,10 @@ Given a window's history, predict the position offset at each minute of the 30-m
 - **Transformer.** An encoder with 3 layers, d_model 64 and 4 heads, with sinusoidal positions. The decoder has 30 learned horizon queries that cross-attend to the encoder, so it is non-autoregressive. Attention maps are saved (`docs/decisions/0010-deep-models.md`).
 - **TCN.** A causal dilated temporal convolutional network with 96 channels and the shared direct multi-horizon head. It has about 0.3 M parameters (`configs/models/tcn.yaml`; `docs/decisions/0028-tcn-and-mixture-head.md`).
 - **GRU+MDN.** The GRU encoder-decoder with a three-component bivariate Gaussian mixture head (`configs/models/gru_mdn.yaml`; `docs/decisions/0028-tcn-and-mixture-head.md`).
+- **TrAISformer (one seed).** A causal transformer over four-hot tokens, one token per attribute: x and y in metres in the heading frame (100 m bins), speed (1 kn bins) and course (5 degree bins). It predicts a distribution over tokens and is sampled 16 times per window. Its point forecast is the mean of the 16 samples. Its 3.52 M parameters are above the CPU cap, so it was trained on a GPU (`docs/decisions/0039-traisformer-adaptation.md`; `docs/research/07-traisformer.md`).
 - **Ensemble.** The mean of the three GRU+MDN seeds (0, 1 and 2). Its uncertainty is the moment-matched Gaussian of the three members (`src/aistraj/eval/run.py`). The ensemble was chosen because GRU+MDN had the lowest validation ADE, and not on test (`configs/eval_vessel_v5.yaml`).
 
-Parameter counts, from the seed-0 checkpoints: GRU 0.37 M, LSTM 0.49 M, Transformer 0.20 M, TCN 0.29 M and GRU+MDN 0.38 M. Both recurrent models must stay under about 0.5 M parameters (`docs/decisions/0010-deep-models.md`).
+Parameter counts, from the seed-0 checkpoints: GRU 0.37 M, LSTM 0.49 M, Transformer 0.20 M, TCN 0.29 M, GRU+MDN 0.38 M and TrAISformer 3.52 M. Both recurrent models must stay under about 0.5 M parameters (`docs/decisions/0010-deep-models.md`).
 
 **Residual over CV.** The deep models predict a residual over the CV position. The mean is the CV position plus a scaled network output (`docs/decisions/0021-robust-mean-loss.md`).
 
@@ -302,11 +303,43 @@ The main test uses 157,924 windows from 417 test vessels. The conformal regions 
 | Ensemble (3 GRU+MDN) | 1,648 [1,505, 1,800] | 707 [649, 787] | 89.8% | 28.72 |
 <!-- END TABLE:main_30 -->
 
+<!-- BEGIN TABLE:traisformer_report -->
+| Model | Mean +10 min m [95% CI] | Mean +20 min m | Mean +30 min m | Median +10 min m [95% CI] | Median +20 min m | Median +30 min m |
+|---|---|---|---|---|---|---|
+| CV | 347 [292, 410] | 1,048 [897, 1,221] | 1,963 [1,705, 2,248] | 96 [90, 104] | 335 [307, 371] | 739 [669, 838] |
+| GRU+MDN (seed 0) | 312 [271, 360] | 918 [817, 1,029] | 1,680 [1,533, 1,847] | 107 [99, 116] | 344 [318, 377] | 712 [652, 790] |
+| TrAISformer (seed 0) | 330 [290, 381] | 978 [881, 1,091] | 1,807 [1,660, 1,979] | 131 [123, 142] | 450 [420, 491] | 946 [876, 1,037] |
+<!-- END TABLE:traisformer_report -->
+
+<!-- BEGIN TABLE:traisformer_coverage -->
+| Model | Coverage +10 min (gap) | Coverage +20 min (gap) | Coverage +30 min (gap) |
+|---|---|---|---|
+| CV | 90.0% (-0.0 pp) | 89.4% (-0.6 pp) | 89.7% (-0.3 pp) |
+| GRU+MDN (seed 0) | 89.6% (-0.4 pp) | 89.8% (-0.2 pp) | 89.5% (-0.5 pp) |
+| TrAISformer (seed 0) | 89.5% (-0.5 pp) | 89.9% (-0.1 pp) | 89.9% (-0.1 pp) |
+<!-- END TABLE:traisformer_coverage -->
+
+TrAISformer (seed 0) is the one model here that predicts tokens, not a Gaussian or a mixture. Its mean error is below CV at all three horizons, by 17, 70 and 155 m. The interval excludes zero only at +30 minutes, and the median is above CV's at every horizon. Its mean is above GRU+MDN's by 17, 61 and 128 m. Its 90% conformal coverage is within 0.5 points of nominal. These are single-run numbers, so the seed spread is not known. The first invocation completed 17 epochs, and the run was resumed from that checkpoint. The selected checkpoint is the last epoch (29 of 30) of a cosine schedule, with the learning rate near zero, and a longer schedule was not tested. Section 9.5 discusses the ranking. The paper's TrAISformer numbers are for 1 to 3 hours, with a different grid, history and split, so they are not comparable (ADR 0039, Results).
+
 ![Mean displacement error at +10, +20 and +30 minutes for all ten models, with 95% bootstrap bands. Made by `scripts/make_figures.py` (`reports/figures/README.md`).](figures/error_vs_horizon.png)
 
 The deep models have lower means than CV. Their medians are close to CV's, and at +10 and +20 minutes they are slightly higher. At +10 minutes the interval for the median difference excludes zero, and at +20 minutes it includes zero (Section 9.1). At +10 minutes CV has a median of 96 m, and the deep models are at 102 to 109 m. At +20 minutes CV is at 335 m, and the deep models at 342 to 350 m. At +30 minutes CV is at 739 m, and the deep models at 707 to 733 m. Section 9.1 discusses this. These medians are for the ensemble's mean forecast. The geometric-median point forecast of ADR 0036 has a lower median than CV at each horizon (Section 9.2).
 
 The ensemble is 40.3 m (12%) below CV on the mean at +10 minutes, 147 m (14%) below at +20 and 314 m (16%) below at +30.
+
+### TrAISformer oracles and the paper gap
+
+The best-of-16 rows are oracles. They use the ground truth to pick a sample, so they are lower bounds for a forecast and are not comparable with any mean. The mean table above is the forecast. Source: `reports/results/traisformer/bestofn.csv`.
+
+| TrAISformer (seed 0) | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| Oracle best-of-16, per step: mean / median m | 155 / 43 | 448 / 133 | 808 / 277 |
+| Oracle best-of-16, whole trajectory: mean / median m | 242 / 102 | 493 / 173 | 933 / 356 |
+| Conformal 50% coverage (nominal 50%) | 49.2% | 49.1% | 49.3% |
+
+The raw 50% regions from the samples are too wide (raw 50% coverage 59 to 62%), and conformal calibration corrects this.
+
+The paper's TrAISformer numbers are not a comparison point for these. The paper reports 1 h, 2 h and 3 h errors on a 2019 DMA region with a 10-minute grid, a 3-hour history, a 250 by 270 cell grid of 0.01 degree and a model of about 57 million parameters, and its headline is a best-of-16 oracle (`docs/research/07-traisformer.md`, Table I). Our model has 3.5 million parameters, a 1-minute grid, a 30-minute history and horizon, 100 m token bins in a heading frame, a vessel-only split and a 2024 build. Our longest horizon, 30 minutes, is half the paper's shortest (1 h), and the paper's Table I horizon convention is unverified, so we do not set our oracle beside the paper's numbers. We did not run the paper's grid. The oracle errors are Euclidean distances in the heading frame, not haversine; on the mean forecast this reads 0.25 to 0.26% higher (ADR 0039).
 
 ## 7.2 Paired differences from CV
 
@@ -657,6 +690,8 @@ At +10 minutes the single deep models differ by about 11 m, from 307 m (TCN) to 
 
 The validation selection and the test ranking differ. The TCN has the highest validation ADE at seed 0 (562.9 m, Section 5.8). It is the best single model on test at all horizons. The ensemble was chosen from the GRU+MDN on validation before any test result was used, and we keep that choice. The report does not select a model on test.
 
+TrAISformer, the token model of ADR 0039, is 17 to 128 m above GRU+MDN on the mean. The seed SDs of the other models are 0.5 to 11 m (Section 7.6). TrAISformer has one seed, so its own seed spread is unknown, and we do not claim a ranking for the token model.
+
 ## 9.6 Calibration and shift
 
 Split conformal regions hold on the test set for the deep models (89.5 to 90.8%). The 50% regions are within 1.5 points of nominal for the deep models. The conformal guarantee is marginal. It assumes that calibration and test windows are exchangeable. The splits are by vessel, and no vessel is in both the calibration and test splits. This removes vessel-level leakage, but it does not make the test set representative of other months.
@@ -704,6 +739,7 @@ The following items are not in the listed results files, and are left as placeho
 - The source of the 547 m validation ADE for GRU+MDN in `configs/eval_vessel_v5.yaml`, against 548.0 m in the run record (Section 5.8).
 - The transfer experiment on the vessel-only split (Section 8.3).
 - A script that writes the tables of Sections 7 and 8 from the CSVs (Section 12).
+- A second and third TrAISformer seed. The result is one run, and the run was resumed from epoch 17 (ADR 0039, Results).
 
 One further item is a documented limitation rather than a placeholder. Manoeuvre-conditional coverage: no region that uses only the past brings manoeuvring windows to 90% at +30 minutes (75.2% under the production region), and the top past-turn bin is 1.1 to 1.6 points short under the optional M1 method (Section 7.3, ADR 0038).
 

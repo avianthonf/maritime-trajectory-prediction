@@ -267,6 +267,26 @@ The spread between seeds is small next to the gap to CV. Source: `reports/result
 
 ---
 
+## TrAISformer, one seed
+
+Mean error in metres with 95% vessel-cluster bootstrap CI (1000 resamples). Single seed, mean of 16 samples.
+
+<!-- BEGIN TABLE:slides_traisformer -->
+| Model | +10 min | +20 min | +30 min |
+|---|---|---|---|
+| CV | 346.5 [292.4, 410.3] | 1,047.8 [896.8, 1,220.5] | 1,962.6 [1,704.8, 2,248.4] |
+| GRU+MDN (seed 0) | 312.4 [270.5, 360.2] | 917.7 [817.3, 1,029.4] | 1,679.8 [1,532.9, 1,846.7] |
+| TrAISformer (seed 0) | 329.9 [289.7, 380.6] | 978.3 [880.7, 1,091.4] | 1,807.4 [1,659.8, 1,978.8] |
+<!-- END TABLE:slides_traisformer -->
+
+- One seed. Its mean is below CV by 17 to 155 m, and above GRU+MDN by 17 to 128 m.
+- The first invocation completed 17 epochs, and the run was resumed from that checkpoint. The best checkpoint is the last epoch (29 of 30) of the schedule, so a longer run was not tested (ADR 0039).
+- The paper's numbers are for 1 to 3 hours, with another grid and split, so they are not comparable (ADR 0039).
+
+Source: `reports/results/traisformer/bootstrap.csv`.
+
+---
+
 ## Interactive views
 
 - Case panels on a map: [`reports/maps/cases.html`](reports/maps/cases.html)

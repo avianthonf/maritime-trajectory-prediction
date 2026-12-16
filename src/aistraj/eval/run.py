@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import time
+import warnings
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -143,8 +144,14 @@ def resolve_config(cfg: Mapping[str, Any]) -> dict[str, Any]:
         elif kind == "ensemble":
             if len(entry.get("run_dirs") or []) < 2:
                 raise ValueError(f"{name}: ensemble entries need at least two run_dirs")
+        elif kind == "predictions":
+            if not entry.get("path"):
+                raise ValueError(
+                    f"{name}: predictions entries need path (a predictions.npz, or a run "
+                    "directory with predictions_<split>.npz files)"
+                )
         else:
-            raise ValueError(f"{name}: kind must be 'baseline', 'run' or 'ensemble'")
+            raise ValueError(f"{name}: kind must be 'baseline', 'run', 'ensemble' or 'predictions'")
         if int(entry.get("mc_samples", 0)) < 0:
             raise ValueError(f"{name}: mc_samples must be 0 or positive")
     if out["mondrian_by"] not in (None, *MONDRIAN_BY):
@@ -608,6 +615,186 @@ def combine_ensemble(preds: list[Prediction]) -> Prediction:
     return Prediction(mu=mu, cov=cov)
 
 
+# ---------------------------------------------------------------------------
+# Precomputed predictions (kind "predictions")
+# ---------------------------------------------------------------------------
+# Some models are too slow to run on 158k windows on this CPU: the TrAISformer samples 16
+# trajectories per window. Their predictions are made once on a GPU (scripts/modal_predict.py),
+# saved to predictions.npz, and read here. A split is matched by the SHA-1 of its targets, so a
+# file made from one split cannot be scored on another.
+
+PREDICTION_SPLIT_SUFFIX = "_y_sha1"
+BESTOFN_VARIANTS = ("best_step", "best_traj")  # oracle best-of-N errors, see bestofn_rows
+# One file per split, as scripts/modal_predict.py writes them. Benchmark files (_limitN) do not
+# match, so they are never read as predictions of the full split.
+PREDICTIONS_SPLIT_FILE_RE = re.compile(r"predictions_(calib|test)\.npz")
+_STORE_CACHE: dict[tuple[str, tuple[tuple[str, int, int], ...]], dict[str, np.ndarray]] = {}
+
+
+def y_sha1(Y) -> str:
+    """SHA-1 of the targets as float32. ``scripts/modal_predict.py`` stores this per split."""
+    return hashlib.sha1(np.ascontiguousarray(Y, dtype=np.float32).tobytes()).hexdigest()
+
+
+def prediction_files(path: Path) -> list[Path]:
+    """The files behind a predictions entry.
+
+    ``path`` is either one predictions.npz that holds every split, or a run directory that holds
+    ``predictions_<split>.npz`` per split. The directory's split files are read in name order.
+    """
+    if not path.is_dir():
+        return [path]
+    files = sorted(p for p in path.iterdir() if PREDICTIONS_SPLIT_FILE_RE.fullmatch(p.name))
+    if not files:
+        raise FileNotFoundError(f"no predictions_<split>.npz files in {path}")
+    return files
+
+
+def _load_store(path: Path) -> dict[str, np.ndarray]:
+    """Every array of a predictions entry, read once per set of files (keyed by path and stats).
+
+    Split files from one run carry the same ``config_hash``. Files that disagree are refused,
+    because their splits would then come from different models.
+    """
+    files = prediction_files(path)
+    stats = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    key = (str(path), stats)
+    if key not in _STORE_CACHE:
+        _STORE_CACHE.clear()  # one set of files at a time keeps the memory bounded
+        store: dict[str, np.ndarray] = {}
+        for f in files:
+            with np.load(f, allow_pickle=False) as npz:
+                for k in npz.files:
+                    if k == "config_hash" and str(store.get(k, npz[k])) != str(npz[k]):
+                        raise ValueError(f"{path}: split files come from different models")
+                    store[k] = npz[k]
+        _STORE_CACHE[key] = store
+    return _STORE_CACHE[key]
+
+
+def _matching_split(store: Mapping[str, np.ndarray], split: Mapping[str, np.ndarray]) -> str:
+    """The stored split whose targets hash to the same value as ``split["Y"]``."""
+    digest = y_sha1(split["Y"])
+    names = sorted(
+        k[: -len(PREDICTION_SPLIT_SUFFIX)] for k in store if k.endswith(PREDICTION_SPLIT_SUFFIX)
+    )
+    for name in names:
+        if str(store[f"{name}{PREDICTION_SPLIT_SUFFIX}"]) == digest:
+            n = int(store[f"{name}_n"])
+            if n != len(split["Y"]):
+                raise ValueError(
+                    f"predictions for split {name!r} hold {n} windows, not {len(split['Y'])}"
+                )
+            return name
+    raise ValueError(
+        f"precomputed predictions do not match this split (stored splits: {names}). They only "
+        "work on the full, unmodified split they were made from: no ship_groups restriction, no "
+        "max_test_windows subsample, and the same data_dir. Regenerate them with "
+        "scripts/modal_predict.py for this split, or evaluate on the full split."
+    )
+
+
+def _check_predictions_config(entry: Mapping[str, Any], store: Mapping[str, np.ndarray]) -> None:
+    """Refuse predictions whose ``config_hash`` is not the one the entry names.
+
+    The entry may name the model with ``config_hash`` (the hash itself) or ``run`` (a run
+    directory, whose summary.json holds its hash). The stored hash is the checkpoint's
+    (scripts/modal_predict.py). With neither key the predictions are used and a warning says
+    the hash was not checked.
+    """
+    expected: dict[str, str] = {}
+    if entry.get("config_hash"):
+        expected["config_hash"] = str(entry["config_hash"])
+    if entry.get("run"):
+        summary_path = _resolve(entry["run"]) / "summary.json"
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        expected["run"] = str(summary["config_hash"])
+    if not expected:
+        warnings.warn(
+            f"{entry['name']}: no run or config_hash given, so the predictions' config hash "
+            "is not checked",
+            stacklevel=3,
+        )
+        return
+    stored = str(store["config_hash"]) if "config_hash" in store else None
+    for source, value in expected.items():
+        if stored is None:
+            raise ValueError(
+                f"{entry['name']}: the predictions files hold no config_hash, so {source} "
+                "cannot be checked; regenerate them with scripts/modal_predict.py"
+            )
+        if stored != value:
+            raise ValueError(
+                f"{entry['name']}: the predictions were made from config {stored}, "
+                f"not {source} {value}"
+            )
+
+
+def _predict_precomputed(
+    entry: Mapping[str, Any], split: Mapping[str, np.ndarray]
+) -> tuple[Prediction, float]:
+    store = _load_store(_resolve(entry["path"]))
+    _check_predictions_config(entry, store)
+    name = _matching_split(store, split)
+    mu = np.asarray(store[f"{name}_mu"], dtype=np.float64)
+    if mu.shape[0] != len(split["Y"]):
+        raise ValueError(
+            f"{entry['name']}: stored mu has {mu.shape[0]} windows, the split has {len(split['Y'])}"
+        )
+    cov = np.asarray(store[f"{name}_cov"], dtype=np.float64) if f"{name}_cov" in store else None
+    ms = float(store.get(f"ms_per_window_{name}", np.nan))
+    return Prediction(mu=mu, cov=cov), ms
+
+
+def bestofn_rows(
+    name: str, entry: Mapping[str, Any], test: Mapping[str, np.ndarray]
+) -> list[dict[str, Any]]:
+    """Best-of-N oracle errors of a predictions entry on the test split, in metres.
+
+    ``best_step`` is the smallest of the N samples' errors at each step. ``best_traj`` is the
+    error of the sample whose whole trajectory is closest to the target. Both use the true
+    target to pick the sample, so they bound what a perfect selector could reach. They are not
+    forecasts and must not be read as one. The horizon column follows ``HORIZON_STEPS``. Returns
+    no rows when the file has no best-of-N arrays.
+    """
+    store = _load_store(_resolve(entry["path"]))
+    _check_predictions_config(entry, store)
+    split = _matching_split(store, test)
+    keys = {v: f"{split}_{v}_err" for v in BESTOFN_VARIANTS}
+    if not all(k in store for k in keys.values()):
+        return []
+    rows: list[dict[str, Any]] = []
+    for variant, key in keys.items():
+        err = np.asarray(store[key], dtype=np.float64)
+        for horizon, step in HORIZON_STEPS.items():
+            x = err[:, step]
+            rows.append(
+                {
+                    "model": name,
+                    "variant": variant,
+                    "horizon_min": horizon,
+                    "mean_m": float(x.mean()),
+                    "median_m": float(np.median(x)),
+                    "n": int(x.size),
+                }
+            )
+    return rows
+
+
+def inference_device(entry: Mapping[str, Any]) -> str:
+    """Where the entry's ``inference_ms_per_sample`` was measured: "gpu" or "cpu".
+
+    Precomputed predictions were sampled on a Modal GPU (scripts/modal_predict.py). Baselines
+    run in NumPy on the CPU. Run and ensemble entries use the device torch sees here, as
+    ``device="auto"`` does, so they are "gpu" only when CUDA is visible.
+    """
+    if entry["kind"] == "predictions":
+        return "gpu"
+    if entry["kind"] == "baseline":
+        return "cpu"
+    return "gpu" if torch.cuda.is_available() else "cpu"
+
+
 def predict_model(
     entry: Mapping[str, Any],
     split: Mapping[str, np.ndarray],
@@ -627,6 +814,8 @@ def predict_model(
         t0 = time.perf_counter()
         pred = _predict_baseline(entry, split, kalman)
         return pred, 1000.0 * (time.perf_counter() - t0) / max(n, 1)
+    if entry["kind"] == "predictions":
+        return _predict_precomputed(entry, split)
     if entry["kind"] == "ensemble":
         results = [
             _predict_run(d, split, int(entry.get("mc_samples", 0)), batch_size)
@@ -1104,6 +1293,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
     group_coverage: list[dict[str, Any]] = []
     mondrian_groups: list[dict[str, Any]] = []
     per_window: dict[str, np.ndarray] = {}
+    best_of: list[dict[str, Any]] = []
     breakdown_kinds = [*BREAKDOWNS, *(["density_bin"] if cfg["density_breakdown"] else [])]
     breakdowns: dict[str, list[pd.DataFrame]] = {by: [] for by in breakdown_kinds}
     for entry in cfg["models"]:
@@ -1126,6 +1316,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                 calib=calibrator,
                 inference_ms=ms_per_window,
                 energy_samples=energy if pred_test.cov is not None else None,
+                inference_device=inference_device(entry),
             )
         )
         if cfg["flag_variants"]:
@@ -1144,6 +1335,7 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                     calib=calibrator,
                     inference_ms=ms_per_window,
                     energy_samples=energy if cov_u is not None else None,
+                    inference_device=inference_device(entry),
                 )
             )
         coverage += coverage_rows(name, pred_test, test, calibrator, levels)
@@ -1202,6 +1394,8 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
                 )
         err = displacement_errors(pred_test.mu, test)
         per_window[name] = err[:, list(STEPS)]
+        if entry["kind"] == "predictions":
+            best_of += bestofn_rows(name, entry, test)
         for by in breakdown_kinds:
             frame = breakdown(err, test, by)
             frame.insert(0, "model", name)
@@ -1236,6 +1430,13 @@ def evaluate(cfg: Mapping[str, Any], *, allow_dirty: bool = False) -> dict[str, 
             out_dir / f"breakdown_{BREAKDOWN_FILE_STEM.get(by, by)}.csv", index=False
         )
     np.savez_compressed(out_dir / "per_window_errors.npz", mmsi=test["mmsi"], **per_window)
+    bestofn_path = out_dir / "bestofn.csv"
+    if best_of:
+        pd.DataFrame(best_of).to_csv(bestofn_path, index=False)
+    else:
+        # Written only for predictions that carry best-of-N arrays. A file left by an earlier
+        # run would describe models this run did not evaluate, so it is removed.
+        bestofn_path.unlink(missing_ok=True)
 
     t_boot = time.perf_counter()
     boot = bootstrap_rows(

@@ -27,10 +27,11 @@ the point forecast, the ablations) are not, so a rerun drops them.
 
 ## Decision
 
-Option 3. The generator lives in `scripts/make_report_tables.py`. It renders ten tables: the
-three main tables of report section 7.1, the paired differences of 7.2, the seed table of 7.6,
-three slide tables, and two RESULTS tables. The rendered format is the format of the hand-typed
-tables, so a block regenerated from unchanged CSVs is byte-identical to the text it replaced.
+Option 3. The generator lives in `scripts/make_report_tables.py`. It renders every table listed in
+`RENDERERS` in that script. Those cover the main tables of report section 7.1, the paired
+differences of 7.2, the seed table of 7.6, the slide tables and the RESULTS tables. The rendered
+format is the format of the hand-typed tables, so a block regenerated from unchanged CSVs is
+byte-identical to the text it replaced.
 
 Seed statistics come from `aistraj.eval.seeds.seed_summary`. It groups `<arm>_s<seed>` models
 with the parser the ablations use (`group_arms`) and skips names without a seed, so `stay_still`

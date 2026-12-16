@@ -92,6 +92,7 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0036 | [Geometric-median point forecast for the mixture ensemble](0036-geometric-median-point-forecast.md) | Accepted |
 | 0037 | [Unbounded ACI regions: keep the method, report the share, average over bounded regions](0037-aci-unbounded-regions.md) | Accepted |
 | 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |
+| 0039 | [TrAISformer adaptation: tokens, sampling and selection](0039-traisformer-adaptation.md) | Accepted |
 | 0040 | [Transfer experiment on the vessel-only split: local CPU, three seeds, vessel-overlap assertion](0040-transfer-on-vessel-only-split.md) | Accepted |
 | 0044 | [Generated result tables in the report, slides and RESULTS](0044-generated-report-tables.md) | Accepted |
 | 0043 | [No voyage stitching across day boundaries: keep the per-day cut and quantify it](0043-no-voyage-stitching-across-days.md) | Accepted |
