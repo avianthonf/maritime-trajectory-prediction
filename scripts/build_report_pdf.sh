@@ -65,18 +65,21 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 const [, , chrome, url, out, prof] = process.argv;
 const port = 9300 + Math.floor(Math.random() * 500);
+let spawnError = null;
 const proc = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
   `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
+proc.on('error', (err) => { spawnError = err; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let page;
 try {
-  for (let i = 0; i < 200 && !page; i++) {
+  for (let i = 0; i < 200 && !page && !spawnError; i++) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       page = list.find((t) => t.type === 'page');
     } catch { /* not up yet */ }
     if (!page) await sleep(100);
   }
+  if (spawnError) throw new Error(`cannot start Chromium at ${chrome}: ${spawnError.message}`);
   if (!page) throw new Error('Chromium did not open a DevTools page');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
