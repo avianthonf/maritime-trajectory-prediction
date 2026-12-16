@@ -700,13 +700,62 @@ The per-segment coverage gap is the larger issue under the future-track label. M
 
 ## 9.7 Scope and next steps
 
-The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. Next steps, in order of value: a test on a later month, which `docs/decisions/0026-vessel-only-split.md` says needs its own evaluation; a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+The study covers one region, one month and Class A vessels only (Section 10.1). The main models were trained to convergence on Modal T4 GPUs, with early stopping and seeds 0, 1 and 2. The ablations used 300,000 training windows and 20 epochs. The later-month test is in Section 9.8. Next steps, in order of value: a richer past-only signal for the coming manoeuvre (Section 7.3, ADR 0038); the transfer experiment on the vessel-only split (Section 8.3); a full-scale ablation; and the CPU and GPU agreement check (`docs/decisions/0022-trainer-device.md`).
+
+## 9.8 Distribution shift (June 2024)
+
+The March-trained models were evaluated on June 2024 (1 to 28 June, same box and filters, build `7de62ee2b936`; ADR 0041). Calibration stays on the March calibration split, so the threshold does not absorb the shift. The June test set is every June window (1,207,862 windows, 2,698 vessels). Of those vessels, 1,786 (627,624 windows) are unseen by the March train split. The unseen-vessel run is reported beside the all-vessel run, because the 912 vessels that June shares with March train could give good numbers by leakage. Each vessel-level CI resamples vessels (ADR 0013). The change CIs treat the March and June samples as independent, which ignores the 912 shared vessels; they are approximate.
+
+Mean error in metres, with 95% vessel-bootstrap CIs (`reports/results/shift/shift_compare.csv`):
+
+| Model | Horizon (min) | March | June, all | June, unseen | Change, all | Change, unseen |
+|---|---:|---:|---:|---:|---:|---:|
+| CV | 10 | 346.5 [292.4, 410.3] | 394.2 [362.6, 429.7] | 327.7 [301.5, 359.0] | +47.7 [-23.2, +112.6] | -18.8 [-87.2, +45.8] |
+| CV | 20 | 1047.8 [896.8, 1220.5] | 1175.5 [1084.4, 1278.2] | 986.4 [915.2, 1072.9] | +127.7 [-60.8, +310.7] | -61.4 [-248.1, +115.6] |
+| CV | 30 | 1962.6 [1704.8, 2248.3] | 2159.1 [2009.8, 2326.2] | 1842.0 [1723.2, 1981.9] | +196.6 [-127.3, +508.9] | -120.5 [-432.7, +166.6] |
+| Ensemble | 10 | 306.2 [266.0, 351.8] | 297.3 [280.9, 314.3] | 280.9 [264.3, 300.2] | -9.0 [-55.8, +35.7] | -25.4 [-75.1, +21.4] |
+| Ensemble | 20 | 900.3 [805.4, 1008.8] | 833.7 [797.3, 871.5] | 831.0 [790.5, 876.5] | -66.6 [-180.2, +36.6] | -69.4 [-180.8, +38.3] |
+| Ensemble | 30 | 1648.5 [1504.6, 1800.5] | 1510.2 [1452.6, 1567.4] | 1539.7 [1473.8, 1611.6] | -138.3 [-309.9, +12.5] | -108.7 [-272.1, +52.1] |
+
+Median error in metres, same CIs:
+
+| Model | Horizon (min) | March | June, all | June, unseen | Change, all | Change, unseen |
+|---|---:|---:|---:|---:|---:|---:|
+| CV | 10 | 96.0 [89.6, 103.9] | 103.4 [98.5, 109.6] | 98.5 [94.5, 103.1] | +7.5 [-1.7, +15.7] | +2.6 [-6.2, +10.5] |
+| CV | 20 | 335.0 [306.6, 371.4] | 367.5 [344.0, 397.5] | 337.2 [320.8, 357.3] | +32.5 [-9.7, +72.4] | +2.2 [-37.4, +36.9] |
+| CV | 30 | 738.7 [668.8, 838.0] | 803.0 [747.6, 869.8] | 725.2 [685.7, 771.0] | +64.3 [-46.1, +162.1] | -13.5 [-117.8, +69.9] |
+| Ensemble | 10 | 104.7 [97.7, 113.5] | 106.9 [103.4, 110.8] | 105.3 [101.3, 109.8] | +2.2 [-6.9, +10.4] | +0.6 [-9.1, +9.2] |
+| Ensemble | 20 | 342.1 [316.2, 377.0] | 328.6 [317.6, 341.7] | 337.0 [323.0, 353.1] | -13.4 [-49.8, +16.0] | -5.1 [-43.5, +25.9] |
+| Ensemble | 30 | 707.4 [649.1, 787.5] | 657.3 [628.3, 686.1] | 685.6 [655.6, 721.1] | -50.1 [-135.5, +16.4] | -21.8 [-105.4, +48.4] |
+
+Conformal coverage (static split regions, March calibration), 50% and 90% levels:
+
+| Model | Horizon (min) | March 50 / 90 | June, all 50 / 90 | June, unseen 50 / 90 |
+|---|---:|---:|---:|---:|
+| CV | 10 | 0.502 / 0.900 | 0.481 / 0.878 | 0.494 / 0.906 |
+| CV | 20 | 0.503 / 0.894 | 0.481 / 0.872 | 0.501 / 0.904 |
+| CV | 30 | 0.500 / 0.897 | 0.483 / 0.877 | 0.504 / 0.908 |
+| Ensemble | 10 | 0.499 / 0.897 | 0.497 / 0.897 | 0.498 / 0.899 |
+| Ensemble | 20 | 0.493 / 0.901 | 0.496 / 0.905 | 0.499 / 0.905 |
+| Ensemble | 30 | 0.488 / 0.898 | 0.501 / 0.906 | 0.499 / 0.905 |
+
+Reading the table:
+
+- **The error change is not significant.** For the ensemble, the mean changes are negative at every horizon (-9, -67 and -138 m, all CIs crossing zero), and the median is 2 m higher at 10 min and 13 to 50 m lower at 20 and 30 min. For CV, the June mean and median are higher on all vessels, and those CIs cross zero too. On the unseen vessels, no change is distinguishable from zero for either model.
+- **Coverage at 90% drops for CV only.** CV's static 90% coverage falls by 2.0 to 2.3 points on all June vessels (0.872 to 0.878, against 0.894 to 0.900 in March). The ensemble stays within 1 point of nominal at every horizon (0.897 to 0.906). The unseen subset shows the opposite: CV is at 0.904 to 0.908 and the ensemble at 0.899 to 0.905. So the CV drop sits in the 912 vessels that March train also holds. The cause is not established here [INFERENCE].
+- **Delayed ACI keeps the nominal level, but its regions become unbounded.** The ACI 90% coverage is 0.900 for the CV, GRU+MDN and ensemble rows, on both subsets. The share of windows with an unbounded region rises sharply under shift. For GRU+MDN and the ensemble on all June vessels, it is 0.11 at 10 min, 0.53 at 20 min and 0.66 at 30 min. In March it was at most 0.009 at every horizon. On the unseen vessels it is 0.001 at 10 min, 0.15 at 20 min and 0.41 to 0.42 at 30 min. Median ACI area is therefore infinite in those rows, and mean area stays finite over the bounded windows. ADR 0037 covers this case. Under shift it occurs far more often, so the unbounded share has to be read next to any ACI area.
+- **Coverage at 50% is slightly low for CV and close to nominal for the ensemble.** CV's 50% coverage is 0.481 to 0.483 on all June vessels, against 0.500 to 0.503 in March.
+
+Sanity check 3 (conformal coverage within 5 points of nominal) fails for the all-vessel June run. The failure is the `stay_still` baseline, at 10.1 points. That is the shift itself. The `stay_still` error distribution changes sharply between months, while the calibration stays on March. The ensemble and the GRU+MDN, which the report relies on, are within 1 point. The check passes on the unseen-vessel run. The run's `sanity.json` records the failure, and the failing check is not hidden.
+
+Sources: `reports/results/shift/summary.csv`, `coverage.csv`, `shift_compare.csv`, `meta.json` and `sanity.json`; the unseen-vessel run is in `reports/results/shift/unseen/`.
+
 
 # 10. Limitations
 
 ## 10.1 Data
 
-- **One month, one season.** The data cover March 2024 only. The split does not use dates, so the test windows come from the same month as the training windows. Seasonal and weather effects are not sampled (`docs/data_card.md`, section 7).
+- **One month, one season.** The training, validation and calibration data cover March 2024. The split does not use dates, so the main test windows come from the same month as the training windows. The June 2024 test (Section 9.8) is the one later month, and it is a single extra month. Seasonal and weather effects are not sampled (`docs/data_card.md`, section 7).
 - **Class A only.** Class B, leisure craft and small vessels are absent. The traffic mix is commercial-heavy.
 - **Region.** The box cuts traffic at its edges. Waters east of 13.0 E are outside the data. The effect of Baltic GPS jamming on this box is not checked.
 - **Split sizes.** The test set has 417 vessels and 157,924 windows, and the calibration set has 237 vessels and 108,553 windows. Only 4 vessels are HSC (Section 4.6).

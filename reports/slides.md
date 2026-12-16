@@ -314,9 +314,18 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 ---
 
+## Distribution shift: March models on June 2024
+
+- Same models, March calibration, every June window (1.21 M windows, 2,698 vessels). 1,786 vessels are unseen by March train; the unseen-vessel run is shown too.
+- **Ensemble mean error** (m, 10 / 20 / 30 min): March 306 / 900 / 1,649; June 297 / 834 / 1,510. Changes are not significant (vessel-bootstrap CIs cross zero).
+- **CV coverage at 90%** drops from 0.90 to 0.87 to 0.88 on all June vessels. The ensemble stays at 0.90 to 0.91. On the unseen vessels both stay near 0.90.
+- **Delayed ACI** holds 0.90 coverage, but its 90% region is unbounded for 53 to 66% of windows at 20 and 30 min under shift (against under 1% in March).
+
+---
+
 ## Limitations
 
-- **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.
+- **Same month.** The test vessels are unseen, but all four weeks are in every split. The June 2024 shift test (the slide above) covers a later month.
 - **One region, one month, Class A only.** Results may not hold for other waters, seasons or vessel classes.
 - **Median gap.** A past-only turn gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
 - **Gap windows.** 5.5 % of test windows span a raw-fix silence above 2 minutes that the resampler interpolated. They carry 23 % of the +30 min mean gain, and the quality flags do not catch them (ADR 0047).
@@ -328,5 +337,5 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 ## Cost and next steps
 
 - Converged training ran on Modal T4 GPUs: **$16.63** in total, from the $30 free credit, under the $25 project cap (`docs/modal_costs.md`).
-- Next: a later-month test, the licence check, and a longer training run if the budget allows.
+- Next: the licence check, and a longer training run if the budget allows.
 - Syllabus: Modules 2 to 4 are covered; see `README.md`, "Syllabus mapping".
