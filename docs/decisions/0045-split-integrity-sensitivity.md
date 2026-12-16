@@ -45,6 +45,8 @@ Keep build `773ce47f2150` and its reported numbers. Measure each leak with
 `scripts/split_sensitivity.py`, commit the resulting CSVs and disclose the sensitivities in the
 report. Do not rebuild the dataset or re-run the deep models in this change.
 
+`scripts/causal_anchor_shift.py` writes `reports/results/causal_anchor/` (`shift_summary.csv`, `ranking.csv`, `meta.json`) for the causal-anchor rescoring in the addendum.
+
 ## Why
 
 - **The ranking is unlikely to change on the measured quantities, but this is an inference.**
