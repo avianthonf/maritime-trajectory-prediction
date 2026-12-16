@@ -62,12 +62,9 @@ CSS
 # off, which keeps the PDF about 0.4 MB smaller (see the header comment).
 cat > "$TMP/print.mjs" <<'JS'
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-const [, , chrome, url, out] = process.argv;
+import { writeFileSync } from 'node:fs';
+const [, , chrome, url, out, prof] = process.argv;
 const port = 9300 + Math.floor(Math.random() * 500);
-const prof = mkdtempSync(join(tmpdir(), 'cdp-'));
 const proc = spawn(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
   `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,7 +126,10 @@ sed -i -E 's#(figures/[^)]+)\.png\)#\1.jpg)#g' "$TMP/reports/report.md"
 # Run from the staged reports/ so the relative figure paths resolve.
 (cd "$TMP/reports" && pandoc report.md -s --embed-resources --css="$TMP/report.css" --metadata lang=en -o "$TMP/report.html")
 
-timeout 180 node "$TMP/print.mjs" "$CHROME" "file://$TMP/report.html" "$TMP/report.pdf"
+# The Chrome profile lives in $TMP, so the trap removes it with the rest of the temp files.
+mkdir "$TMP/chrome-profile"
+timeout 180 node "$TMP/print.mjs" "$CHROME" "file://$TMP/report.html" "$TMP/report.pdf" "$TMP/chrome-profile" \
+    || { echo "PDF printing failed (Chromium: $CHROME)" >&2; exit 1; }
 
 [ -s "$TMP/report.pdf" ] || { echo "PDF was not written" >&2; exit 1; }
 BYTES="$(stat -c %s "$TMP/report.pdf")"
