@@ -23,7 +23,7 @@ and on open pull request branches on 16 Dec 2026 all conclude `success`.
 
 ## Decision
 
-- Lint and tests run in CI on every pull request and on pushes to `main`.
+- Lint and tests run in CI on every push (any branch) and on every pull request.
 - The author still runs `make lint` and `make test` locally before pushing.
 - ADR 0017 is superseded.
 

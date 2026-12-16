@@ -121,6 +121,6 @@ CI runs on GitHub Actions again (ADR 0049). Lint, format and tests run in CI on 
 | Report, PDF, slides, README, RESULTS, data card with the v5 numbers | writer | done | #52, #53, #54 |
 | TrAISformer adaptation, one seed (ADR 0039, `reports/results/traisformer/`) | modeler | done: mean below CV at every horizon, median above CV at every horizon | #71 |
 | Transfer rerun on the vessel-only split, three seeds (ADR 0040, `reports/results/transfer_v/`) | modeler | done: no benefit over scratch at +30 min (2,570 against 2,576 m); coverage sanity check fails | #65 |
-| Later-month test (VES-4) | evaluator | done: June 2024 test with March-trained models (ADR 0041, `reports/results/shift/`) | |
+| Later-month test (VES-4) | evaluator | done: no significant June-vs-March change (ADR 0041, `reports/results/shift/`) | #78 |
 
 GitHub Actions runs lint and tests on every pull request (ADR 0049). The author also runs them locally before every merge.
