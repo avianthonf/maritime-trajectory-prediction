@@ -14,7 +14,7 @@ committed to git). Its forecasts are a demonstration only.
 From the repository root, after `uv sync`. With no data yet, first write the sample test set:
 
 ```bash
-make quickstart   # about 10 s on CPU; writes data/processed/sample/test.npz and runs/quickstart
+make quickstart   # about 20 s on CPU; writes data/processed/sample/test.npz and runs/quickstart
 uv run streamlit run app/streamlit_app.py --server.headless true --server.port 8501
 ```
 
@@ -59,4 +59,4 @@ to draw the map and its base tiles. The forecasts and the error table work witho
 
 The quickstart test set `data/processed/sample/test.npz` and the quickstart run in
 `runs/quickstart/` are generated locally by `make quickstart` and are git-ignored. Nothing
-the app needs is committed; a fresh clone runs `make quickstart` once (about 10 s on CPU).
+the app needs is committed; a fresh clone runs `make quickstart` once (about 20 s on CPU).

@@ -105,7 +105,7 @@ Interactive views (open the HTML files in a browser; the 3D view loads plotly fr
 - [`reports/maps/trajectory_3d.html`](reports/maps/trajectory_3d.html): a 3D space-time view of four cases.
 - [`reports/maps/trips.html`](reports/maps/trips.html): an animated map of one busy test period.
 
-## Quickstart (CPU, about 10 seconds on the sample)
+## Quickstart (CPU, about 20 seconds on the sample)
 
 Requirements: `uv`, Python 3.11 or later. The project runs on CPU. No GPU and no network
 access to the AIS data are needed for this part.
