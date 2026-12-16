@@ -77,17 +77,16 @@ uv run pre-commit run --all-files         # all pre-commit hooks
 
 Run the tests and lint before every commit that touches code, and before every merge.
 
-## (f) Project layout (planned)
+## (f) Project layout
 
-- `src/aistraj/`: the package, with subpackages `data/`, `models/`, `eval/`, `viz/`.
+- `src/aistraj/`: the package, with subpackages `data/`, `models/`, `eval/`, `train/`, `viz/`, and top-level modules `__init__.py`, `config.py`, `geo.py`.
 - `scripts/`: entry points that call the package.
 - `configs/`: YAML experiment configs.
 - `tests/`: pytest tests. Slow tests are marked `slow`.
 - `data/raw`, `data/interim`, `data/processed`: git-ignored.
 - `data/sample/`: a tiny committed sample used by tests and CI.
-- `docs/`: `environment.md`, `research/`, `decisions/`, `data_card.md`, `gpu.md`,
-  `escalations.md`.
-- `reports/`: `report.md`, `RESULTS.md`, `results/*.csv`, `figures/`, `slides.md`.
+- `docs/`: `environment.md`, `handoff.md`, `modal_costs.md`, `research/`, `decisions/`, `eda/`, `data_card.md`, `gpu.md`, `escalations.md`.
+- `reports/`: `report.md`, `RESULTS.md`, `results/*.csv`, `figures/`, `maps/`, `slides.md`.
 - `app/`: the demo application.
 - `.claude/agents/`: the subagent definitions.
 
