@@ -339,8 +339,7 @@ The best-of-16 rows are oracles. They use the ground truth to pick a sample, so 
 
 The raw 50% regions from the samples are too wide (raw 50% coverage 59 to 62%), and conformal calibration corrects this.
 
-The paper's TrAISformer numbers are not a comparison point for these. The paper reports 1 h, 2 h and 3 h errors on a 2019 DMA region with a 10-minute grid, a 3-hour history, a 250 by 270 cell grid of 0.01 degree and a model of about 57 million parameters, and its headline is a best-of-16 oracle (`docs/research/07-traisformer.md`, Table I). Our model has 3.5 million parameters, a 1-minute grid, a 30-minute history and horizon, 100 m token bins in a heading frame, a vessel-only split and a 2024 build. Our longest horizon, 30 minutes, is half the paper's shortest (1 h), so the 30 minute oracle (808 m mean) cannot be compared with the paper's 1 h value (0.89 km). We do not know how much of the gap each difference causes, and we did not run the paper's grid to test that.
-
+The paper's TrAISformer numbers are not a comparison point for these. The paper reports 1 h, 2 h and 3 h errors on a 2019 DMA region with a 10-minute grid, a 3-hour history, a 250 by 270 cell grid of 0.01 degree and a model of about 57 million parameters, and its headline is a best-of-16 oracle (`docs/research/07-traisformer.md`, Table I). Our model has 3.5 million parameters, a 1-minute grid, a 30-minute history and horizon, 100 m token bins in a heading frame, a vessel-only split and a 2024 build. Our longest horizon, 30 minutes, is half the paper's shortest (1 h), and the paper's Table I horizon convention is unverified, so we do not set our oracle beside the paper's numbers. We did not run the paper's grid. The oracle errors are Euclidean distances in the heading frame, not haversine; on the mean forecast this reads 0.25 to 0.26% higher (ADR 0039).
 
 ## 7.2 Paired differences from CV
 
