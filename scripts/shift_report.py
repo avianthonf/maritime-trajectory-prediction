@@ -9,8 +9,8 @@ change from March to June (and to the unseen-vessel June subset) with its CI.
         --unseen runs/eval_shift_june_unseen --out reports/results/shift/shift_compare.csv
 
 The three runs are bootstrapped independently by vessel. March and June share 912 vessels, so
-the CI of a change treats the two samples as independent. That is conservative only in the
-sense that it ignores the shared vessels; the report says so.
+the CI of a change treats the two samples as independent. That ignores the shared vessels, and
+the report says so.
 """
 
 from __future__ import annotations
@@ -25,37 +25,25 @@ MODELS = ("cv", "kalman", "gru_mdn", "ensemble")
 HORIZONS = (10, 20, 30)
 N_BOOT = 1000
 SEED = 0
-
-
-def _draws(clusters: np.ndarray, n_boot: int, seed: int) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Vessel draws with replacement and each vessel's window indices."""
-    uniq, codes = np.unique(clusters, return_inverse=True)
-    codes = codes.reshape(-1)
-    order = np.argsort(codes, kind="stable")
-    bounds = np.concatenate([[0], np.cumsum(np.bincount(codes, minlength=len(uniq)))])
-    members = [order[bounds[c] : bounds[c + 1]] for c in range(len(uniq))]
-    rng = np.random.default_rng(seed)
-    return rng.integers(0, len(uniq), size=(n_boot, len(uniq))), members
+STATS = {"mean": np.mean, "median": np.median}
 
 
 def boot_stats(
     values: np.ndarray, clusters: np.ndarray, stat: str, n_boot: int = N_BOOT, seed: int = SEED
 ) -> np.ndarray:
-    """One bootstrap replicate of ``stat`` (mean or median) per vessel resample."""
-    draws, members = _draws(clusters, n_boot, seed)
+    """One bootstrap replicate of ``stat`` per resample of vessels (with replacement)."""
+    uniq, codes = np.unique(clusters, return_inverse=True)
+    codes = codes.reshape(-1)
+    order = np.argsort(codes, kind="stable")
+    bounds = np.concatenate([[0], np.cumsum(np.bincount(codes, minlength=len(uniq)))])
+    members = [order[bounds[c] : bounds[c + 1]] for c in range(len(uniq))]
+    draws = np.random.default_rng(seed).integers(0, len(uniq), size=(n_boot, len(uniq)))
+    fn = STATS[stat]
     out = np.empty(n_boot)
-    fn = np.mean if stat == "mean" else np.median
     for b in range(n_boot):
         idx = np.concatenate([members[c] for c in draws[b]])
         out[b] = fn(values[idx])
     return out
-
-
-def summarise(values: np.ndarray, clusters: np.ndarray, stat: str) -> tuple[float, float, float]:
-    boots = boot_stats(values, clusters, stat)
-    est = float(np.mean(values) if stat == "mean" else np.median(values))
-    lo, hi = np.quantile(boots, [0.025, 0.975])
-    return est, float(lo), float(hi)
 
 
 def load_run(run_dir: Path) -> dict[str, np.ndarray]:
@@ -78,31 +66,25 @@ def main(argv: list[str] | None = None) -> int:
     rows = []
     for model in MODELS:
         for h_idx, horizon in enumerate(HORIZONS):
-            per = {}
+            # One bootstrap per (run, stat): the CIs and the change CIs share these replicates.
+            per: dict[str, dict] = {}
             for name, d in runs.items():
                 err = d[model][:, h_idx]
                 clusters = d["mmsi"]
-                per[name] = {
-                    "mean": summarise(err, clusters, "mean"),
-                    "median": summarise(err, clusters, "median"),
-                    "n": len(err),
-                    "vessels": len(np.unique(clusters)),
-                }
-                # One bootstrap per stat, reused for the change CI below.
-                per[name]["boot_mean"] = boot_stats(err, clusters, "mean")
-                per[name]["boot_median"] = boot_stats(err, clusters, "median")
-            for name in runs:
-                for stat in ("mean", "median"):
-                    est, lo, hi = per[name][stat]
+                per[name] = {"n": len(err), "vessels": len(np.unique(clusters))}
+                for stat, fn in STATS.items():
+                    boots = boot_stats(err, clusters, stat)
+                    per[name][stat] = (float(fn(err)), boots)
+                    lo, hi = np.quantile(boots, [0.025, 0.975])
                     rows.append(
                         {
                             "model": model,
                             "horizon_min": horizon,
                             "sample": name,
                             "stat": stat,
-                            "estimate_m": est,
-                            "ci_lo_m": lo,
-                            "ci_hi_m": hi,
+                            "estimate_m": per[name][stat][0],
+                            "ci_lo_m": float(lo),
+                            "ci_hi_m": float(hi),
                             "n_windows": per[name]["n"],
                             "n_vessels": per[name]["vessels"],
                         }
@@ -111,11 +93,9 @@ def main(argv: list[str] | None = None) -> int:
                 "june_all_minus_march": ("june_all", "march"),
                 "june_unseen_minus_march": ("june_unseen", "march"),
             }.items():
-                for stat in ("mean", "median"):
-                    key = f"boot_{stat}"
+                for stat in STATS:
                     est = per[a][stat][0] - per[b][stat][0]
-                    diff = per[a][key] - per[b][key]
-                    lo, hi = np.quantile(diff, [0.025, 0.975])
+                    lo, hi = np.quantile(per[a][stat][1] - per[b][stat][1], [0.025, 0.975])
                     rows.append(
                         {
                             "model": model,
