@@ -196,6 +196,14 @@ def test_summarize_point_forecast_has_horizon_rows() -> None:
     assert row30["mean_along_abs_m"] == pytest.approx(10.0)
     assert row30["mean_err_m"] == pytest.approx(10.0, abs=0.5)
     assert row30["inference_ms_per_sample"] == pytest.approx(0.5)
+    assert set(df["inference_device"]) == {None}  # not given: no label, not a guess
+
+
+def test_summarize_labels_the_device_of_the_timing() -> None:
+    Y = _straight(n=5)
+    df = M.summarize("gpu_model", Y, None, _windows(Y), inference_ms=3.0, inference_device="gpu")
+    assert set(df["inference_device"]) == {"gpu"}
+    assert set(df["inference_ms_per_sample"]) == {3.0}
 
 
 def test_summarize_with_cov_reports_raw_coverage_and_nll() -> None:

@@ -1,0 +1,61 @@
+# VES-3: evaluation of the TrAISformer-style token model against the baselines and the GRU+MDN
+# ensemble. The same settings as eval_vessel_v5.yaml, with one change: the traisformer entry is
+# precomputed predictions, not a checkpoint, because autoregressive sampling (16 samples x 30
+# steps per window) is too slow on this CPU for 158k test windows.
+#
+# The predictions files are made on a Modal GPU, once, before this evaluation runs:
+#
+#   uv run modal run scripts/modal_predict.py --run-name v_traisformer_s0 \
+#       --data-subdir vessel_773ce47f2150 --splits calib,test --n-samples 16 --gpu T4 --timeout-min 110
+#
+# It writes runs/v_traisformer_s0/predictions_calib.npz and predictions_test.npz, which are
+# git-ignored. A split that times out is finished by running the same command again. Then:
+#
+#   uv run python scripts/evaluate.py --config configs/eval_traisformer.yaml
+#
+# A predictions entry is valid only on the full, unmodified calib and test splits. The check is
+# the SHA-1 of the targets, so an eval config that restricts ship groups or subsamples the test
+# split fails with an explanation rather than scoring the wrong windows.
+#
+# Outputs: the v5 set, plus bestofn.csv with the best-of-N oracle errors of the traisformer
+# (best_step and best_traj; these are oracles, not forecasts).
+
+data_dir: data/processed/773ce47f2150/main
+out_dir: runs/eval_traisformer
+kalman_params: runs/kalman_vessel/kalman.json
+kalman_max_windows: 20000
+kalman_seed: 0
+
+models:
+  - {name: stay_still, kind: baseline, baseline: stay_still}
+  - {name: cv, kind: baseline, baseline: cv}
+  - {name: ctrv, kind: baseline, baseline: ctrv}
+  - {name: kalman, kind: baseline, baseline: kalman}
+  - {name: gru_mdn, kind: run, run_dir: runs/v_gru_mdn_s0, mc_samples: 0}
+  # 3-seed ensemble of the model with the best mean validation ADE (GRU+MDN, 547 m); chosen on
+  # validation, never on test.
+  - name: ensemble
+    kind: ensemble
+    run_dirs: [runs/v_gru_mdn_s0, runs/v_gru_mdn_s1, runs/v_gru_mdn_s2]
+  # Precomputed by scripts/modal_predict.py (16 samples per window, mean point forecast).
+  - {name: traisformer, kind: predictions, path: runs/v_traisformer_s0, config_hash: f9826027ed02}
+
+levels: [0.5, 0.9]                       # fixed by summarize(); do not change
+coverage_curve_levels: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+bootstrap: {n_boot: 1000, seed: 0}
+reference_model: cv                      # the paired difference is taken against this model
+max_test_windows: null                   # null uses every test window
+energy_samples: 25                       # pairwise estimator is O(M^2): M=100 takes hours per model on
+                                         # 158k windows; M=25 is the same estimator for every model
+threads: 4
+
+coverage_by_group: true                  # coverage_by_group.csv, with the density_bin kind
+mondrian_by: ship_group                  # per-group thresholds
+mondrian_min_count: 200
+aci: true                                # adaptive variant, aci_gamma below
+aci_gamma: 0.005
+
+density_breakdown: true                  # breakdown_density.csv (ADR 0030)
+flag_variants: true                      # summary_unflagged.csv and flags.json (ADR 0027)
+robust_summary: true                     # summary_robust.csv
+skill_vs: cv                             # skill.csv, per segment, against this model
