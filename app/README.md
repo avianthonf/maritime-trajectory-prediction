@@ -20,6 +20,8 @@ uv run streamlit run app/streamlit_app.py --server.headless true --server.port 8
 
 Then open <http://localhost:8501/>. The page shows a warning that the data are demo data.
 
+The examples below need full-pipeline outputs. Without `AISTRAJ_DATA`, the app reads `data/processed/b8df54efb1b3/main/test.npz` if it exists, otherwise `data/processed/sample/test.npz` (written by `make quickstart`). Without `AISTRAJ_RUNS`, it reads `runs/quickstart` (written by `make quickstart`).
+
 With the processed main dataset (after the full pipeline in the README), the app uses its
 `test.npz` instead:
 
