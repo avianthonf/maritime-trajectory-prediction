@@ -1,0 +1,146 @@
+{
+  "checks": [
+    {
+      "id": 1,
+      "name": "baselines beat stay_still",
+      "status": "PASS",
+      "detail": "all 3 baselines beat stay_still at 10/20/30",
+      "numbers": {
+        "stay_still": {
+          "10": 2709.9615778711195,
+          "20": 5282.516563145461,
+          "30": 7730.804030881867
+        },
+        "cv": {
+          "10": 394.24021191749523,
+          "20": 1175.5399873352064,
+          "30": 2159.1339311465704
+        },
+        "ctrv": {
+          "10": 493.97690247770095,
+          "20": 1506.989756435544,
+          "30": 2696.524966776086
+        },
+        "kalman": {
+          "10": 418.71889787130897,
+          "20": 1212.9191666164868,
+          "30": 2205.7630343084443
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "error grows with horizon (10 < 20 < 30)",
+      "status": "PASS",
+      "detail": "holds for all 10 models",
+      "numbers": {
+        "ctrv": [
+          493.97690247770095,
+          1506.989756435544,
+          2696.524966776086
+        ],
+        "cv": [
+          394.24021191749523,
+          1175.5399873352064,
+          2159.1339311465704
+        ],
+        "ensemble": [
+          297.2906208330121,
+          833.7113260344222,
+          1510.1945388842246
+        ],
+        "gru": [
+          307.1047807525663,
+          854.322105551955,
+          1543.8231391817274
+        ],
+        "gru_mdn": [
+          305.29290490167716,
+          853.4814525961,
+          1542.089658271897
+        ],
+        "kalman": [
+          418.71889787130897,
+          1212.9191666164868,
+          2205.7630343084443
+        ],
+        "lstm": [
+          307.49387192342897,
+          856.9746869884331,
+          1545.4593813469194
+        ],
+        "stay_still": [
+          2709.9615778711195,
+          5282.516563145461,
+          7730.804030881867
+        ],
+        "tcn": [
+          313.4354706149786,
+          875.0382206728661,
+          1595.339923912022
+        ],
+        "transformer": [
+          312.0370935582672,
+          869.0217557082193,
+          1567.9865177505183
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "conformal coverage within 5 points of nominal",
+      "status": "FAIL",
+      "detail": "max deviation 10.14 points (stay_still); per model ctrv 2.56, ctrv_aci 0.02, ctrv_mondrian 1.96, cv 2.80, cv_aci 0.01, cv_mondrian 1.38, ensemble 0.63, ensemble_aci 0.02, ensemble_mondrian 0.93, gru 1.18, gru_aci 0.01, gru_mdn 0.96, gru_mdn_aci 0.02, gru_mdn_mondrian 0.69, gru_mondrian 0.49, kalman 2.87, kalman_aci 0.01, kalman_mondrian 1.42, lstm 1.21, lstm_aci 0.02, lstm_mondrian 0.99, stay_still 10.14, stay_still_aci 0.02, stay_still_mondrian 7.82, tcn 0.86, tcn_aci 0.02, tcn_mondrian 0.65, transformer 1.28, transformer_aci 0.01, transformer_mondrian 1.31",
+      "numbers": {
+        "ctrv": 2.560706438318283,
+        "ctrv_aci": 0.015647482907815702,
+        "ctrv_mondrian": 1.9627242184951599,
+        "cv": 2.800137764082322,
+        "cv_aci": 0.01316375546213111,
+        "cv_mondrian": 1.3752398866757942,
+        "ensemble": 0.6258330835807402,
+        "ensemble_aci": 0.01705492846036938,
+        "ensemble_mondrian": 0.9335503559181446,
+        "gru": 1.1840756642729044,
+        "gru_aci": 0.013743291866125107,
+        "gru_mdn": 0.9595467031829785,
+        "gru_mdn_aci": 0.019290283161488286,
+        "gru_mdn_mondrian": 0.6914697208787124,
+        "gru_mondrian": 0.4885491885662452,
+        "kalman": 2.8741528419637397,
+        "kalman_aci": 0.012832591802708349,
+        "kalman_mondrian": 1.4183739533158601,
+        "lstm": 1.205121114829344,
+        "lstm_aci": 0.018959119502059973,
+        "lstm_mondrian": 0.9895170143609078,
+        "stay_still": 10.143211724518197,
+        "stay_still_aci": 0.01664097388609509,
+        "stay_still_mondrian": 7.817780508038174,
+        "tcn": 0.862846914630977,
+        "tcn_aci": 0.018462374012923055,
+        "tcn_mondrian": 0.6451895994741108,
+        "transformer": 1.2841036476021195,
+        "transformer_aci": 0.010431655271875284,
+        "transformer_mondrian": 1.3094211093651387
+      }
+    },
+    {
+      "id": 4,
+      "name": "no vessel shared between splits",
+      "status": "PASS",
+      "detail": "0 shared MMSI across train, val_es, calib, test",
+      "numbers": {
+        "train&val_es": 0,
+        "train&calib": 0,
+        "train&test": 0,
+        "val_es&calib": 0,
+        "val_es&test": 0,
+        "calib&test": 0
+      }
+    }
+  ],
+  "all_pass": false,
+  "notes": [
+    "912 test vessels also appear in the March train split. The split is by MMSI, so a vessel keeps its group across months (ADR 0041). The unseen-vessel run drops them."
+  ]
+}

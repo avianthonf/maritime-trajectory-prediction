@@ -928,3 +928,26 @@ def test_resolve_config_rejects_calib_groups_without_target_groups() -> None:
                 "reference_model": "cv",
             }
         )
+
+
+def test_load_test_stacks_splits_and_drops_vessels_seen_in_train(tmp_path) -> None:
+    # Shift test (ADR 0041): the listed splits are stacked, and a vessel that the train file
+    # holds is dropped, so only vessels the train file never saw are evaluated.
+    seen = [(211000100, 8.0, 30.0, 0.0, "Cargo"), (211000101, 9.0, 90.0, 0.1, "Cargo")]
+    fresh = [(211000500, 10.0, 45.0, 0.0, "Tanker"), (211000501, 11.0, 200.0, 0.2, "Tanker")]
+    calib = _split_arrays([fresh[0], seen[0]])
+    test = _split_arrays([fresh[1], seen[1]])
+    w.save_windows_npz(str(tmp_path / "train.npz"), _split_arrays(seen))
+    w.save_windows_npz(str(tmp_path / "calib.npz"), calib)
+    w.save_windows_npz(str(tmp_path / "test.npz"), test)
+    unseen = run.load_test(tmp_path, ["calib", "test"], tmp_path / "train.npz")
+    assert set(np.unique(unseen["mmsi"])) == {211000500, 211000501}
+    expected = int((calib["mmsi"] == 211000500).sum() + (test["mmsi"] == 211000501).sum())
+    assert len(unseen["Y"]) == expected
+    everything = run.load_test(tmp_path, ["calib", "test"], None)
+    assert len(everything["Y"]) == len(calib["Y"]) + len(test["Y"])
+
+
+def test_resolve_config_rejects_unknown_test_split() -> None:
+    with pytest.raises(ValueError, match="test_splits"):
+        run.resolve_config({"models": BASELINE_MODELS, "test_splits": ["val"]})

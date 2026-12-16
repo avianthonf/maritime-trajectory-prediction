@@ -94,6 +94,7 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0038 | [Conditional coverage for manoeuvring windows: keep the split region and document the limit](0038-conditional-coverage-manoeuvres.md) | Accepted |
 | 0039 | [TrAISformer adaptation: tokens, sampling and selection](0039-traisformer-adaptation.md) | Accepted |
 | 0040 | [Transfer experiment on the vessel-only split: local CPU, three seeds, vessel-overlap assertion](0040-transfer-on-vessel-only-split.md) | Accepted |
+| 0041 | [Distribution-shift test: March-trained models on June 2024](0041-distribution-shift-june.md) | Accepted |
 | 0044 | [Generated result tables in the report, slides and RESULTS](0044-generated-report-tables.md) | Accepted |
 | 0043 | [No voyage stitching across day boundaries: keep the per-day cut and quantify it](0043-no-voyage-stitching-across-days.md) | Accepted |
 | 0045 | [Split-integrity sensitivity: report three sensitivities, do not rebuild now](0045-split-integrity-sensitivity.md) | Accepted |
