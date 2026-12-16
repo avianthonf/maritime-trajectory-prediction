@@ -99,3 +99,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0045 | [Split-integrity sensitivity: report three sensitivities, do not rebuild now](0045-split-integrity-sensitivity.md) | Accepted |
 | 0046 | [Past-only manoeuvre label for the breakdowns and conditional coverage](0046-past-only-manoeuvre-label.md) | Accepted |
 | 0047 | [Raw-fix gap flag as a post-hoc sensitivity; disclose the skew of val_es](0047-gap-flag-and-val-es-skew.md) | Accepted |
+| 0048 | [Report PDF under 1 MB: JPEG figures and an untagged Chromium print](0048-report-figure-downscale.md) | Accepted |
