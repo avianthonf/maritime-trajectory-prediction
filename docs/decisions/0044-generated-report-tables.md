@@ -50,11 +50,12 @@ renderer, a row in `TARGETS` and a block in the document.
 ## Consequences
 
 - The drift test runs in `make test`. It reads only the committed CSVs and the three documents.
-- `scripts/make_results_md.py` writes the two RESULTS blocks itself, using the renderers of
-  `make_report_tables.py`, so `make_results_md` followed by `make_report_tables` is the documented
-  sequence and the result passes the check. The hand sections of `RESULTS.md` (the median gap, the
-  point forecast, the ablations, the source list) are not generated; a rewrite by
-  `make_results_md.py` drops them, as it did before this ADR.
+- `scripts/make_results_md.py` writes every section of `reports/RESULTS.md` between the same
+  BEGIN and END markers, using the renderers of `make_report_tables.py`, so `make_results_md`
+  followed by `make_report_tables` is the documented sequence and the result passes the check.
+  An existing file keeps all text outside its markers, so the hand sections (the median gap, the
+  point forecast, the ablations, the source list) survive a rerun. A file without the markers
+  is refused rather than rewritten.
 - Pure prose, figures and the bullet lists that compare percentages stay hand-written. Only
   tables that are direct readings of the CSVs are generated.
 - Editing a generated block by hand is caught by the drift test. Edit the renderer instead.

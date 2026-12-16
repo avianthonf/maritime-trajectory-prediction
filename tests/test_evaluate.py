@@ -293,6 +293,24 @@ def test_results_markdown_is_generated_from_csvs(evaluated) -> None:
     assert "`stay_still`" in text and "`kalman`" in text
 
 
+def test_results_markdown_rerun_keeps_text_outside_the_blocks(evaluated) -> None:
+    make = _load_script("make_results_md")
+    out_md = evaluated["root"] / "RESULTS.md"
+    args = ["--results", str(evaluated["out"]), "--out", str(out_md)]
+    make.main(args)
+    fresh = out_md.read_text(encoding="utf-8")
+    ship = "<!-- BEGIN TABLE:results_breakdown_ship_group -->"
+    with_note = fresh.replace(ship, "Hand note between blocks.\n\n" + ship)
+    # Hand prose before the first block, between two blocks and after the last one is kept.
+    # A generated section edited by hand is restored from the CSVs.
+    edited = (
+        "Hand intro.\n\n" + with_note.replace("## Coverage: raw Gaussian vs conformal", "STALE")
+    ) + "Hand tail.\n"
+    out_md.write_text(edited, encoding="utf-8")
+    make.main(args)
+    assert out_md.read_text(encoding="utf-8") == "Hand intro.\n\n" + with_note + "Hand tail.\n"
+
+
 def test_evaluate_script_applies_overrides() -> None:
     script = _load_script("evaluate")
     cfg = {"bootstrap": {"n_boot": 1000, "seed": 0}, "energy_samples": 100}
