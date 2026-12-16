@@ -9,6 +9,8 @@ They are superseded, not leaky. That build also gave each vessel (MMSI) exactly 
 
 The no-overlap claim comes from the code path, not from a recount. The vessel rule is `vessel_group` in `src/aistraj/data/splits.py`, and the pipeline runs `check_no_leakage` before it writes split files (`src/aistraj/data/pipeline.py`, as at commit `cb62465`). The data of build `b8df54efb1b3` are not in this checkout. The IMO twin check (ADR 0045) was not run on this build.
 
+The superseded ablation and transfer results were computed on data hash `9833a8b56777` (their `meta.json`), the SHA-256 of `calib.npz` and `test.npz` in build `b8df54efb1b3/main`.
+
 - `ablations/`: the first ablation study, run at reduced scale (`configs/eval_ablations.yaml`, commit `cb62465`). The vessel-only ablations that replace it are in `reports/results/ablations_v2/`.
 - `transfer/`: the transfer-learning experiment (ADR 0016, `configs/eval_transfer.yaml`, 8 test vessels). It was re-run on the vessel-only build; see `reports/results/transfer_v/` (ADR 0040).
 
