@@ -1052,7 +1052,7 @@ Caveats (full text in ADR 0036):
 - Against CV, the +20 and +30 min gains come from manoeuvring windows. On straight windows (future label, analysis only) chosen minus CV medians are −2.45 m [−3.35, −1.07], −2.66 m [−5.91, +2.78] and +1.70 m [−5.32, +11.86] at +10, +20 and +30 min.
 - The geometric median is a 256-sample approximation per window and minute. Its seed sensitivity is not recorded in a committed file.
 - The conformal intervals are still centred on the mean, so they and the point forecast have different centres.
-- The CV anchor is non-causal: a causal CV baseline is about 11 m worse at the +10 min median (`docs/eda/03-split-integrity-leakage.md`), larger than the 3.1 m +10 min gain; the models were not re-run with a causal anchor. Five vessels hold 53% of the ensemble's +30 min mean gain over CV (`docs/eda/04-error-anatomy.md`).
+- The CV anchor is non-causal. Rescored with a causal anchor and not retrained, the CV median rises by 3.4 m at +10 min (vessel-cluster CI 2.9 to 4.2), 6.3 m at +20 min and 8.7 m at +30 min (`reports/results/causal_anchor/shift_summary.csv`, ADR 0045). The +10 min shift is about the 3.1 m +10 min gain of the point forecast. The point forecast was not rescored, so that gain is not shown to survive the causal anchor, and the models were not re-run with a causal anchor. Five vessels hold 53% of the ensemble's +30 min mean gain over CV (`docs/eda/04-error-anatomy.md`).
 
 Sources: `reports/results/point_forecast/` (`summary_test.csv`, `paired_test.csv`, `by_manoeuvre_test.csv`, `grid_calib.csv`, `meta.json`), from `scripts/point_forecast.py` and `src/aistraj/eval/point.py`.
 
