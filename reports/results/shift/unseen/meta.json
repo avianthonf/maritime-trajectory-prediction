@@ -1,0 +1,156 @@
+{
+  "created_utc": "2026-12-16T07:39:50+00:00",
+  "git_commit": "79c44eb0172c094096bbae7e5f5e017c7c36db3a",
+  "git_dirty": false,
+  "data_dir": "/Users/avinash/Projects/mtp-wt/ves-4-shift-june/data/processed/773ce47f2150/main",
+  "data_hash": "5459713fb2b5",
+  "period": "main",
+  "config_hash": "773ce47f2150",
+  "test_dir": "/Users/avinash/Projects/mtp-wt/ves-4-shift-june/data/processed/7de62ee2b936/main",
+  "test_splits": [
+    "train",
+    "val_es",
+    "calib",
+    "test"
+  ],
+  "test_exclude_vessels_in": "/Users/avinash/Projects/mtp-wt/ves-4-shift-june/data/processed/773ce47f2150/main/train.npz",
+  "test_data": {
+    "period": "main",
+    "config_hash": "7de62ee2b936"
+  },
+  "n_calib_windows": 108553,
+  "n_calib_vessels": 237,
+  "n_test_windows": 627624,
+  "n_test_vessels": 1786,
+  "max_test_windows": null,
+  "ship_groups": null,
+  "models": [
+    "stay_still",
+    "cv",
+    "ctrv",
+    "kalman",
+    "gru",
+    "lstm",
+    "transformer",
+    "tcn",
+    "gru_mdn",
+    "ensemble"
+  ],
+  "reference_model": "cv",
+  "levels": [
+    0.5,
+    0.9
+  ],
+  "coverage_curve_levels": [
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0
+  },
+  "energy_samples": 25,
+  "mondrian_by": "ship_group",
+  "mondrian_min_count": 200,
+  "aci": true,
+  "aci_gamma": 0.005,
+  "kalman": {
+    "model": "kalman_cv",
+    "q": 0.005179474679231213,
+    "r": 10.0,
+    "dt_s": 60.0,
+    "init_pos_var": 1000000.0,
+    "init_vel_var": 100.0,
+    "nll": 16.17961660277726,
+    "n_windows_used": 20000,
+    "n_windows_total": 800052,
+    "seed": 0,
+    "q_grid": [
+      0.0001,
+      0.0003727593720314938,
+      0.0013894954943731374,
+      0.005179474679231213,
+      0.019306977288832496,
+      0.07196856730011514,
+      0.2682695795279725,
+      1.0
+    ],
+    "r_grid": [
+      0.01,
+      0.05623413251903491,
+      0.31622776601683794,
+      1.7782794100389228,
+      10.0,
+      56.23413251903491,
+      316.22776601683796,
+      1778.2794100389228,
+      10000.0
+    ],
+    "fit_seconds": 53.167,
+    "total_seconds": 56.19,
+    "train_path": "/Users/avinash/Projects/maritime-trajectory-prediction/data/processed/773ce47f2150/main/train.npz"
+  },
+  "timings": {
+    "stay_still": {
+      "predict_s": 0.001,
+      "summarise_s": 53.176,
+      "ms_per_window": 0.0
+    },
+    "cv": {
+      "predict_s": 0.025,
+      "summarise_s": 51.978,
+      "ms_per_window": 0.0
+    },
+    "ctrv": {
+      "predict_s": 0.911,
+      "summarise_s": 52.017,
+      "ms_per_window": 0.0012
+    },
+    "kalman": {
+      "predict_s": 15.99,
+      "summarise_s": 535.445,
+      "ms_per_window": 0.0217
+    },
+    "gru": {
+      "predict_s": 87.44,
+      "summarise_s": 537.736,
+      "ms_per_window": 0.1188
+    },
+    "lstm": {
+      "predict_s": 130.745,
+      "summarise_s": 535.651,
+      "ms_per_window": 0.1764
+    },
+    "transformer": {
+      "predict_s": 86.257,
+      "summarise_s": 534.435,
+      "ms_per_window": 0.1161
+    },
+    "tcn": {
+      "predict_s": 692.97,
+      "summarise_s": 534.885,
+      "ms_per_window": 0.9408
+    },
+    "gru_mdn": {
+      "predict_s": 94.71,
+      "summarise_s": 534.912,
+      "ms_per_window": 0.1266
+    },
+    "ensemble": {
+      "predict_s": 287.675,
+      "summarise_s": 542.949,
+      "ms_per_window": 0.38
+    }
+  },
+  "bootstrap_s": 173.161,
+  "elapsed_s": 5806.164,
+  "sanity_all_pass": true
+}
