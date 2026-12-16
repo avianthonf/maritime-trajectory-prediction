@@ -109,3 +109,7 @@ only sets the region size.
   change, but it would need its own decision.
 - Old `superseded/transfer/` results stay labelled as superseded, and the README there now
   points to this rerun.
+
+## Update (2026-12-16): the superseded build did not share vessels
+
+The Context above says build `b8df54efb1b3` "splits windows rather than vessels, so a vessel could be in both the training and the test windows". That is wrong. The config hash `b8df54efb1b3` is the default `vessel_date` split (ADR 0008). Its MMSI hash gives each vessel one group, and ADR 0026 and `tests/test_pipeline.py` pin the hash. The superseded ablation and transfer results were computed on data hash `9833a8b56777` from that build, so no vessel was in both train and test there. Option 4 is rejected for a different reason: that build discarded 51 % of windows and had 8 test vessels, so its numbers are not comparable with this build.
