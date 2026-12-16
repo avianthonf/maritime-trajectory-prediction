@@ -35,7 +35,7 @@ bootstrap: {n_boot: 1000, seed: 0}
 reference_model: cv
 max_test_windows: null
 energy_samples: 25
-threads: 4
+threads: 3                                  # max 3 per eval (one heavy slot, ADR 0041 run plan)
 
 coverage_by_group: true
 mondrian_by: ship_group
