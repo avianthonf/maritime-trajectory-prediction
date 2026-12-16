@@ -78,4 +78,6 @@ Node, which the slide build already needs through `npx`).
 - `skill_vs_cv.png` had tick labels about 5 px tall at 100 % zoom: the figure was 9.6 in wide and
   printed at about 0.45 of its pixel width. It is now 7.0 in wide with 9 pt text (commit
   8684299, `src/aistraj/viz/skill.py`), regenerated with the same inputs as `make_figures.py`.
-  The rebuilt report page 14 is checked at 96 dpi in the report commit.
+  In a 96 dpi render of the rebuilt page 14 the tick labels are readable, at about 8 px, which is
+  still smaller than the text of the other report figures. A further fix would be a narrower
+  figure or larger fonts; that is not done here.
