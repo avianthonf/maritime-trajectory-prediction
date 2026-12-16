@@ -3,7 +3,7 @@
 - Dataset: processed AIS trajectory windows, build hash `773ce47f2150`, period `main`, from
   `configs/data_vessel.yaml` (split mode `vessel`, ADR 0026).
 - Built from git commit `b9456bb582407d6e4aac70d411925a547c48c657` (`git_dirty: false`), as recorded
-  in `data/processed/773ce47f2150/main/meta.json`. That file does not record a build time.
+  in `data/processed/773ce47f2150/main/meta.json`. The `data/processed/773ce47f2150/...` and `data/interim/...` paths in this card are local build outputs (`data/` is git-ignored).
 - Location: the files are git-ignored. They live in `data/processed/773ce47f2150/main/` of the main
   checkout, not in a worktree. Nothing in this card is committed as data.
 - Every number below comes from `meta.json`, from the daily window logs in
@@ -233,9 +233,8 @@ Source: `data/processed/7de62ee2b936/main/meta.json` and the split files, counte
 - **Voyages are cut at midnight UTC.** Each day is built on its own, so a voyage crossing midnight becomes two (ADR 0018, ADR 0043). Joining two days gives about 2 % more windows (1,468 of 70,260 on 1-2 March 2024).
 - **Windows are not independent** (section 5).
 - **Licence.** The terms are unverified (section 2).
-- **Pilot build.** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty tree
-  (`git_dirty: true`, commit `7cb6942c9fcdf48b097f64c516db3e08a0836285`). None of the numbers in this
-  card come from the pilot.
+- **Pilot build (superseded).** `data/processed/b8df54efb1b3/pilot/meta.json` was built from a dirty tree
+  (`git_dirty: true`, commit `7cb6942c9fcdf48b097f64c516db3e08a0836285`). The `b8df54efb1b3` build is superseded (ADR 0040) and is no longer on disk.
 
 ## 8. Intended use
 

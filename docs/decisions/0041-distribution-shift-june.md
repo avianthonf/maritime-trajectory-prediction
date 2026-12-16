@@ -58,6 +58,7 @@ overlap otherwise.
 - The June build and both shift runs are CPU work (no Modal). The build is about 28 daily
   downloads plus processing, resumable. `docs/data_card.md` gains a June subsection.
 - `reports/results/shift/` holds the summary CSVs and `meta.json` for both runs.
+- `scripts/shift_report.py` writes `shift_compare.csv` in that folder: March vs June vs unseen-vessel June, with vessel-cluster bootstrap CIs.
 - `evaluate.py` gained `test_dir`, `test_splits` and `test_exclude_vessels_in`. Defaults keep the
   v5 behaviour: the test split is the build's own `test.npz`, and nothing is excluded.
 - The sanity check for shared vessels audits the March build's own splits. A June test set
