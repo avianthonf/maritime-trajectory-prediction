@@ -19,6 +19,11 @@ the commands and update this file in the same commit as the change that depends 
 | Disk (root) | 252 GB size; 58-60 GB available (12 GB used at second reading, 9.3 GB at first) | `df -h .` |
 | GPU | none: `nvidia-smi: command not found` | `nvidia-smi` |
 | pandoc | 3.1.3 | `pandoc --version \| head -1` |
+| Node.js | v22.23.5 (needs 22 or later: `build_report_pdf.sh` uses the global `WebSocket`) | `node -v` |
+| ImageMagick | 6.9.12-98 Q16 (`convert`) | `convert -version \| head -1` |
+| poppler (`pdfinfo`) | 24.02.0 | `pdfinfo -v 2>&1 \| head -1` |
+| Chromium (PDF printer) | Google Chrome for Testing 158.0.8127.88 at `/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` | `/opt/pw-browsers/chromium-1243/chrome-linux64/chrome --version` |
+| Marp CLI (slides) | v4.5.1, fetched with `npx --yes @marp-team/marp-cli@latest` | `npx --yes @marp-team/marp-cli@latest --version` |
 
 Measurement note: the disk-used figure moved between two readings in the same
 session (9.3 GB, then 12 GB), so the available-space budget below uses the lower
@@ -93,6 +98,11 @@ free -h
 df -h .
 nvidia-smi                      # -> "command not found"
 pandoc --version | head -1
+node -v
+convert -version | head -1
+pdfinfo -v 2>&1 | head -1
+/opt/pw-browsers/chromium-1243/chrome-linux64/chrome --version
+npx --yes @marp-team/marp-cli@latest --version
 curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 https://aisdata.ais.dk/
 curl -s -o /dev/null -w 'http_code=%{http_code} time=%{time_total}s\n' --max-time 15 http://aisdata.ais.dk/
 curl -s --max-time 15 "http://aisdata.ais.dk/?prefix=2025-0" | head -c 300
