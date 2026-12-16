@@ -44,6 +44,8 @@ find_chrome() {
 CHROME="$(find_chrome)" || { echo "no Chromium binary found; set CHROMIUM" >&2; exit 1; }
 command -v convert >/dev/null 2>&1 || { echo "ImageMagick convert is required to downscale figures" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "node 22 or later is required for the PDF printer" >&2; exit 1; }
+node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)' \
+    || { echo "node 22 or later is required for the PDF printer (global WebSocket); found $(node -v)" >&2; exit 1; }
 
 cat > "$TMP/report.css" <<'CSS'
 body { font-family: "DejaVu Serif", Georgia, serif; font-size: 10.5pt; line-height: 1.4; max-width: 17cm; margin: 0 auto; color: #111; }
