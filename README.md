@@ -153,6 +153,8 @@ results use that build. The earlier vessel-and-date build (`configs/data.yaml`) 
 | 6. Write the results tables | `uv run python scripts/make_results_md.py --results reports/results --out reports/RESULTS.md` | Not timed here |
 | 6b. Fill the table blocks in the report, slides and RESULTS | `uv run python scripts/make_report_tables.py` | Not timed here; the block markers are in `reports/*.md` (ADR 0044) |
 | 7. Make the figures | `OMP_NUM_THREADS=1 uv run python scripts/make_figures.py` (all optional figures; `--no-<name>` skips one) | Not timed here |
+| 8. Build the report PDF | `bash scripts/build_report_pdf.sh` (writes `reports/report.pdf`, fails if 1,000,000 bytes or more; ADR 0048) | About 2 s on this machine |
+| 9. Build the slides PDF | `CHROME_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome npx --yes @marp-team/marp-cli@latest reports/slides.md --pdf --allow-local-files -o reports/slides.pdf` (run from the repository root) | About 4 s (measured in this session) |
 
 Notes on the pipeline:
 
@@ -167,6 +169,9 @@ Notes on the pipeline:
   `reports/results/seeds/`), `configs/eval_ablations_v2.yaml` (the v2 ablations in
   `reports/results/ablations_v2/`). The past-only gate is run with `scripts/hybrid_gate.py`, which
   takes the three GRU+MDN seed folders (results in `reports/results/hybrid/`).
+- Steps 8 and 9 need these tools: Node.js 22 or later, ImageMagick (`convert`), a Chromium
+  binary (set `CHROMIUM` or use the default path in the script), pandoc 3.1 or later, poppler
+  (`pdfinfo`), and `npx` for Marp. The measured versions are in `docs/environment.md`.
 - Steps 2 and 4 are resumable. A re-run skips finished days, finished periods and finished runs.
 - The ablation configs are in `configs/ablations/` and `configs/sweeps/`. The summary is in
   `reports/RESULTS.md` and `reports/results/ablations_v2/`.
