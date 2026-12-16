@@ -230,9 +230,11 @@ Notes on the pipeline:
 - **The test is on the same month.** The split is by vessel only (ADR 0026), so the test
   vessels share all 28 days with the training vessels. Most test windows also share a route with
   training: 105,682 of 157,924 (66.9%) have a training window within 1 km and 300 m RMS over six
-  track points (`reports/results/route_novelty/route_share.csv`, ADR 0045). The results do not
-  test how the models generalise to a later month. A later-month test (VES-4) is in progress and
-  is not reported here.
+  track points (`reports/results/route_novelty/route_share.csv`, ADR 0045). The main results are
+  same-month. A separate June 2024 test (ADR 0041, `reports/results/shift/`) ran the March-trained
+  models on June, with conformal regions still calibrated on March. No June-vs-March change was
+  significant (ensemble 30-minute mean error 1,648 m in March vs 1,510 m in June). The ensemble's
+  90% regions stayed within 1 point of 90% coverage. A run on vessels never seen in training agrees.
 - **The anchor uses a later fix.** At t0 the interpolated anchor uses a fix after t0 in 88.5% of
   windows (`docs/eda/03-split-integrity-leakage.md`). Rescoring the same checkpoints with a causal
   anchor, without retraining, raises the CV median by 3.4, 6.3 and 8.7 m at +10, +20 and +30 min
@@ -256,11 +258,9 @@ Notes on the pipeline:
 - **Three seeds per model.** The seed spread is small next to the gap to CV, but three seeds give
   no formal test of the differences between the deep models. The ablations use three seeds per arm
   and no intervals.
-- **One region and one month.** The data cover the Kattegat and Øresund box in March 2024, for
+- **One region and one training month.** The training data cover the Kattegat and Øresund box in March 2024, for
   Class A vessels only. Results may not hold for other waters, seasons or vessel classes.
   The DMA terms of use have not been read (see `docs/data_card.md`, section 2).
-- **CI is blocked by billing.** The GitHub Actions workflow does not run. Lint, format and tests
-  are run locally before each merge instead (ADR [0017](docs/decisions/0017-local-checks-while-ci-blocked.md)).
 
 ## Documents
 

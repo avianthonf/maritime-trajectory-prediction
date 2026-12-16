@@ -61,7 +61,7 @@ Current state (16 Dec 2026): every audit item in the table below is done, and ev
 | TCN encoder and mixture density head, ADR 0028 | Done | #37 |
 | Per-group coverage, Mondrian and adaptive conformal, ADR 0029 | Done | #40 |
 | Traffic-density feature and breakdown | Done | #39, #41 |
-| Runnable from a fresh clone and a passing CI run | Fresh clone done (ADR 0033). CI passes locally; GitHub Actions is blocked by account billing | #43, #44 |
+| Runnable from a fresh clone and a passing CI run | Fresh clone done (ADR 0033). CI passes on GitHub Actions (ADR 0049) | #43, #44 |
 | Modal training script, volume and cost ledger | Done: $20.45 of the $25 cap | #36, #47, #49, #72 |
 | Train GRU, LSTM, Transformer, TCN and GRU+MDN to convergence, LR sweep, 3 seeds | Done: 15 runs, weights on the `aistraj-data` volume | #42, #47 |
 | Median gap against CV: analysis and fixes | Done: deep models win on manoeuvres and high density, CV keeps the median on straight runs; a past-only gate does not close it (ADR 0035) | #50, #51 |
