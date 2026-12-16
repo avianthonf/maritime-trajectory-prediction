@@ -231,8 +231,7 @@ Notes on the pipeline:
   vessels share all 28 days with the training vessels. Most test windows also share a route with
   training: 105,682 of 157,924 (66.9%) have a training window within 1 km and 300 m RMS over six
   track points (`reports/results/route_novelty/route_share.csv`, ADR 0045). The results do not
-  test how the models generalise to a later month. A later-month test (VES-4) is in progress and
-  is not reported here.
+  test how the models generalise to a later month. The June 2024 shift test (ADR 0041, `reports/results/shift/`) is the only later-month check.
 - **The anchor uses a later fix.** At t0 the interpolated anchor uses a fix after t0 in 88.5% of
   windows (`docs/eda/03-split-integrity-leakage.md`). Rescoring the same checkpoints with a causal
   anchor, without retraining, raises the CV median by 3.4, 6.3 and 8.7 m at +10, +20 and +30 min
@@ -256,11 +255,10 @@ Notes on the pipeline:
 - **Three seeds per model.** The seed spread is small next to the gap to CV, but three seeds give
   no formal test of the differences between the deep models. The ablations use three seeds per arm
   and no intervals.
-- **One region and one month.** The data cover the Kattegat and Øresund box in March 2024, for
+- **One region and one training month.** The training data cover the Kattegat and Øresund box in March 2024, for
   Class A vessels only. Results may not hold for other waters, seasons or vessel classes.
   The DMA terms of use have not been read (see `docs/data_card.md`, section 2).
-- **CI is blocked by billing.** The GitHub Actions workflow does not run. Lint, format and tests
-  are run locally before each merge instead (ADR [0017](docs/decisions/0017-local-checks-while-ci-blocked.md)).
+- **CI runs on GitHub Actions.** The workflow runs lint and tests on every pull request (ADR [0049](docs/decisions/0049-github-actions-ci-restored.md)).
 
 ## Documents
 

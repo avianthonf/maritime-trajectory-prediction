@@ -208,6 +208,5 @@ test set is vessel-disjoint. Ours: single sample, vessel- and time-disjoint.
 12. folium loads Leaflet from a CDN; offline maps untested.
 13. Conformal coverage is marginal and approximate under vessel/time shift.
 14. One month, one season; test days at the end of March.
-15. GitHub Actions is blocked by billing; merges run the CI commands locally
-    ([ADR 0017](../decisions/0017-local-checks-while-ci-blocked.md)).
+15. GitHub Actions CI was blocked by billing and runs again (ADR [0049](../decisions/0049-github-actions-ci-restored.md)).
 16. No AIS source gives CV at 20 or 30 min; ITU Class B table not read from the primary source.

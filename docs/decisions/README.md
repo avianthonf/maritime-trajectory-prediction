@@ -70,7 +70,7 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0014 | [Libraries](0014-libraries.md) | Accepted |
 | 0015 | [Compute plan](0015-compute-plan.md) | Accepted |
 | 0016 | [Transfer learning experiment](0016-transfer-learning-experiment.md) | Accepted |
-| 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Accepted |
+| 0017 | [Local checks while CI is blocked](0017-local-checks-while-ci-blocked.md) | Superseded by 0049 |
 | 0018 | [Per-day pipeline and output layout](0018-per-day-pipeline-and-output-layout.md) | Accepted |
 | 0019 | [GPU path](0019-gpu-path.md) | Accepted (narrowed by 0032) |
 | 0020 | [Select the best checkpoint on validation ADE](0020-select-metric-val-ade.md) | Accepted |
@@ -101,3 +101,4 @@ What becomes easier, what becomes harder, and what must be checked later.
 | 0046 | [Past-only manoeuvre label for the breakdowns and conditional coverage](0046-past-only-manoeuvre-label.md) | Accepted |
 | 0047 | [Raw-fix gap flag as a post-hoc sensitivity; disclose the skew of val_es](0047-gap-flag-and-val-es-skew.md) | Accepted |
 | 0048 | [Report PDF under 1 MB: JPEG figures and an untagged Chromium print](0048-report-figure-downscale.md) | Accepted |
+| 0049 | [GitHub Actions CI restored](0049-github-actions-ci-restored.md) | Accepted |

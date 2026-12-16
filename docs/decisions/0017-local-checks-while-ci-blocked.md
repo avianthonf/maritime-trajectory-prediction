@@ -1,6 +1,6 @@
 # 0017. Local checks while CI is blocked
 
-- Status: Accepted
+- Status: Superseded by ADR 0049
 - Date: 2026-12-13
 
 ## Context

@@ -21,10 +21,7 @@ Owners are subagent roles from `.claude/agents/`. `orchestrator` means the main 
 | ADR folder: README, template, ADR 0001-0002 | writer | done | #2 |
 | PLAN.md | writer | done | #2 |
 
-Note: CI runs locally until GitHub billing is fixed (ADR 0017). GitHub Actions jobs on this
-private repository are not starting, so the orchestrator runs the same commands
-(`uv sync --frozen`, ruff check, ruff format check, `pytest -m "not slow"`) before every merge
-and records the result on the pull request. The workflow stays in place.
+CI runs on GitHub Actions again (ADR 0049). Lint, format and tests run in CI on every pull request, and the author also runs `make lint` and `make test` before pushing.
 
 ## Phase 1: Research
 
@@ -124,7 +121,6 @@ and records the result on the pull request. The workflow stays in place.
 | Report, PDF, slides, README, RESULTS, data card with the v5 numbers | writer | done | #52, #53, #54 |
 | TrAISformer adaptation, one seed (ADR 0039, `reports/results/traisformer/`) | modeler | done: mean below CV at every horizon, median above CV at every horizon | #71 |
 | Transfer rerun on the vessel-only split, three seeds (ADR 0040, `reports/results/transfer_v/`) | modeler | done: no benefit over scratch at +30 min (2,570 against 2,576 m); coverage sanity check fails | #65 |
-| Later-month test (VES-4) | evaluator | in progress | |
+| Later-month test (VES-4) | evaluator | done: June 2024 test with March-trained models (ADR 0041, `reports/results/shift/`) | |
 
-GitHub Actions still does not start on this repository because of the account's billing state
-(ADR 0017). Lint and tests run locally before every merge.
+GitHub Actions runs lint and tests on every pull request (ADR 0049). The author also runs them locally before every merge.
