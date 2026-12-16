@@ -10,11 +10,17 @@ hash, into "val_es" (early stopping) and "calib" (conformal calibration).
 directly, by cumulative shares. No window is dropped and the date ranges are not used.
 
 In both modes a vessel never contributes to two splits.
+
+"Vessel" here means an MMSI. One physical ship can carry two MMSIs, and the hash cannot see that.
+March 2024 has two such pairs, IMO 9265756 (calib and test) and IMO 9376024 (train and test), with
+371 test windows between them (`docs/eda/03-split-integrity-leakage.md`, ADR 0045). The build does
+not group by IMO. `check_no_leakage` takes an optional IMO array and warns about such pairs.
 """
 
 from __future__ import annotations
 
 import hashlib
+import warnings
 from datetime import date
 
 import numpy as np
@@ -166,10 +172,12 @@ def assign_split_by_vessel(
     return labels
 
 
-def check_no_leakage(split_labels, mmsi) -> None:
+def check_no_leakage(split_labels, mmsi, imo=None) -> None:
     """Raise ValueError if any vessel appears under more than one window split.
 
-    Only "train", "val_es", "calib" and "test" are checked; "none" is ignored.
+    Only "train", "val_es", "calib" and "test" are checked; "none" is ignored. If ``imo`` (one
+    value per window) is given, a physical ship whose IMO spans two splits under different MMSIs
+    gets a ``UserWarning``. The MMSI check cannot see such pairs (ADR 0045).
     """
     labels = np.asarray(split_labels).reshape(-1)
     vessels = np.asarray(mmsi).reshape(-1)
@@ -182,3 +190,25 @@ def check_no_leakage(split_labels, mmsi) -> None:
     if len(leaked):
         examples = ", ".join(str(v) for v in leaked.index[:5])
         raise ValueError(f"{len(leaked)} vessel(s) appear in more than one split: {examples}")
+    if imo is not None:
+        _warn_imo_twins(labels, np.asarray(imo, dtype=object).reshape(-1), keep)
+
+
+_IMO_PLACEHOLDERS = frozenset({"", "nan", "none", "null", "unknown", "0"})
+
+
+def _warn_imo_twins(labels: np.ndarray, imo: np.ndarray, keep: np.ndarray) -> None:
+    if imo.shape != labels.shape:
+        raise ValueError("imo must have the same length as split_labels")
+    ids = pd.Series(imo[keep]).astype(str).str.strip()
+    known = ~ids.str.lower().isin(_IMO_PLACEHOLDERS).to_numpy()
+    pairs = pd.DataFrame({"imo": ids.to_numpy()[known], "split": labels[keep][known]})
+    per_imo = pairs.drop_duplicates().groupby("imo")["split"].nunique()
+    twins = per_imo[per_imo > 1]
+    if len(twins):
+        examples = ", ".join(str(v) for v in twins.index[:5])
+        warnings.warn(
+            f"{len(twins)} IMO number(s) appear under more than one split: {examples}",
+            UserWarning,
+            stacklevel=3,
+        )

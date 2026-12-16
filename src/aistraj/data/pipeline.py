@@ -234,6 +234,7 @@ def build_day(
             cfg.windows,
             interval_s=interval_s,
             implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+            causal_anchor=cfg.resample.causal_anchor,
         )
         parts.append(win_s)
         drops.append(drop_s)
@@ -252,6 +253,7 @@ def build_day(
             cfg.windows,
             interval_s=interval_s,
             implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
+            causal_anchor=cfg.resample.causal_anchor,
         )
         clean_report = {"input_rows": 0, "output_rows": 0}
     del parts

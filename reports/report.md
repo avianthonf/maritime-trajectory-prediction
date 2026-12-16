@@ -771,10 +771,15 @@ No dataset was rebuilt and no deep model was re-run.
   windows (0.13%) excluded from every causal row are not a random subset. They come from 18 MMSIs,
   every one has a causal fix with no course, and the pipeline SOG has a median of 0 kn (55% exactly 0
   kn, 83% under 1 kn). Their CV 30-minute median is 129.6 m, against 739.2 m for the scored windows.
-  The deep models were not re-scored, so their shift is not measured. Absolute errors in this report
-  may be optimistic by roughly the CV amounts above. The audit estimated +7 to +11 m using the
-  previous fix's position and its course and speed, without extrapolation to t0. The sensitivity
-  extrapolates, so the two figures differ.
+  The causal anchor was then applied to the deep models too, without retraining them (ADR 0045,
+  addendum). Paired on (mmsi, t0), 157,620 test windows match. The median shifts are +3.4, +6.3 and
+  +8.7 m for CV at 10, 20 and 30 minutes, and +3.6, +6.3 and +8.9 m for the ensemble. The mean
+  shifts are +7.8, +10.6 and +12.3 m for CV and +6.8, +8.9 and +10.9 m for the ensemble
+  (`reports/results/causal_anchor/shift_summary.csv`). The ranking holds: the ensemble is first at
+  +10 and +30 minutes, and the Kendall tau between the two orders is 0.96 at +10 minutes and 1.0
+  at +20 and +30 minutes (`ranking.csv`). The models were trained on non-causal anchors, so a
+  causally trained model is not measured. The audit's +7 to +11 m estimate did not extrapolate to
+  t0, so the smaller shifts above are the ones to quote.
 
 **Disclosure.** The vessel-only split (commits `cced91c` and `c44b09e`, dated 14 December) was
 adopted after the main test tables of the earlier `vessel_date` build were committed (`c34974a`,
