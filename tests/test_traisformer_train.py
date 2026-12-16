@@ -167,7 +167,8 @@ def test_smoke_train_reduces_loss_and_writes_outputs(tmp_path: Path, data_dir: P
 
     model = load_model(run, which="best")
     arrays = {k: np.load(data_dir / "val_es.npz")[k] for k in ("X_seq", "X_static", "Y", "Y_cv")}
-    pred, ms = predict(model, arrays)
+    with pytest.warns(UserWarning, match="sampling a TrAISformer on the CPU"):
+        pred, ms = predict(model, arrays)
     n = len(arrays["X_seq"])
     assert pred.mu.shape == (n, 30, 2)
     assert pred.cov.shape == (n, 30, 2, 2)
@@ -313,7 +314,8 @@ def test_predict_with_samples_is_repeatable_for_a_seed() -> None:
 def test_predict_delegates_to_sampling_for_token_model() -> None:
     torch.manual_seed(0)
     model = TrAISformer(emb_dims=(16, 16, 8, 8), n_layer=1, n_head=2, dropout=0.0)
-    pred, ms = predict(model, _synthetic())
+    with pytest.warns(UserWarning, match="sampling a TrAISformer on the CPU"):
+        pred, ms = predict(model, _synthetic())
     assert pred.mu.shape == (6, 30, 2)
     assert np.isfinite(pred.mu).all()
     assert ms >= 0.0

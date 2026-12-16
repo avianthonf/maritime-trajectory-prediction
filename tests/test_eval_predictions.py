@@ -82,7 +82,8 @@ def stored(tmp_path, splits) -> Path:
 @pytest.mark.parametrize("split_name", ["calib", "test"])
 def test_predict_model_returns_the_stored_arrays(splits, stored, split_name) -> None:
     arrays = run.load_split(splits / f"{split_name}.npz")
-    pred, ms = run.predict_model(_entry(stored), arrays)
+    with pytest.warns(UserWarning, match="no run or config_hash given"):
+        pred, ms = run.predict_model(_entry(stored), arrays)
     cv_pred, _ = run.predict_model(CV, arrays)
     # The file stores float32; predict_model returns them as float64.
     assert pred.mu.dtype == np.float64 and pred.cov.dtype == np.float64
@@ -97,7 +98,10 @@ def test_mismatched_split_raises(splits, stored) -> None:
     test = run.load_split(splits / "test.npz")
     keep = np.arange(len(test["Y"])) != 0  # one row dropped
     dropped = run.take_windows(test, keep)
-    with pytest.raises(ValueError, match="full, unmodified split"):
+    with (
+        pytest.warns(UserWarning, match="no run or config_hash given"),
+        pytest.raises(ValueError, match="full, unmodified split"),
+    ):
         run.predict_model(_entry(stored), dropped)
 
 
@@ -127,8 +131,9 @@ def test_run_directory_entry_matches_the_single_file(splits, stored, tmp_path) -
     directory = _write_split_files(tmp_path / "run", splits)
     for split_name in ("calib", "test"):
         arrays = run.load_split(splits / f"{split_name}.npz")
-        from_file, _ = run.predict_model(_entry(stored), arrays)
-        from_dir, _ = run.predict_model(_entry(directory), arrays)
+        with pytest.warns(UserWarning, match="no run or config_hash given"):
+            from_file, _ = run.predict_model(_entry(stored), arrays)
+            from_dir, _ = run.predict_model(_entry(directory), arrays)
         np.testing.assert_array_equal(from_dir.mu, from_file.mu)
         np.testing.assert_array_equal(from_dir.cov, from_file.cov)
 
@@ -255,7 +260,8 @@ def test_bestofn_rows_map_horizon_minutes_to_steps(splits, tmp_path) -> None:
         best_traj={"test": ramp * 2, "calib": ramp * 2},
     )
     test = run.load_split(splits / "test.npz")
-    rows = run.bestofn_rows("traisformer", _entry(path), test)
+    with pytest.warns(UserWarning, match="no run or config_hash given"):
+        rows = run.bestofn_rows("traisformer", _entry(path), test)
     assert len(rows) == 6
     frame = pd.DataFrame(rows)
     assert list(frame.columns) == ["model", "variant", "horizon_min", "mean_m", "median_m", "n"]
@@ -274,7 +280,8 @@ def test_bestofn_rows_empty_without_best_of_n_arrays(splits, tmp_path) -> None:
         keep = {k: npz[k] for k in npz.files if "best_" not in k}
     np.savez_compressed(path, **keep)
     test = run.load_split(splits / "test.npz")
-    assert run.bestofn_rows("traisformer", _entry(path), test) == []
+    with pytest.warns(UserWarning, match="no run or config_hash given"):
+        assert run.bestofn_rows("traisformer", _entry(path), test) == []
 
 
 # ---------------------------------------------------------------------------
@@ -289,7 +296,8 @@ def evaluated_with_predictions(tmp_path_factory) -> dict:
     path = _write_predictions(root / "predictions.npz", data)
     cfg = _config(root, data)
     cfg["models"] = [CV, _entry(path)]
-    result = run.evaluate(cfg, allow_dirty=True)
+    with pytest.warns(UserWarning, match="no run or config_hash given"):
+        result = run.evaluate(cfg, allow_dirty=True)
     return {"out": Path(result["out_dir"]), "data": data, "path": path}
 
 

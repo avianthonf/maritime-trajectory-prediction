@@ -286,5 +286,5 @@ def test_transformer_standardisation_is_applied_identically() -> None:
 def test_transformer_query_std_sets_decoder_query_scale() -> None:
     default = _transformer()
     small = _transformer(query_std=0.02)
-    assert float(default.query.weight.std()) > 0.5
-    assert float(small.query.weight.std()) < 0.05
+    assert float(default.query.weight.detach().std()) > 0.5
+    assert float(small.query.weight.detach().std()) < 0.05
