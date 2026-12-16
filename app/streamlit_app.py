@@ -36,7 +36,7 @@ from aistraj.viz.maps import build_forecast_map
 from aistraj.viz.style import MODEL_LABELS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROCESSED_TEST = REPO_ROOT / "data" / "processed" / "b8df54efb1b3" / "main" / "test.npz"
+PROCESSED_TEST = REPO_ROOT / "data" / "processed" / "773ce47f2150" / "main" / "test.npz"
 SAMPLE_TEST = REPO_ROOT / "data" / "processed" / "sample" / "test.npz"
 QUICKSTART_RUN = REPO_ROOT / "runs" / "quickstart"
 DEFAULT_MODELS = (*demo.BASELINE_KEYS, "gru")  # the GRU is shown when a run model is loaded
