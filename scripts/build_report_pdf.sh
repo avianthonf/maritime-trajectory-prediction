@@ -106,6 +106,9 @@ try {
   if (!r.result) throw new Error(`printToPDF failed: ${JSON.stringify(r.error || r)}`);
   writeFileSync(out, Buffer.from(r.result.data, 'base64'));
   ws.close();
+} catch (err) {
+  console.error(`PDF printer: ${err.message}`);
+  process.exitCode = 1;
 } finally {
   proc.kill();
 }
