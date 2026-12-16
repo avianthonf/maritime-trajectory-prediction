@@ -7,9 +7,11 @@
 # Size budget: the PDF must stay under 1,000,000 bytes (the repo rule for committed binaries,
 # Linear VES-8). Three things keep it there, each measured on the build:
 #   1. Figures are downscaled in a temp copy: at most REPORT_FIG_MAX_PX pixels on the long
-#      side, saved as JPEG at REPORT_FIG_JPEG_QUALITY. Chromium passes JPEG through unchanged,
-#      but re-encodes PNG as raw RGB, so the PNG originals made the PDF 2.1 MB. The committed
-#      files in reports/figures/ are never changed.
+#      side, saved as JPEG at REPORT_FIG_JPEG_QUALITY (default 50). Chromium passes JPEG
+#      through unchanged, but re-encodes PNG as raw RGB, so the PNG originals made the PDF
+#      2.1 MB. The committed files in reports/figures/ are never changed. Measured on the
+#      44-page report after the VES-26 and VES-4 sections: quality 65 gave 1,079,379 bytes,
+#      55 gave 1,000,928 and 50 gave 971,836.
 #   2. Chromium's default print tags the PDF for accessibility. The tag tree is about 380 KB
 #      on this report, so the PDF is printed with generateTaggedPDF off (see ADR 0048).
 #   3. The result is checked against the limit; the script exits non-zero if it is not met,
@@ -25,7 +27,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/reports/report.pdf"
 MAX_BYTES=1000000
 MAX_PX="${REPORT_FIG_MAX_PX:-1000}"
-JPEG_Q="${REPORT_FIG_JPEG_QUALITY:-65}"
+JPEG_Q="${REPORT_FIG_JPEG_QUALITY:-50}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -129,7 +131,7 @@ while IFS= read -r rel; do
     convert "$TMP/reports/$rel" -background white -flatten -resize "${MAX_PX}x${MAX_PX}>" \
         -strip -quality "$JPEG_Q" "$TMP/reports/${rel%.png}.jpg"
 done <<< "$LINKS"
-sed -i -E 's#(figures/[^)]+)\.png\)#\1.jpg)#g' "$TMP/reports/report.md"
+sed -E 's#(figures/[^)]+)\.png\)#\1.jpg)#g' "$TMP/reports/report.md" > "$TMP/report.md.new" && mv "$TMP/report.md.new" "$TMP/reports/report.md"
 
 # Run from the staged reports/ so the relative figure paths resolve.
 (cd "$TMP/reports" && pandoc report.md -s --embed-resources --css="$TMP/report.css" --metadata lang=en -o "$TMP/report.html")
@@ -140,7 +142,7 @@ timeout 180 node "$TMP/print.mjs" "$CHROME" "file://$TMP/report.html" "$TMP/repo
     || { echo "PDF printing failed (Chromium: $CHROME)" >&2; exit 1; }
 
 [ -s "$TMP/report.pdf" ] || { echo "PDF was not written" >&2; exit 1; }
-BYTES="$(stat -c %s "$TMP/report.pdf")"
+BYTES="$(wc -c < "$TMP/report.pdf" | tr -d ' ')"
 echo "pages: $(pdfinfo "$TMP/report.pdf" | awk '/^Pages:/ {print $2}')"
 echo "bytes: $BYTES"
 if [ "$BYTES" -ge "$MAX_BYTES" ]; then
