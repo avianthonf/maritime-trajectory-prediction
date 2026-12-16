@@ -70,11 +70,11 @@ and records the result on the pull request. The workflow stays in place.
 | Task | Owner | Status | PR |
 |---|---|---|---|
 | Metrics per horizon (10, 20, 30 minutes) | evaluator | done (main test evaluation of 7 models in `reports/RESULTS.md`; ablation and transfer tables in `reports/results/*/RESULTS.md`) | #8, #14, #24, #28 |
-| Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | in progress (ship group, speed band and manoeuvre breakdowns committed; traffic density not produced) | #24 |
+| Breakdowns (traffic density, vessel type, manoeuvre) | evaluator | done (ship group, speed band, manoeuvre and traffic-density breakdowns; density in `reports/results/breakdown_density.csv`, ADR 0030) | #24, #39, #41 |
 | Bootstrap confidence intervals (over vessels) | evaluator | done | #8 |
-| Ablations: history length | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
-| Ablations: static features | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
-| Ablations: loss | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
+| Ablations: history length | evaluator | done (tooling in #22; converged 3-seed results in `reports/results/ablations_v2/`; the earlier window-split run is in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28, #48 |
+| Ablations: static features | evaluator | done (tooling in #22; converged 3-seed results in `reports/results/ablations_v2/`; the earlier window-split run is in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28, #48 |
+| Ablations: loss | evaluator | done (tooling in #22; converged 3-seed results in `reports/results/ablations_v2/`; the earlier window-split run is in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28, #48 |
 | Ablations: uncertainty method | evaluator | done (tooling in #22; test results in `reports/results/superseded/ablations/RESULTS.md`) | #22, #28 |
 | RESULTS.md generator (from results CSVs) | evaluator | done (final `reports/RESULTS.md` from the main evaluation; ablation and transfer `RESULTS.md` files in #28) | #14, #24, #28 |
 
@@ -113,7 +113,7 @@ and records the result on the pull request. The workflow stays in place.
 | TCN encoder and mixture density head (ADR 0028) | modeler | done | #37 |
 | Conditional coverage, Mondrian and adaptive conformal (ADR 0029) | evaluator | done | #40 |
 | Traffic-density feature and breakdown (ADR 0030) | data-engineer | done | #39, #41 |
-| Modal runner, volume and cost ledger (`docs/modal_costs.md`) | modeler | done ($16.63 of the $25 cap, all free credit) | #36, #47, #49 |
+| Modal runner, volume and cost ledger (`docs/modal_costs.md`) | modeler | done ($20.45 of the $25 cap, after TrAISformer) | #36, #47, #49, #72 |
 | Converged training: GRU, LSTM, Transformer, TCN, GRU+MDN, LR sweep, 3 seeds each (ADR 0032) | modeler | done (15 runs, all plateaued) | #42, #47 |
 | Converged ablations as paired, seed-averaged differences | evaluator | done | #48 |
 | Re-evaluation v5: density, ship type, speed, manoeuvre, coverage, with and without flagged windows, seed spread, ensemble | evaluator | done | #49, #50 |
@@ -122,7 +122,9 @@ and records the result on the pull request. The workflow stays in place.
 | Fresh-clone quickstart on the sample (ADR 0033) | data-engineer | done (checked at the #51 merge: sync, quickstart, lint, 641 tests, app health) | #43, #44 |
 | Literature and reuse: crepes and filterpy cross-checks, phase-2 literature note | researcher | done | #45, #47 |
 | Report, PDF, slides, README, RESULTS, data card with the v5 numbers | writer | done | #52, #53, #54 |
-| Optional: TrAISformer reproduction, later-month shift test | modeler | not done (out of scope for the remaining budget and time) | |
+| TrAISformer adaptation, one seed (ADR 0039, `reports/results/traisformer/`) | modeler | done: mean below CV at every horizon, median above CV at every horizon | #71 |
+| Transfer rerun on the vessel-only split, three seeds (ADR 0040, `reports/results/transfer_v/`) | modeler | done: no benefit over scratch at +30 min (2,570 against 2,576 m); coverage sanity check fails | #65 |
+| Later-month test (VES-4) | evaluator | in progress | |
 
 GitHub Actions still does not start on this repository because of the account's billing state
 (ADR 0017). Lint and tests run locally before every merge.
