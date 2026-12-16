@@ -13,8 +13,9 @@ Phase 1 (PRs #1 to #34) delivered every item of the original prompt in some form
   CPU cap, so the cosine schedule never reached low learning rates.
 - Constant velocity (CV) beats the deep models at the median. At +10 min CV is 96 m and the
   GRU 109 m (v5, `reports/results/summary.csv`; the audit measured 101 m and 114 m on the
-  earlier build). On straight segments, which are 66% of test windows (104,548 of 157,924),
-  CV wins at every horizon (`reports/results/breakdown_manoeuvre.csv`).
+  earlier build). On straight segments, which are 66% of test windows (104,548 of 157,924), the
+  CV has the lower median at every horizon for the ensemble's mean forecast at the audit
+  (`reports/results/breakdown_manoeuvre.csv`). The ADR 0036 point forecast differs; see the state table.
 - The vessel-and-date split left 51% of the windows unused, with 175 test vessels and 78
   calibration vessels. The vessel-only build has 417 test vessels and 237 calibration vessels
   (`reports/results/meta.json`).
@@ -51,6 +52,8 @@ training on Modal.
 
 ## State (update as PRs merge)
 
+Current state (16 Dec 2026): every audit item in the table below is done except the later-month test (VES-4), which is in progress. The Modal ledger is at $20.45 of the $25 cap (`docs/modal_costs.md`).
+
 | Item | State | Where |
 | --- | --- | --- |
 | DMA terms of use | Done: the pages could not be opened, the URLs tried are logged, licence still unverified | #34 |
@@ -59,17 +62,21 @@ training on Modal.
 | Per-group coverage, Mondrian and adaptive conformal, ADR 0029 | Done | #40 |
 | Traffic-density feature and breakdown | Done | #39, #41 |
 | Runnable from a fresh clone and a passing CI run | Fresh clone done (ADR 0033). CI passes locally; GitHub Actions is blocked by account billing | #43, #44 |
-| Modal training script, volume and cost ledger | Done: $16.63 of the $25 cap | #36, #47, #49 |
+| Modal training script, volume and cost ledger | Done: $20.45 of the $25 cap | #36, #47, #49, #72 |
 | Train GRU, LSTM, Transformer, TCN and GRU+MDN to convergence, LR sweep, 3 seeds | Done: 15 runs, weights on the `aistraj-data` volume | #42, #47 |
 | Median gap against CV: analysis and fixes | Done: deep models win on manoeuvres and high density, CV keeps the median on straight runs; a past-only gate does not close it (ADR 0035) | #50, #51 |
 | Proper ablations: converged recipe, 3 seeds, paired differences | Done | #48 |
 | Re-evaluate everything: density, ship type, speed, manoeuvre, conditional coverage, with and without flagged windows | Done (v5) | #49, #50 |
 | Visuals: skill-vs-CV figure, harbour and crossing cases, interactive map, 3D view, error maps | Done | #46, #50 |
 | Reuse and literature | Done: crepes and filterpy cross-checks, phase-2 note | #45, #47 |
-| Optional: TrAISformer reproduction, later-month shift test | Not done | |
+| TrAISformer adaptation, one seed, ADR 0039 (`reports/results/traisformer/`) | Done: mean below CV at every horizon, median above CV at every horizon | #71 |
+| Transfer rerun on the vessel-only split, three seeds, ADR 0040 (`reports/results/transfer_v/`) | Done: no benefit over scratch at +30 min (2,570 against 2,576 m); coverage sanity check fails | #65 |
+| Later-month test (VES-4) | In progress | |
 | Report, PDF, slides, README and RESULTS with the new numbers | Done | #52, #53, #54 |
 
 ## Order of work
+This was the plan at the start of phase 2. Its steps are done; the state table above is the current status.
+
 
 1. Merge the three open branches above. Rebuild data with the vessel-only split.
 2. Add the density feature. Upload the dataset to a Modal Volume. Write `scripts/modal_train.py`,

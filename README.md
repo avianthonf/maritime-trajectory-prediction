@@ -11,17 +11,23 @@ of Class A AIS position reports (March 2024) from a box south of Denmark, coveri
 Kattegat and the Øresund (lat 55.0 to 58.0 N, lon 10.3 to 13.0 E). Five deep sequence
 models are compared: a GRU encoder-decoder, an LSTM encoder-decoder, a non-autoregressive
 Transformer, a temporal convolutional network (TCN) and a GRU with a mixture-density head
-(GRU+MDN). A three-seed GRU+MDN ensemble is the main deep forecast. The models are compared
+(GRU+MDN). A three-seed GRU+MDN ensemble is the main deep model; its headline point forecast is a
+geometric median of the mixture (ADR 0036). The models are compared
 with four simple references: stay still, constant velocity (CV), constant turn rate (CTRV) and a
 Kalman filter. Split conformal calibration turns each forecast into 50% and 90% regions.
 
 On the test split (157,924 windows from 417 vessels), every deep model and the ensemble has a
 lower mean error than CV at all three horizons, and the paired 95% CIs exclude zero. The
-ensemble's mean error is 11.6%, 14.1% and 16.0% lower than CV's at +10, +20 and +30 min. CV has
-the lower median error at +10 and +20 min, and the ensemble has the lower median at +30 min. On
-straight tracks CV has the lower median at all three horizons. A past-only gate that sends
-straight tracks to CV does not close this gap (ADR 0035). The 90% conformal regions of the deep
-models and the ensemble cover 89.5% to 90.8% of test windows, against a nominal 90%.
+ensemble's mean error is 11.6%, 14.1% and 16.0% lower than CV's at +10, +20 and +30 min. The
+median is different. The ensemble's mean forecast has a higher median than CV at +10 and +20 min
+(104.7 and 342.1 m against 96.0 and 335.0 m) and a lower one at +30 min (707.4 against 738.7 m).
+The headline point forecast is the geometric median of the mixture (ADR 0036). Its median is
+lower than CV's at all three horizons: 92.8, 319.2 and 684.5 m against 96.0, 335.0 and 738.7 m,
+with paired 95% CIs that exclude zero. The +10 min gain (3.1 m) is about the size of the causal
+anchor shift in CV's median (3.4 m), so it is not settled (see Limitations). A past-only gate that
+sends straight tracks to CV does not close the gap for the ensemble's mean forecast (ADR 0035).
+The 90% conformal regions of the deep models and the ensemble cover 89.5% to 90.8% of test
+windows, against a nominal 90%.
 
 ## Headline results
 
@@ -61,6 +67,22 @@ Test split: 157,924 windows from 417 vessels, covering 1 to 28 March 2024. Calib
 stopping (`val_es`) has 47,085 windows from 106 vessels. The split is by vessel only: a hash of
 the MMSI puts each vessel in one split (ADR 0026). No vessel appears in two splits. The earlier
 vessel-and-date split (ADR 0008) is kept as an option. See [`docs/data_card.md`](docs/data_card.md).
+
+## Point forecast for the median (ADR 0036)
+
+Values are in metres on the test split. Point-forecast values are from
+[`reports/results/point_forecast/summary_test.csv`](reports/results/point_forecast/summary_test.csv).
+Paired differences from CV are from
+[`reports/results/point_forecast/paired_test.csv`](reports/results/point_forecast/paired_test.csv)
+(vessel-cluster bootstrap, 1000 resamples, percentile 95% CI).
+
+| Horizon | CV mean | Point forecast mean | Mean difference [95% CI] | CV median | Point forecast median | Median difference [95% CI] |
+|---|---|---|---|---|---|---|
+| +10 min | 347 | 302 | -44.9 [-67.4, -26.9] | 96.0 | 92.8 | -3.1 [-4.8, -0.6] |
+| +20 min | 1,048 | 896 | -151.5 [-247.5, -75.9] | 335.0 | 319.2 | -15.7 [-26.2, -3.5] |
+| +30 min | 1,963 | 1,651 | -311.2 [-499.3, -153.4] | 738.7 | 684.5 | -54.3 [-88.8, -23.5] |
+
+The point forecast was not rescored with the causal anchor (see Limitations).
 
 All four sanity checks in `reports/results/sanity.json` pass. They are: baselines beat stay still;
 error grows with the horizon; conformal coverage is within 5 points of nominal; no vessel is
@@ -175,6 +197,9 @@ Notes on the pipeline:
 - Steps 2 and 4 are resumable. A re-run skips finished days, finished periods and finished runs.
 - The ablation configs are in `configs/ablations/` and `configs/sweeps/`. The summary is in
   `reports/RESULTS.md` and `reports/results/ablations_v2/`.
+- Step 6 overwrites its whole output file, but `reports/RESULTS.md` also holds hand-written
+  sections (the median and point-forecast discussion, and the seed and ablation prose) that the
+  generator does not produce. Run step 6 to a temporary file and copy only the generated blocks.
 
 ## Syllabus mapping
 
@@ -186,7 +211,7 @@ Notes on the pipeline:
 | Module 2 | Adam and AdamW | `src/aistraj/train/loop.py` (`torch.optim.AdamW`, with linear warm-up then cosine decay) |
 | Module 2 | Initialisation, including the zero-init residual head | `src/aistraj/models/seq2seq.py` (`_init_weights`: the mean rows start at zero, so the untrained model predicts constant velocity); `src/aistraj/models/transformer.py` (`_init_weights`, same rule for the head) |
 | Module 3 | Transformer encoder-decoder with an attention map | `src/aistraj/models/transformer.py` (`TransformerForecaster`, `return_attention`); `src/aistraj/viz/figures.py` (`attention_map`); figure `reports/figures/attention_map.png` |
-| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Results (older build `b8df54efb1b3`): [`reports/results/superseded/transfer/RESULTS.md`](reports/results/superseded/transfer/RESULTS.md) (fine-tuned 2,886 m vs scratch 3,231 m vs CV 4,515 m mean error at +30 min, 8 passenger test vessels). |
+| Module 3 | Transfer learning: cargo and tanker to passenger and HSC, fine-tune against scratch | `src/aistraj/train/loop.py` (`init_from`); `configs/ablations/transfer_pretrain.yaml`, `transfer_finetune.yaml`, `transfer_scratch.yaml`; `configs/eval_transfer.yaml`; ADR [0016](docs/decisions/0016-transfer-learning-experiment.md). Rerun on the vessel-only build `773ce47f2150`, three seeds per arm, passenger and HSC subset: [`reports/results/transfer_v/RESULTS.md`](reports/results/transfer_v/RESULTS.md). At +30 min, fine-tuned 2,570 m (± 72) against scratch 2,576 m (± 30) and CV 3,264 m: no transfer benefit (ADR [0040](docs/decisions/0040-transfer-on-vessel-only-split.md)), and the coverage sanity check fails in that run. The earlier window-split results are superseded ([`reports/results/superseded/transfer/`](reports/results/superseded/transfer/RESULTS.md)). |
 | Module 4 | GRU and LSTM seq2seq | `src/aistraj/models/seq2seq.py` (`RNNSeq2Seq`, with `cell="gru"` or `cell="lstm"`); `configs/models/gru.yaml`, `configs/models/lstm.yaml`; ADR [0010](docs/decisions/0010-deep-models.md) |
 | Module 4 | Teacher forcing schedule | `src/aistraj/train/loop.py` (`teacher_forcing_ratio`: linear decay from `tf_start` to 0 over `tf_decay_epochs`); `src/aistraj/models/seq2seq.py` (teacher forcing per sample and step). The code default is `tf_start: 0.5`. The model configs set `tf_start: 0.0`, a free-running decoder. The comment in `configs/models/gru.yaml` says teacher forcing hurt with the robust loss (ADR [0021](docs/decisions/0021-robust-mean-loss.md)). |
 
@@ -206,12 +231,25 @@ Notes on the pipeline:
 ## Limitations
 
 - **The test is on the same month.** The split is by vessel only (ADR 0026), so the test
-  vessels share all 28 days with the training vessels. The results do not test how the models
-  generalise to a later month. That test is planned.
-- **Median gap on straight tracks.** On straight segments CV has the lower median error at
-  +10, +20 and +30 min (73 against 81 m at +10 min for the ensemble). The mean is also lower
-  for CV at +20 and +30 min. The past-only gate does not close the gap (ADR 0035). See
-  [`reports/RESULTS.md`](reports/RESULTS.md).
+  vessels share all 28 days with the training vessels. Most test windows also share a route with
+  training: 105,682 of 157,924 (66.9%) have a training window within 1 km and 300 m RMS over six
+  track points (`reports/results/route_novelty/route_share.csv`, ADR 0045). The results do not
+  test how the models generalise to a later month. A later-month test (VES-4) is in progress and
+  is not reported here.
+- **The anchor uses a later fix.** At t0 the interpolated anchor uses a fix after t0 in 88.5% of
+  windows (`docs/eda/03-split-integrity-leakage.md`). Rescoring the same checkpoints with a causal
+  anchor, without retraining, raises the CV median by 3.4, 6.3 and 8.7 m at +10, +20 and +30 min
+  (`reports/results/causal_anchor/shift_summary.csv`, ADR 0045). The ensemble's median rises by
+  3.6, 6.3 and 8.9 m. Across the six deep models the median rises by +3.2 to +12.9 m and the mean
+  by +6.4 to +11.9 m. The point forecast was not rescored, so its +10 min gain of 3.1 m is not
+  shown to survive the causal anchor.
+- **Median gap on straight tracks.** Straight segments use the future-track label, an analysis
+  label only (`reports/results/point_forecast/by_manoeuvre_test.csv`). For the ensemble's mean
+  forecast, CV has the lower median on straight segments at all three horizons: 73.2 against 81.2 m
+  at +10 min, 218.0 against 242.6 m at +20 min, and 414.5 against 456.2 m at +30 min. For the point
+  forecast the straight-track median is within 3 m of CV's: 2.5 m lower at +10 min (95% CI -3.3 to
+  -1.1) and not distinguishable from CV at +20 and +30 min. The past-only gate does not close the
+  ensemble gap (ADR 0035). See [`reports/RESULTS.md`](reports/RESULTS.md).
 - **Windows with a near-zero reported speed.** 323 of 157,924 test windows (0.20%) have a reported
   SOG under 1 kn at the anchor, while the vessel moved faster than 5 kn over the preceding 5
   minutes (`reports/figures/README.md`). These windows are kept in the results.
@@ -237,7 +275,8 @@ Notes on the pipeline:
 - [`reports/results/ablations_v2/`](reports/results/ablations_v2/): the final ablations, three seeds per arm (history length, static features, loss). Summary in `reports/RESULTS.md`.
 - [`reports/results/superseded/ablations/RESULTS.md`](reports/results/superseded/ablations/RESULTS.md): the earlier ablations at reduced scale (history length, static features, loss, uncertainty method).
 - [`reports/results/hybrid/`](reports/results/hybrid/) and [ADR 0035](docs/decisions/0035-past-only-cv-gate.md): the past-only CV gate, a negative result.
-- [`reports/results/transfer_v/RESULTS.md`](reports/results/transfer_v/RESULTS.md): transfer learning on the vessel-only build (ADR 0040); the superseded window-split results are in [`reports/results/superseded/transfer/`](reports/results/superseded/transfer/).
-- [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions (ADRs 0001 to 0035).
+- [`reports/results/transfer_v/RESULTS.md`](reports/results/transfer_v/RESULTS.md): transfer learning on the vessel-only build (ADR 0040); the superseded vessel-and-date results are in [`reports/results/superseded/transfer/`](reports/results/superseded/transfer/).
+- [`reports/results/traisformer/`](reports/results/traisformer/) and [ADR 0039](docs/decisions/0039-traisformer-adaptation.md): a TrAISformer adaptation on the vessel-only build, one seed, that reached the 30-epoch cap. Its mean is below CV's at all three horizons (330, 978 and 1,807 m against 347, 1,048 and 1,963 m), and its median is above CV's at all three (131, 450 and 946 m against 96.0, 335.0 and 738.7 m).
+- [`docs/decisions/`](docs/decisions/README.md): architecture and process decisions. The index lists every ADR.
 - [`docs/data_card.md`](docs/data_card.md): data source, processing, splits and counts.
 - [`docs/environment.md`](docs/environment.md): measured compute environment and sizing budgets.
