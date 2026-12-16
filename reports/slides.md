@@ -143,7 +143,7 @@ Source: `reports/results/summary.csv`, `reports/results/bootstrap.csv`.
 - On straight segments, CV has the lower median: 73 against 81 m at +10 min, 218 against 243 m at +20 min, and 415 against 456 m at +30 min.
 - Gate (ADR 0035): use CV when the past track is straight, otherwise the ensemble. The past course change is the feature.
 - The threshold chosen on calib is 0.0 degrees. The gate sends 0.27 % of test windows to CV.
-- Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. The past-only gate does not close the gap. This is a negative result.
+- Result: the gated hybrid is within 1 m of the ensemble on mean and median error at every horizon. A past-only turn gate does not close the gap. This is a negative result for turn gates only (`docs/eda/04-error-anatomy.md`, Section 1).
 - A different point forecast of the same mixture does close it (next slide).
 
 Source: `reports/RESULTS.md` (median gap section), `reports/results/hybrid/`, `docs/decisions/0035-past-only-cv-gate.md`.
@@ -180,7 +180,7 @@ Every model's error rises from +10 to +20 to +30 min (sanity check 2). Paired di
 
 ## Breakdown: traffic density and manoeuvre
 
-Mean error at +30 min, in metres. The manoeuvre label uses the future track, so it is an analysis only (ADR 0035).
+Mean error at +30 min, in metres. The future-track label selects on the outcome, so it is an analysis only (ADR 0013). The past-only label (ADR 0046) is the one to read: straight, manoeuvring, and slow below 3 kn of history SOG.
 
 | Segment | Windows | CV | Ensemble | Stay still |
 |---|---|---|---|---|
@@ -190,10 +190,11 @@ Mean error at +30 min, in metres. The manoeuvre label uses the future track, so 
 | Manoeuvring | 53,376 | 4,046 | 3,035 | 6,546 |
 | Straight | 104,548 | 899 | 941 | 9,302 |
 
-- The ensemble beats CV in dense and medium traffic and on manoeuvring segments.
+- The ensemble beats CV in dense and medium traffic and on manoeuvring segments (future label).
+- Past-only label: the ensemble's +30 min median is 22 m above CV on straight windows (9 to 40 m). Its +30 min 90 % coverage on manoeuvring windows is 89 % (vessel interval 86.6 to 90.6 %), against 75 % under the future label (ADR 0046).
 - On straight segments the mean is lower for CV at +20 and +30 min, as well as the median.
 
-Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`.
+Source: `reports/results/breakdown_density.csv`, `reports/results/breakdown_manoeuvre.csv`, `reports/results/manoeuvre_v2/`.
 
 ---
 
@@ -276,11 +277,12 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 ---
 
-## Transfer learning (older build)
+## Transfer learning (vessel-only build)
 
-- Transfer from cargo and tanker vessels to passenger and HSC vessels, on 8 passenger test vessels.
-- At +30 min: fine-tuned 2,886 m, trained from scratch 3,231 m, CV 4,515 m (mean error).
-- This experiment ran on the earlier build `b8df54efb1b3`. Its own coverage check fails. Source: `reports/results/superseded/transfer/RESULTS.md`, ADR 0016.
+- Cargo and tanker pretraining, then fine-tuning on 10% of passenger and HSC windows, against a model trained from scratch on the same 10%. Build `773ce47f2150`, three seeds, 24 test vessels.
+- At +30 min, mean error (mean ± sd over seeds): fine-tuned 2,570 ± 72 m, from scratch 2,576 ± 30 m, pretrain only 3,174 m, CV 3,264 m.
+- Fine-tuning and scratch differ by less than the seed spread: no transfer benefit at this scale.
+- Coverage check fails in both calibrations (`sanity.json`, check 3). With 11 calibration vessels, 90% coverage is within the vessel-bootstrap CI for 22 of 27 transfer rows; with all 237 vessels the transfer arms cover 78 to 88%. No coverage claim for this subset. Source: `reports/results/transfer_v/` and `transfer_v_fullcalib/`, ADR 0040.
 
 ---
 
@@ -288,7 +290,8 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 - **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.
 - **One region, one month, Class A only.** Results may not hold for other waters, seasons or vessel classes.
-- **Median gap.** The past-only gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
+- **Median gap.** A past-only turn gate does not fix it. The geometric-median point forecast (ADR 0036) closes it at each horizon, but its ADE-level gain is not significant, and the intervals stay centred on the mean. The point was chosen on calib and its test pass was run once, after smoke runs on small test subsamples (ADR 0036, caveat a).
+- **Gap windows.** 5.5 % of test windows span a raw-fix silence above 2 minutes that the resampler interpolated. They carry 23 % of the +30 min mean gain, and the quality flags do not catch them (ADR 0047).
 - **Overlapping windows.** Windows 60 minutes long, 5 minutes apart, so the window counts overstate the independent samples.
 - **Data licence.** The DMA conditions of use have not been read (`docs/data_card.md`, section 2).
 

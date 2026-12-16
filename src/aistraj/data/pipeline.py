@@ -50,7 +50,7 @@ from aistraj.data.splits import (
     assign_split_by_vessel,
     check_no_leakage,
 )
-from aistraj.data.windows import FLAG_KEYS, make_windows, save_windows_npz
+from aistraj.data.windows import FLAG_KEYS, concat_drops, make_windows_and_drops, save_windows_npz
 
 log = logging.getLogger("build_dataset")
 
@@ -207,6 +207,7 @@ def build_day(
     seconds["read"] += time.perf_counter() - t
 
     parts: list[dict[str, np.ndarray]] = []
+    drops: list[dict[str, np.ndarray]] = []
     reports: list[dict[str, Any]] = []
     for shard in range(shards):
         idx = np.flatnonzero(shard_of == shard)
@@ -228,15 +229,14 @@ def build_day(
         seconds["resample"] += time.perf_counter() - t
 
         t = time.perf_counter()
-        parts.append(
-            make_windows(
-                resampled,
-                cfg.windows,
-                interval_s=interval_s,
-                implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
-                causal_anchor=cfg.resample.causal_anchor,
-            )
+        win_s, drop_s = make_windows_and_drops(
+            resampled,
+            cfg.windows,
+            interval_s=interval_s,
+            implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
         )
+        parts.append(win_s)
+        drops.append(drop_s)
         del resampled
         seconds["windows"] += time.perf_counter() - t
     del table, shard_of
@@ -245,13 +245,13 @@ def build_day(
     if parts:
         win = _merge_windows(parts)
         clean_report = _sum_clean_reports(reports)
+        dropped = concat_drops(drops)
     else:  # a day with no rows: an empty window set with the usual keys
-        win = make_windows(
+        win, dropped = make_windows_and_drops(
             pd.DataFrame(columns=["voyage_id"]),
             cfg.windows,
             interval_s=interval_s,
             implied_speed_max_kn=cfg.clean.implied_speed_max_kn,
-            causal_anchor=cfg.resample.causal_anchor,
         )
         clean_report = {"input_rows": 0, "output_rows": 0}
     del parts
@@ -277,6 +277,7 @@ def build_day(
         "config_hash": config_hash(cfg),
         "shards": shards,
         "windows": len(win["mmsi"]),
+        "dropped_stationary": len(dropped["mmsi"]),
         "clean_report": clean_report,
         "labels": labels,
         "seconds": {k: round(v, 3) for k, v in seconds.items()},
@@ -478,6 +479,7 @@ def write_period(
         "git_dirty": dirty,
         "config": asdict(cfg),
         "windows_total": sum(s["windows"] for s in splits.values()),
+        "n_dropped_stationary": sum(d["dropped_stationary"] for d in day_reports),
         "splits": splits,
         "clean_totals": _sum_clean_reports([d["clean_report"] for d in day_reports]),
         "leakage_check": "passed",

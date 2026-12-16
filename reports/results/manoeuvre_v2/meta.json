@@ -1,0 +1,24 @@
+{
+  "created_utc": "2026-12-15T22:37:30+00:00",
+  "git_commit": "77d6294a7e13158dfe62477e189b31350b26c131",
+  "git_dirty": false,
+  "data_dir": "/Users/avinash/Projects/mtp-wt/ves-24-25-labels-and-cis/data/processed/773ce47f2150/main",
+  "eval_dir": "/Users/avinash/Projects/mtp-wt/ves-24-25-labels-and-cis/runs/eval_vessel_v5",
+  "ensemble_predictions": "/Users/avinash/Projects/mtp-wt/ves-24-25-labels-and-cis/runs/ves24_cache/ensemble_test.npz",
+  "old_label": "future track: angle between the first and last 1-min segments, > 20 deg",
+  "new_label": "past only: smoothed course change over the history (5-fix displacements), > 20 deg; median history SOG < 3 kn is 'slow'",
+  "past_heading_span_fixes": 5,
+  "slow_sog_kn": 3.0,
+  "turn_edges_deg": [
+    15.0,
+    45.0,
+    90.0
+  ],
+  "bootstrap": {
+    "n_boot": 1000,
+    "seed": 0,
+    "resample": "vessel"
+  },
+  "windows": 157924,
+  "vessels": 417
+}
