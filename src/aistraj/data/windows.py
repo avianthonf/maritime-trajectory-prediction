@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from aistraj.config import WindowConfig
+from aistraj.data.resample import CAUSAL_COLUMNS
 from aistraj.geo import (
     from_heading_frame,
     haversine_m,
@@ -136,6 +137,7 @@ def _voyage_windows(
     Hz: int,
     stride: int,
     implied_speed_max_kn: float,
+    causal: bool,
 ) -> tuple[dict[str, np.ndarray] | None, dict[str, np.ndarray]]:
     n = len(seg)
     if n < H + Hz:
@@ -147,24 +149,34 @@ def _voyage_windows(
 
     lat = seg["lat"].to_numpy(np.float64)
     lon = seg["lon"].to_numpy(np.float64)
-    sog = seg["sog"].to_numpy(np.float64)
-    cog = seg["cog"].to_numpy(np.float64)
+    if causal:
+        # History and anchor: fixes at or before each time (ADR 0046). Targets stay interpolated.
+        pos_lat = seg["lat_c"].to_numpy(np.float64)
+        pos_lon = seg["lon_c"].to_numpy(np.float64)
+        sog = seg["sog_c"].to_numpy(np.float64)
+        cog = seg["cog_c"].to_numpy(np.float64)
+    else:
+        pos_lat, pos_lon = lat, lon
+        sog = seg["sog"].to_numpy(np.float64)
+        cog = seg["cog"].to_numpy(np.float64)
 
-    # Drop windows that are (almost) stationary over the history.
+    # Drop windows that are (almost) stationary over the history, or lack a causal heading.
     keep = np.median(sog[hist_idx], axis=1) >= cfg.min_median_sog_kn  # NaN compares False
+    if causal:
+        keep &= np.isfinite(cog[hist_idx]).all(axis=1)
     dropped_at = anchors[~keep]
     dropped = {"mmsi": seg["mmsi"].to_numpy(np.int64)[dropped_at], "t0": t_ns[dropped_at]}
     if not keep.any():
         return None, dropped
     anchors, hist_idx, fut_idx = anchors[keep], hist_idx[keep], fut_idx[keep]
 
-    lat0 = lat[anchors]
-    lon0 = lon[anchors]
+    lat0 = pos_lat[anchors]
+    lon0 = pos_lon[anchors]
     cog0 = cog[anchors]
     sog0 = sog[anchors]
     lat0_c, lon0_c, cog0_c = lat0[:, None], lon0[:, None], cog0[:, None]
 
-    hist_lat, hist_lon = lat[hist_idx], lon[hist_idx]
+    hist_lat, hist_lon = pos_lat[hist_idx], pos_lon[hist_idx]
     fut_lat, fut_lon = lat[fut_idx], lon[fut_idx]
     hist_sog = sog[hist_idx]
     hist_cog = cog[hist_idx]
@@ -234,10 +246,15 @@ def make_windows(
     *,
     interval_s: int = 60,
     implied_speed_max_kn: float = 40.0,
+    causal_anchor: bool = False,
 ) -> dict[str, np.ndarray]:
     """Windows of every voyage in a resampled frame. See ``make_windows_and_drops``."""
     windows, _ = make_windows_and_drops(
-        df, cfg, interval_s=interval_s, implied_speed_max_kn=implied_speed_max_kn
+        df,
+        cfg,
+        interval_s=interval_s,
+        implied_speed_max_kn=implied_speed_max_kn,
+        causal_anchor=causal_anchor,
     )
     return windows
 
@@ -248,6 +265,7 @@ def make_windows_and_drops(
     *,
     interval_s: int = 60,
     implied_speed_max_kn: float = 40.0,
+    causal_anchor: bool = False,
 ) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
     """Build history/future windows for every voyage in a resampled frame.
 
@@ -266,6 +284,8 @@ def make_windows_and_drops(
         raise ValueError("history, horizon and stride must each span at least one step")
     if len(df) == 0:
         return _empty(H, Hz), _empty_drops()
+    if causal_anchor and not set(CAUSAL_COLUMNS) <= set(df.columns):
+        raise ValueError(f"causal_anchor needs the columns {CAUSAL_COLUMNS} from resample_all")
 
     vid = df["voyage_id"].to_numpy(object)
     bounds = np.flatnonzero(vid[1:] != vid[:-1]) + 1
@@ -284,7 +304,7 @@ def make_windows_and_drops(
         if len(t_seg) > 1 and not np.all(np.diff(t_seg) == expected_gap):
             raise ValueError(f"voyage {vid[s]!r} is not sampled every {interval_s} s")
         out, dropped = _voyage_windows(
-            df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride, implied_speed_max_kn
+            df.iloc[s:e], t_seg, cfg, interval_s, H, Hz, stride, implied_speed_max_kn, causal_anchor
         )
         drops.append(dropped)
         if out is not None:

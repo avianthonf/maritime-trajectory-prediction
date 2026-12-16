@@ -286,6 +286,14 @@ The plotly view loads its script from a CDN, so it needs internet access. Source
 
 ---
 
+## Split integrity: three sensitivities (ADR 0045 addendum)
+
+- **Causal anchor, deep models rescored, not retrained.** Median shift at +10/+20/+30 min: CV +3.4/+6.3/+8.7 m, ensemble +3.6/+6.3/+8.9 m. The ensemble stays first at +10 and +30 min (`reports/results/causal_anchor/`).
+- **Route novelty.** 66.9% of test windows share a route with training. Ensemble/CV mean ratio at +30 min is 0.840 on both subsets; at +10 min it is 0.854 on shared routes against 0.917 on the rest (`reports/results/route_novelty/`).
+- **IMO twins.** 371 test windows (0.23%). With them dropped, every headline change is under 2 m.
+
+---
+
 ## Limitations
 
 - **Same month.** The test vessels are unseen, but all four weeks are in every split. A later-month test is still to do.

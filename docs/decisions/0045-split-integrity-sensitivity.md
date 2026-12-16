@@ -84,3 +84,41 @@ report. Do not rebuild the dataset or re-run the deep models in this change.
 - Future work, not done here: a causal rebuild with the anchor at the last fix, re-running the
   deep models on it, an IMO-keyed split, a route-disjoint test subset, and a later-month test
   (ADR 0026 already plans it).
+
+## Addendum (VES-26): causal rescoring of the deep models, full-test route novelty, IMO check
+
+Date: 2026-12-16. This extends the decision above. The decision to keep build `773ce47f2150` and
+not to retrain stands. The addendum adds three things.
+
+1. **Causal build and rescoring of the deep models.** `resample.causal_anchor` (default `false`,
+   not hashed while off) builds the history and the anchor from fixes at or before each grid time,
+   dead-reckoned to it. The future targets keep the interpolated positions. The causal build
+   `7d76105076dd` (`configs/data_causal_anchor.yaml`) covers the 28 days of March with the same
+   split. Its test set has 157,756 windows, against 157,924 in the main build. Every checkpoint and
+   baseline is scored on it with causal calibration (`configs/eval_causal_anchor.yaml`,
+   `runs/eval_causal_anchor`). The models were trained on non-causal anchors and were not retrained,
+   so the shift is the effect of the input change only. Paired on (mmsi, t0), 157,620 windows match.
+   The mean CV shift is +7.8, +10.6 and +12.3 m at 10, 20 and 30 minutes (vessel-cluster intervals
+   in `reports/results/causal_anchor/shift_summary.csv`). The median CV shift is +3.4, +6.3 and +8.7 m,
+   which agrees with the sensitivity above. The ensemble's median shifts by +3.6, +6.3 and +8.9 m. The
+   GRU's shifts by +3.2, +5.8 and +9.1 m. Stay-still moves by under 0.3 m, so the shift is the
+   motion at t0 and not the position. The ranking holds: the ensemble is first at +10 and +30
+   minutes, and the Kendall tau between the causal and non-causal orders is 0.96 at +10 minutes and
+   1.0 at +20 and +30 (`ranking.csv`). The audit's 11 m estimate for CV (95 to 106 m) did not
+   extrapolate to t0, which the sensitivity does, so the smaller shift is the one to quote.
+2. **Route novelty on the full test set.** `scripts/route_novelty.py` and
+   `aistraj.eval.route_novelty` flag all 157,924 test windows (66.9%, from 409 vessels) with a
+   training window within 1 km and 300 m RMS over six track points. The deep-to-CV mean-error ratio
+   is smaller on flagged windows at +10 and +20 minutes (ensemble 0.854 against 0.917, and 0.842
+   against 0.880), and equal at +30 minutes (0.840 on both). Results are in
+   `reports/results/route_novelty/`. The flags are a property of the test set against the training
+   set and do not change any split.
+3. **IMO check.** `check_no_leakage` takes an optional `imo` array and warns when one IMO spans two
+   splits under different MMSIs. The pipeline does not pass IMO because windows do not carry it, so
+   the built data are unaffected. The two twin pairs are still in the build. The headline results
+   with their two test MMSIs dropped differ by under 2 m at every horizon
+   (`reports/results/route_novelty/subset_summary.csv`, subset `all_minus_imo_twins`).
+
+**Consequences.** The causal rescoring is a sensitivity, not a new model. A causally trained model
+is still not measured. The route flags and the twin subset are reported beside the headline numbers,
+not used to choose them.
