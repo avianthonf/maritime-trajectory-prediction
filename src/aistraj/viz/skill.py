@@ -218,7 +218,9 @@ def skill_vs_cv(df: pd.DataFrame, models: Sequence[str] | None = None) -> mpl.fi
     """
     sub_all = df[df["segment_kind"] == "all"]
     keys = _models(sub_all, models)
-    fig, (ax_med, ax_share) = plt.subplots(1, 2, figsize=(9.6, 3.9))
+    # Narrow enough that the figure is printed at about 0.6 of its pixel width, so the tick and
+    # legend text stays readable on screen at 100 % zoom (VES-8 review, report page 14).
+    fig, (ax_med, ax_share) = plt.subplots(1, 2, figsize=(7.0, 3.5))
     offsets = _offsets(len(keys))
     for key, off in zip(keys, offsets, strict=True):
         sub = sub_all[sub_all["model"] == key]
@@ -227,25 +229,29 @@ def skill_vs_cv(df: pd.DataFrame, models: Sequence[str] | None = None) -> mpl.fi
     ax_med.set_yscale("symlog", linthresh=SKILL_LINTHRESH_PCT)
     ax_med.axhline(0.0, color="#333333", linewidth=1.0)
     ax_med.set_ylabel("Median skill vs constant velocity (%)")
-    ax_med.set_title("Median per-window skill (0 = constant velocity)", loc="left", fontsize=9)
+    ax_med.set_title("Median skill per window (0 = CV)", loc="left", fontsize=9)
     ax_share.axhline(50.0, color="#333333", linewidth=0.8, linestyle=":")
     ax_share.set_ylim(0.0, 100.0)
     ax_share.set_ylabel("Windows where the model beats CV (%)")
-    ax_share.set_title("Share of windows better than constant velocity", loc="left", fontsize=9)
+    ax_share.set_title("Share of windows better than CV", loc="left", fontsize=9)
     for ax in (ax_med, ax_share):
         ax.set_xlim(8.0, 32.0)
         ax.set_xticks([10, 20, 30])
-        ax.set_xlabel("Forecast horizon (min)")
+        ax.set_xlabel("Forecast horizon (min)", fontsize=9)
+        ax.tick_params(labelsize=9)
+    ax_med.yaxis.label.set_size(9)
+    ax_share.yaxis.label.set_size(9)
     handles, labels = ax_med.get_legend_handles_labels()
     fig.legend(
         handles,
         labels,
         loc="lower center",
-        ncol=min(len(labels), 5),
+        ncol=min(len(labels), 4),
         frameon=False,
+        fontsize=9,
         bbox_to_anchor=(0.5, -0.01),
     )
-    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
     return fig
 
 
