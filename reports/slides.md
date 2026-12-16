@@ -289,9 +289,9 @@ Source: `reports/results/traisformer/bootstrap.csv`.
 
 ## Interactive views
 
-- Case panels on a map: [`reports/maps/cases.html`](reports/maps/cases.html)
-- Three-dimensional space-time view: [`reports/maps/trajectory_3d.html`](reports/maps/trajectory_3d.html)
-- Animated map of one busy test period: [`reports/maps/trips.html`](reports/maps/trips.html)
+- Case panels on a map: [`maps/cases.html`](maps/cases.html)
+- Three-dimensional space-time view: [`maps/trajectory_3d.html`](maps/trajectory_3d.html)
+- Animated map of one busy test period: [`maps/trips.html`](maps/trips.html)
 
 The plotly view loads its script from a CDN, so it needs internet access. Source: `reports/figures/README.md`, ADR 0034.
 
