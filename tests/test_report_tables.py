@@ -45,10 +45,31 @@ def test_committed_blocks_match_the_csvs() -> None:
     assert tables.stale_blocks(RESULTS, ROOT) == []
 
 
+# The section blocks that make_results_md writes into RESULTS.md (ADR 0044). They are not
+# renderers of make_report_tables, so the registry check skips them.
+RESULTS_SECTION_BLOCKS = {
+    "results_header",
+    "results_headline",
+    "results_differences",
+    "results_coverage",
+    "results_breakdown_ship_group",
+    "results_breakdown_speed_band",
+    "results_breakdown_manoeuvre",
+    "results_density",
+    "results_unflagged",
+    "results_robust",
+    "results_skill",
+    "results_sanity",
+    "results_reference_section",
+    "results_seeds_section",
+}
+
+
 def test_every_block_in_a_document_is_registered() -> None:
     for doc, names in tables.TARGETS.items():
         text = (ROOT / doc).read_text(encoding="utf-8")
         found = re.findall(r"<!-- BEGIN TABLE:([A-Za-z0-9_]+) -->", text)
+        found = [name for name in found if name not in RESULTS_SECTION_BLOCKS]
         assert found == names, doc
 
 

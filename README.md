@@ -197,9 +197,6 @@ Notes on the pipeline:
 - Steps 2 and 4 are resumable. A re-run skips finished days, finished periods and finished runs.
 - The ablation configs are in `configs/ablations/` and `configs/sweeps/`. The summary is in
   `reports/RESULTS.md` and `reports/results/ablations_v2/`.
-- Step 6 overwrites its whole output file, but `reports/RESULTS.md` also holds hand-written
-  sections (the median and point-forecast discussion, and the seed and ablation prose) that the
-  generator does not produce. Run step 6 to a temporary file and copy only the generated blocks.
 
 ## Syllabus mapping
 
