@@ -1,0 +1,13 @@
+{
+  "noncausal_dir": "data/processed/773ce47f2150/main",
+  "causal_dir": "data/processed/7d76105076dd/main",
+  "noncausal_errors": "runs/eval_vessel_v5/per_window_errors.npz",
+  "causal_errors": "runs/eval_causal_anchor/per_window_errors.npz",
+  "pairing": "(mmsi, t0)",
+  "matched_windows": 157620,
+  "unmatched_noncausal": 304,
+  "unmatched_causal": 136,
+  "n_boot": 1000,
+  "git_commit": "f641e938700c52f992a3a3bba8837ec9f881b4dc",
+  "git_dirty": true
+}
