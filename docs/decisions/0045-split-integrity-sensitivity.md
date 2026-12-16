@@ -122,3 +122,11 @@ not to retrain stands. The addendum adds three things.
 **Consequences.** The causal rescoring is a sensitivity, not a new model. A causally trained model
 is still not measured. The route flags and the twin subset are reported beside the headline numbers,
 not used to choose them.
+
+## Update (2026-12-16): figures taken from `shift_summary.csv`
+
+The Context and Why sections above quote an earlier estimate. The figures to use are in `reports/results/causal_anchor/shift_summary.csv`, which the addendum already cites:
+
+- CV median shift from the causal anchor: +3.41, +6.27 and +8.71 m at 10, 20 and 30 minutes (95% CI 2.9 to 4.2, 5.0 to 8.2, and 6.2 to 11.8 m). The Context figure of 9.1 m at 30 minutes and the Why figures of +3.2, +6.1 and +9.1 m are superseded.
+- The Why section says the deep models were not re-scored. That was true when it was written. The addendum rescored them: `shift_summary.csv` has rows for gru, lstm, transformer, tcn, gru_mdn and ensemble.
+- Deep-model median shifts across the six models and three horizons: +3.21 to +12.93 m. Deep-model mean shifts: +6.41 to +11.90 m. CV mean shifts: +7.78 to +12.34 m.
